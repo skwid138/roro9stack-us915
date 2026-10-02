@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "key_event.h"
 
 namespace roro {
@@ -19,6 +21,9 @@ class App {
         (void)event;
         return false;
     }
+
+    // Called every main-loop pass while in the foreground (e.g. to refresh live values).
+    virtual void update(uint32_t nowMs) { (void)nowMs; }
 
     virtual void draw(Canvas& canvas) = 0;
 

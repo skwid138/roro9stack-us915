@@ -27,6 +27,7 @@ class AppManager {
     void home();
 
     void handleKey(const KeyEvent& event);
+    void update(uint32_t nowMs) { foreground_->update(nowMs); }
 
     App& foreground() const { return *foreground_; }
 

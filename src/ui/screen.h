@@ -1,0 +1,20 @@
+#pragma once
+
+#include "app_manager.h"
+#include "canvas.h"
+#include "widgets.h"
+
+namespace roro {
+
+// Composes the frame (Status Bar, foreground App, Toast) off-screen and pushes it to the display.
+class Screen {
+   public:
+    bool begin();  // allocates the frame buffer (~64 KB)
+    void render(AppManager& apps, const StatusInfo& status, const Toast* toast);
+    Canvas& canvas() { return canvas_; }
+
+   private:
+    Canvas canvas_;
+};
+
+}  // namespace roro
