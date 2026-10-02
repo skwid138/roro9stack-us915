@@ -18,7 +18,7 @@ class Notifier {
     void alert(NotificationLevel level, uint32_t nowMs);
 
     const Settings& settings_;
-    ToastQueue toasts_{3000};
+    ToastQueue toasts_{3000, 8};
     uint32_t ledOffAtMs_ = 0;
     bool ledOn_ = false;
     uint32_t alertedId_ = 0;
