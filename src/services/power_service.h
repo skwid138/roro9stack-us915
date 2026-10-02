@@ -19,6 +19,9 @@ class PowerService : public Service {
     // Call for every key press before routing it. Returns true if the key must not reach the App.
     bool onKey(uint32_t nowMs) { return policy_.activity(nowMs); }
 
+    // A Toast is showing until untilMs: light an Off screen (dimmed) so it can be read.
+    void onNotification(uint32_t nowMs, uint32_t untilMs) { policy_.notify(nowMs, untilMs); }
+
     ScreenState screen() const { return applied_; }
 
    private:

@@ -31,6 +31,7 @@ void Notifier::update(uint32_t nowMs) {
     if (shown && shown->id != alertedId_) {
         alertedId_ = shown->id;
         alert(shown->level, nowMs);
+        if (onShow) onShow(nowMs, nowMs + kToastMs);
     }
     if (ledOn_ && static_cast<int32_t>(nowMs - ledOffAtMs_) >= 0) {
         rgbLedWrite(kLedPin, 0, 0, 0);

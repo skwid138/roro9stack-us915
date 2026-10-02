@@ -79,6 +79,7 @@ void setup() {
     power = new PowerService(settings);
     clockService = new ClockService(settings, bus);
     notifier = new Notifier(bus, settings);
+    notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };
     services.add(*power);
     services.add(*clockService);
     services.add(*battery);

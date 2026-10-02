@@ -12,6 +12,12 @@ bool PowerPolicy::activity(uint32_t nowMs) {
 ScreenState PowerPolicy::update(uint32_t nowMs) {
     uint32_t idle = nowMs - lastActivityMs_;
     state_ = idle >= offMs_ ? ScreenState::Off : idle >= dimMs_ ? ScreenState::Dimmed : ScreenState::On;
+    if (notifying_) {
+        if (static_cast<int32_t>(nowMs - notifyUntilMs_) >= 0)
+            notifying_ = false;
+        else if (state_ == ScreenState::Off)
+            state_ = ScreenState::Dimmed;
+    }
     return state_;
 }
 
