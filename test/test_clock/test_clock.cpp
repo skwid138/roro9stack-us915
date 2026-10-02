@@ -61,6 +61,12 @@ void test_local_time_in_brussels_summer_and_winter() {
     TEST_ASSERT_EQUAL_STRING("13:00", ClockModel::formatLocalTime(k2026_01_15_1200Z).c_str());
 }
 
+void test_local_date_in_brussels() {
+    ClockModel::applyTimezone(kBrussels);
+    // 2026-07-01 23:30Z is already July 2nd in Brussels (UTC+2)
+    TEST_ASSERT_EQUAL_STRING("2026-07-02", ClockModel::formatLocalDate(k2026_07_01_1200Z + 11 * 3600 + 1800).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_clock_is_unset_until_a_source_sets_it);
@@ -70,5 +76,6 @@ int main() {
     RUN_TEST(test_utc_now_survives_millis_wraparound);
     RUN_TEST(test_relative_age_formatting);
     RUN_TEST(test_local_time_in_brussels_summer_and_winter);
+    RUN_TEST(test_local_date_in_brussels);
     return UNITY_END();
 }

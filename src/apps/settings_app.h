@@ -13,6 +13,7 @@
 #include "services/battery_service.h"
 #include "services/clock_service.h"
 #include "services/storage_service.h"
+#include "apps/storage_page.h"
 #include "apps/wifi_settings_page.h"
 #include "settings_menu.h"
 #include "ui/theme.h"
@@ -34,7 +35,10 @@ struct SettingsAppDeps {
 class SettingsApp : public App {
    public:
     explicit SettingsApp(const SettingsAppDeps& deps)
-        : d_(deps), menu_(deps.settings), wifiPage_(deps.settings, deps.savedNetworks, deps.wifi, deps.bus) {}
+        : d_(deps),
+          menu_(deps.settings),
+          wifiPage_(deps.settings, deps.savedNetworks, deps.wifi, deps.bus),
+          storagePage_(deps.storage, deps.clock, deps.bus) {}
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
@@ -49,20 +53,18 @@ class SettingsApp : public App {
     bool onMenuKey(const KeyEvent& e);
     bool onTextKey(const KeyEvent& e);
     bool onChoiceKey(const KeyEvent& e);
-    bool onStorageKey(const KeyEvent& e);
     bool onAboutKey(const KeyEvent& e);
     void warn(const std::string& text);
-    std::vector<std::string> storageLines() const;
     std::vector<std::string> aboutLines() const;
 
     SettingsAppDeps d_;
     SettingsMenu menu_;
     WifiSettingsPage wifiPage_;
+    StoragePage storagePage_;
     Page page_ = Page::Menu;
     ListModel list_{theme::kContent.h / theme::kLineHeight};
     ListModel choices_{theme::kContent.h / theme::kLineHeight};
     LineEditor editor_{39};
-    std::unique_ptr<DialogModel> eraseDialog_;
     int editingRow_ = 0;
     uint32_t lastRefreshMs_ = 0;
 };
