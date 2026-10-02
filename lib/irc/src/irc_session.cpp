@@ -93,7 +93,7 @@ void IrcSession::add(int b, IrcLine::Kind kind, const std::string& nick, const s
     effects_.logs.push_back({buf.name, line});
 
     bool fromOthers = kind == IrcLine::Kind::Message || kind == IrcLine::Kind::Action || kind == IrcLine::Kind::Notice;
-    if (b != viewing_ && fromOthers) {
+    if (b != viewing_ && fromOthers && buf.type != IrcBuffer::Type::Server) {
         buf.unread++;
         if (mention) {
             buf.mentioned = true;
@@ -114,6 +114,7 @@ void IrcSession::connected(int64_t) {
 
 void IrcSession::disconnected(int64_t utc, const std::string& reason) {
     registered_ = false;
+    quit_ = false;
     rejoin_.clear();
     for (int i = 0; i < bufferCount(); i++) {
         if (buffers_[i].type == IrcBuffer::Type::Channel && buffers_[i].joined) rejoin_.push_back(buffers_[i].name);

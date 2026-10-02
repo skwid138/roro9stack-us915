@@ -10,7 +10,9 @@
 #include "key_mapper.h"
 #include "platform/nvs_store.h"
 #include "service_manager.h"
+#include "platform/identity.h"
 #include "services/battery_service.h"
+#include "services/irc_service.h"
 #include "services/clock_service.h"
 #include "services/power_service.h"
 #include "services/storage_service.h"
@@ -37,6 +39,7 @@ static PowerService* power;
 static ClockService* clockService;
 static SavedNetworks* savedNetworks;
 static WifiService* wifi;
+static IrcService* irc;
 static Notifier* notifier;
 static LauncherApp launcher;
 static AppManager* apps;
@@ -66,6 +69,7 @@ static StatusInfo currentStatus() {
     s.sdPresent = storageState.present;
     s.sdLevel = storageState.level;
     s.compose = keyMapper.pendingCompose();
+    s.unread = irc->totalUnread();
     using WifiState = WifiController::State;
     switch (wifi->state()) {
         case WifiState::Connected: {
@@ -97,6 +101,7 @@ void setup() {
     savedNetworks = new SavedNetworks(nvs);
     savedNetworks->load();
     wifi = new WifiService(settings, *savedNetworks, *clockService);
+    irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
     notifier = new Notifier(bus, settings);
     notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };
     services.add(*power);
@@ -104,6 +109,7 @@ void setup() {
     services.add(*battery);
     services.add(*storageService);
     services.add(*wifi);
+    services.add(*irc);
 
     apps = new AppManager(launcher);
     launcher.setManager(*apps);
@@ -171,6 +177,27 @@ static void serialCommands() {
         if (line == "sd list") {
             storageService->requestListing();
             listingWanted = true;
+        }
+        if (line == "irc start") irc->connect();
+        if (line.startsWith("irc say ")) {  // irc say <buffer index> <text>
+            String rest = line.substring(8);
+            int space = rest.indexOf(' ');
+            int b = rest.substring(0, space).toInt();
+            std::string text = rest.substring(space + 1).c_str();
+            irc->withSession([&](IrcSession& s) { s.input(b, text, clockService->utcNow()); });
+        }
+        if (line == "irc dump") {
+            Serial.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
+                          ESP.getFreeHeap(), ESP.getMinFreeHeap());
+            irc->withSession([](IrcSession& s) {
+                for (int i = 0; i < s.bufferCount(); i++) {
+                    const auto& b = s.buffer(i);
+                    Serial.printf("irc buffer %d %s unread %d%s\n", i, b.name.c_str(), b.unread, b.joined ? " joined" : "");
+                    size_t from = b.lines.size() > 6 ? b.lines.size() - 6 : 0;
+                    for (size_t j = from; j < b.lines.size(); j++)
+                        Serial.printf("   <%s> %s\n", b.lines[j].nick.c_str(), b.lines[j].text.c_str());
+                }
+            });
         }
         if (line == "wifi status")
             Serial.printf("wifi: state %d ssid '%s' rssi %d clock %s heap %u min %u\n", (int)wifi->state(),

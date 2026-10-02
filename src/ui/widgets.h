@@ -23,11 +23,12 @@ struct StatusInfo {
     char compose = 0;  // pending Compose Key state
     enum class Wifi { None, Searching, Connected, Monitoring } wifi = Wifi::None;
     int wifiBars = 0;  // 0..3 when Connected
+    int unread = 0;    // unread messages across Services
 
     bool operator==(const StatusInfo& o) const {
         return title == o.title && batteryPercent == o.batteryPercent && clock == o.clock &&
                sdPresent == o.sdPresent && sdLevel == o.sdLevel && compose == o.compose && wifi == o.wifi &&
-               wifiBars == o.wifiBars;
+               wifiBars == o.wifiBars && unread == o.unread;
     }
     bool operator!=(const StatusInfo& o) const { return !(*this == o); }
 };

@@ -316,6 +316,23 @@ void test_buffer_keeps_only_recent_lines() {
     TEST_ASSERT_EQUAL(IrcSession::kLinesPerBuffer, f.session->buffer(f.buffer("#roro")).lines.size());
 }
 
+void test_quit_is_forgotten_once_disconnected() {
+    Fixture f;
+    f.registerNow();
+    f.session->input(0, "/quit", 0);
+    f.session->disconnected(0, "disconnected");
+    TEST_ASSERT_FALSE(f.session->quitRequested());
+}
+
+void test_server_buffer_never_counts_as_unread() {
+    Fixture f;
+    f.session->connected(0);
+    f.recv(":srv NOTICE * :*** Looking up your hostname...");
+    f.recv(":srv 372 roro :- Message of the day");
+    f.recv(":srv 001 roro :Welcome");
+    TEST_ASSERT_EQUAL(0, f.session->totalUnread());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_plain_registration_sends_nick_and_user);
@@ -341,5 +358,7 @@ int main() {
     RUN_TEST(test_names_reply_only_shown_when_asked);
     RUN_TEST(test_disconnect_marks_a_gap_and_reconnect_rejoins);
     RUN_TEST(test_buffer_keeps_only_recent_lines);
+    RUN_TEST(test_quit_is_forgotten_once_disconnected);
+    RUN_TEST(test_server_buffer_never_counts_as_unread);
     return UNITY_END();
 }
