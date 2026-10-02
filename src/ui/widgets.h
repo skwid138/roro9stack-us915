@@ -21,10 +21,13 @@ struct StatusInfo {
     bool sdPresent = false;
     int sdLevel = 0;  // StorageMonitor level
     char compose = 0;  // pending Compose Key state
+    enum class Wifi { None, Searching, Connected, Monitoring } wifi = Wifi::None;
+    int wifiBars = 0;  // 0..3 when Connected
 
     bool operator==(const StatusInfo& o) const {
         return title == o.title && batteryPercent == o.batteryPercent && clock == o.clock &&
-               sdPresent == o.sdPresent && sdLevel == o.sdLevel && compose == o.compose;
+               sdPresent == o.sdPresent && sdLevel == o.sdLevel && compose == o.compose && wifi == o.wifi &&
+               wifiBars == o.wifiBars;
     }
     bool operator!=(const StatusInfo& o) const { return !(*this == o); }
 };

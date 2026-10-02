@@ -30,6 +30,9 @@ bool SettingsApp::onKey(const KeyEvent& e) {
         case Page::Choice: return onChoiceKey(e);
         case Page::Storage: return onStorageKey(e);
         case Page::About: return onAboutKey(e);
+        case Page::Wifi:
+            if (!wifiPage_.onKey(e)) page_ = Page::Menu;
+            return true;
     }
     return false;
 }
@@ -61,7 +64,16 @@ bool SettingsApp::onMenuKey(const KeyEvent& e) {
             break;
         case Kind::Toggle: menu_.toggle(i); break;
         case Kind::Slider: break;
-        case Kind::Page: page_ = menu_.row(i) == Row::Storage ? Page::Storage : Page::About; break;
+        case Kind::Page:
+            switch (menu_.row(i)) {
+                case Row::Storage: page_ = Page::Storage; break;
+                case Row::Wifi:
+                    page_ = Page::Wifi;
+                    wifiPage_.enter();
+                    break;
+                default: page_ = Page::About; break;
+            }
+            break;
     }
     return true;
 }
@@ -123,7 +135,8 @@ bool SettingsApp::onAboutKey(const KeyEvent& e) {
 
 void SettingsApp::update(uint32_t nowMs) {
     // Live values on Storage and About.
-    if ((page_ == Page::Storage || page_ == Page::About) && nowMs - lastRefreshMs_ >= 1000) {
+    bool live = page_ == Page::Storage || page_ == Page::About || (page_ == Page::Wifi && wifiPage_.live());
+    if (live && nowMs - lastRefreshMs_ >= 500) {
         lastRefreshMs_ = nowMs;
         requestRedraw();
     }
@@ -204,6 +217,7 @@ void SettingsApp::draw(Canvas& c) {
                                 *eraseDialog_);
             break;
         case Page::About: widgets::textLines(c, aboutLines(), 0, area); break;
+        case Page::Wifi: wifiPage_.draw(c); break;
     }
 }
 

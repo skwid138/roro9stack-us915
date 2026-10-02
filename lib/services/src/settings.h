@@ -20,6 +20,7 @@ enum class Setting : uint8_t {
     OffTimeoutS,      // int, 10..3600, above DimTimeoutS
     Sound,            // bool
     ProbeMacRaw,      // bool: probe-request Logs keep raw MAC addresses
+    WifiEnabled,      // bool: the Wi-Fi Service stays Connected when a Saved Network is in range
     Count
 };
 

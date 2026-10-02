@@ -13,6 +13,7 @@
 #include "services/battery_service.h"
 #include "services/clock_service.h"
 #include "services/storage_service.h"
+#include "apps/wifi_settings_page.h"
 #include "settings_menu.h"
 #include "ui/theme.h"
 
@@ -25,20 +26,25 @@ struct SettingsAppDeps {
     BatteryService& battery;
     StorageService& storage;
     ClockService& clock;
+    WifiService& wifi;
+    SavedNetworks& savedNetworks;
 };
 
 // Settings: every user-facing setting, plus the Storage and About pages.
 class SettingsApp : public App {
    public:
-    explicit SettingsApp(const SettingsAppDeps& deps) : d_(deps), menu_(deps.settings) {}
+    explicit SettingsApp(const SettingsAppDeps& deps)
+        : d_(deps), menu_(deps.settings), wifiPage_(deps.settings, deps.savedNetworks, deps.wifi, deps.bus) {}
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
-    bool textEntryActive() const override { return page_ == Page::Text; }
+    bool textEntryActive() const override {
+        return page_ == Page::Text || (page_ == Page::Wifi && wifiPage_.textEntryActive());
+    }
     void draw(Canvas& c) override;
 
    private:
-    enum class Page { Menu, Text, Choice, Storage, About };
+    enum class Page { Menu, Text, Choice, Storage, About, Wifi };
 
     bool onMenuKey(const KeyEvent& e);
     bool onTextKey(const KeyEvent& e);
@@ -51,6 +57,7 @@ class SettingsApp : public App {
 
     SettingsAppDeps d_;
     SettingsMenu menu_;
+    WifiSettingsPage wifiPage_;
     Page page_ = Page::Menu;
     ListModel list_{theme::kContent.h / theme::kLineHeight};
     ListModel choices_{theme::kContent.h / theme::kLineHeight};
