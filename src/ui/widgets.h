@@ -36,8 +36,9 @@ MeasureText bodyMeasure(Canvas& canvas);
 
 void statusBar(Canvas& c, const StatusInfo& info);
 
-// A selectable list; `label(i)` gives row i's text.
-void list(Canvas& c, const ListModel& model, theme::Rect area, const std::function<std::string(int)>& label);
+// A selectable list; `label(i)` gives row i's text and `value(i)`, if given, a right-aligned value.
+void list(Canvas& c, const ListModel& model, theme::Rect area, const std::function<std::string(int)>& label,
+          const std::function<std::string(int)>& value = nullptr);
 
 // Pre-wrapped lines starting at `firstLine`, with a scroll indicator when they don't all fit.
 void textLines(Canvas& c, const std::vector<std::string>& lines, int firstLine, theme::Rect area);

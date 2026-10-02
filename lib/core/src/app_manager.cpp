@@ -21,25 +21,53 @@ void AppManager::begin() {
     redraw_ = true;
 }
 
-bool AppManager::open(const char* id) {
-    for (auto& info : apps_) {
-        if (std::strcmp(info.id, id) == 0) {
-            switchTo(*info.app);
-            return true;
-        }
-    }
-    return false;
+App* AppManager::find(const char* id) const {
+    for (auto& info : apps_)
+        if (std::strcmp(info.id, id) == 0) return info.app;
+    return nullptr;
 }
 
-void AppManager::home() { switchTo(launcher_); }
+bool AppManager::open(const char* id) {
+    App* app = find(id);
+    if (!app || modal_) return false;
+    switchTo(*app);
+    return true;
+}
+
+void AppManager::home() {
+    if (!modal_) switchTo(launcher_);
+}
+
+bool AppManager::openModal(const char* id) {
+    App* app = find(id);
+    if (!app) return false;
+    switchTo(*app);
+    modal_ = true;
+    return true;
+}
+
+void AppManager::endModal() {
+    modal_ = false;
+    switchTo(launcher_);
+}
 
 void AppManager::handleKey(const KeyEvent& event) {
+    if (modal_) {
+        foreground_->onKey(event);
+        return;
+    }
     if (event.key == Key::Home) {
         home();
         return;
     }
     bool consumed = foreground_->onKey(event);
     if (!consumed && event.key == Key::Back) home();
+}
+
+const char* AppManager::foregroundTitle() const {
+    for (auto& info : apps_)
+        if (info.app == foreground_) return info.title;
+    return nullptr;
 }
 
 bool AppManager::takeRedraw() {

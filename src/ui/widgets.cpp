@@ -36,7 +36,8 @@ void statusBar(Canvas& c, const StatusInfo& info) {
     c.setTextDatum(top_left);
 }
 
-void list(Canvas& c, const ListModel& model, Rect area, const std::function<std::string(int)>& label) {
+void list(Canvas& c, const ListModel& model, Rect area, const std::function<std::string(int)>& label,
+          const std::function<std::string(int)>& value) {
     c.setFont(&fonts::body);
     c.setTextDatum(top_left);
     int rows = model.visibleRows();
@@ -48,6 +49,12 @@ void list(Canvas& c, const ListModel& model, Rect area, const std::function<std:
         if (selected) c.fillRect(area.x, y, area.w - 4, kLineHeight, kSelection);
         c.setTextColor(kText);
         c.drawString(label(i).c_str(), area.x + 4, y + 1);
+        if (value) {
+            c.setTextColor(selected ? kText : kMuted);
+            c.setTextDatum(top_right);
+            c.drawString(value(i).c_str(), area.x + area.w - 8, y + 1);
+            c.setTextDatum(top_left);
+        }
     }
     // Scrollbar
     if (model.count() > rows) {

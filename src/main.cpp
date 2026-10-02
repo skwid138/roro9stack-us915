@@ -3,8 +3,9 @@
 
 #include "app_manager.h"
 #include "apps/demo_app.h"
-#include "apps/diagnostics_app.h"
 #include "apps/launcher_app.h"
+#include "apps/settings_app.h"
+#include "apps/setup_app.h"
 #include "event_bus.h"
 #include "key_mapper.h"
 #include "platform/nvs_store.h"
@@ -54,8 +55,7 @@ static RawKeys readKeys() {
 static StatusInfo currentStatus() {
     StatusInfo s;
     s.title = kProductName;
-    for (auto* info : apps->visibleApps())
-        if (info->app == &apps->foreground()) s.title = info->title;
+    if (apps->foregroundTitle()) s.title = apps->foregroundTitle();
     if (battery->estimator().hasReading()) s.batteryPercent = battery->estimator().percent();
     s.clock = clockService->displayTime();
     auto storageState = storage->state();
@@ -87,15 +87,17 @@ void setup() {
 
     apps = new AppManager(launcher);
     launcher.setManager(*apps);
-    apps->registerApp({"demo", "Widget demo", false, new DemoApp(bus)});
-    apps->registerApp({"diagnostics", "Diagnostics", false,
-                       new DiagnosticsApp(settings, *battery, *storage, *clockService)});
+    apps->registerApp({"settings", "Settings", false,
+                       new SettingsApp({settings, bus, *apps, *battery, *storage, *clockService})});
+    apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
+    apps->registerApp({"setup", "Setup", true, new SetupApp(settings, *apps)});
 
     bus.subscribe(EventType::Notification, [](const Event& e) { Serial.printf("notification: %s\n", e.text); });
 
     if (!screen.begin()) Serial.println("frame buffer allocation failed");
     services.startAll(millis());
     apps->begin();
+    if (!settings.getBool(Setting::SetupDone)) apps->openModal("setup");
     Serial.printf("%s %s ready, free heap %u\n", kProductName, versionString(), ESP.getFreeHeap());
 }
 
