@@ -23,6 +23,7 @@ static PowerService* power;
 static ClockService* clockService;
 
 static String lastKey = "-";
+static String typed;  // last characters typed, for the FORMAT confirmation
 static String lastEvent = "-";
 static bool dirty = true;
 
@@ -55,7 +56,7 @@ static void draw() {
     line("Key: " + lastKey);
     line("Event: " + lastEvent);
     d.setTextColor(TFT_DARKGREY);
-    line("+/- brightness, d: dim test (5s/10s)");
+    line(storage->formatting() ? "Formatting SD card..." : "+/- bright, d: dim test, FORMAT+enter: wipe SD");
 }
 
 static void logEvent(const String& text) {
@@ -102,6 +103,14 @@ static void handleKeys() {
     lastKey = word + (state.fn ? " +fn" : "") + (state.opt ? " +opt" : "") + (state.ctrl ? " +ctrl" : "") +
               (state.enter ? " enter" : "") + (state.del ? " del" : "");
     dirty = true;
+
+    if (state.enter) {
+        if (typed.endsWith("FORMAT") && storage->requestFormat()) logEvent("format requested");
+        typed = "";
+    } else {
+        typed += word;
+        if (typed.length() > 16) typed.remove(0, typed.length() - 16);
+    }
 
     int brightness = settings.getInt(Setting::Brightness);
     if (word == "=" || word == "+") settings.setInt(Setting::Brightness, brightness + 10);
