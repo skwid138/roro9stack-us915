@@ -6,20 +6,22 @@
 
 namespace roro {
 
-// Presents Notifications: a Toast, plus a short beep and LED flash (when Sound is on).
+// Presents Notifications as Toasts. Each Toast gets a short beep and LED flash (when Sound is on)
+// as it appears, so a burst of Notifications alerts once per Toast, not all at once.
 class Notifier {
    public:
     Notifier(EventBus& bus, const Settings& settings);
-    void update(uint32_t nowMs);  // turns the LED off after the flash
+    void update(uint32_t nowMs);  // alerts for a newly shown Toast, ends the LED flash
     ToastQueue& toasts() { return toasts_; }
 
    private:
-    void present(const Event& e);
+    void alert(NotificationLevel level, uint32_t nowMs);
 
     const Settings& settings_;
     ToastQueue toasts_{3000};
     uint32_t ledOffAtMs_ = 0;
     bool ledOn_ = false;
+    uint32_t alertedId_ = 0;
 };
 
 }  // namespace roro

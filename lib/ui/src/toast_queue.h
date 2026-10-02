@@ -11,6 +11,7 @@ namespace roro {
 struct Toast {
     std::string text;
     NotificationLevel level;
+    uint32_t id;  // unique per push, to tell two identical Toasts apart
 };
 
 // Notifications waiting to be shown as Toasts, one at a time, each for the same duration.
@@ -34,6 +35,7 @@ class ToastQueue {
     bool showing_ = false;
     uint32_t shownAtMs_ = 0;
     bool changed_ = false;
+    uint32_t nextId_ = 1;
 };
 
 }  // namespace roro
