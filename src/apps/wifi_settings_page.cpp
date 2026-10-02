@@ -73,7 +73,9 @@ bool WifiSettingsPage::onKey(const KeyEvent& e) {
             }
 
         case View::Scan: {
-            const auto& found = wifi_.listScan();
+            std::vector<ScanEntry> found;
+            for (auto& n : wifi_.listScan())
+                if (!n.ssid.empty()) found.push_back(n);
             if (wifi_.listScanDone()) scan_.setCount(static_cast<int>(found.size()));
             switch (e.key) {
                 case Key::Up: scan_.up(); break;
@@ -165,7 +167,9 @@ void WifiSettingsPage::draw(Canvas& c) {
                 widgets::textLines(c, {"Scanning..."}, 0, area);
                 break;
             }
-            const auto& found = wifi_.listScan();
+            std::vector<ScanEntry> found;
+            for (auto& n : wifi_.listScan())
+                if (!n.ssid.empty()) found.push_back(n);
             if (scan_.count() != static_cast<int>(found.size())) scan_.setCount(static_cast<int>(found.size()));
             if (found.empty()) {
                 widgets::textLines(c, {"No networks found.", "", "`: back"}, 0, area);
