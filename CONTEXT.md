@@ -41,8 +41,24 @@ Rebroadcasting another Node's packet so it travels further across the mesh.
 _Avoid_: forwarding, repeating
 
 **Wi-Fi Service**:
-The Service that owns the Wi-Fi radio. It's always in exactly one mode: *Off*, *Connected* (joined to an access point) or *Monitoring* (passively observing). It's Off unless an App asks for another mode.
+The Service that owns the Wi-Fi radio. It's always in exactly one mode: *Off*, *Connected* (joined to a Saved Network) or *Monitoring* (passively observing). When Wi-Fi is enabled in Settings, it stays Connected whenever a Saved Network is in range. It goes Monitoring only while Wi-Fi Tools needs it, then reconnects.
 _Avoid_: network manager
+
+**Saved Network**:
+A Wi-Fi network the device may join on its own (name, password). When several are in range, the strongest wins.
+_Avoid_: profile, known network
+
+**IRC Service**:
+The Service that keeps the IRC connection alive in the background once the IRC App has started it, until the user disconnects. It reconnects after drops, and pauses while the Wi-Fi Service is Monitoring. It does not start by itself after a reboot.
+_Avoid_: IRC client (that's the App)
+
+**Buffer**:
+One IRC conversation shown in the IRC App: the server, a channel, or a private chat with one nick. Each Buffer counts its unread messages.
+_Avoid_: window, tab, room
+
+**Mention**:
+An IRC message containing the user's nick, or any private message. Mentions raise Notifications; other traffic only counts as unread.
+_Avoid_: highlight, ping
 
 **Status Bar**:
 The strip shown on every screen with system state at a glance: battery, GNSS fix, mesh activity, Wi-Fi mode and unread count.
@@ -93,7 +109,7 @@ The screen where the user deletes old Logs and Captures by category and age, wit
 - The **Launcher** starts **Apps**. Exactly one **App** is in the foreground.
 - **Services** keep running underneath, regardless of which **App** is in the foreground.
 - The **Mesh Service** speaks one or more **Mesh Protocols** and tracks the known **Nodes**.
-- The **Wi-Fi Service** serves one **App** at a time. Monitoring and Connected are mutually exclusive.
+- The **Wi-Fi Service** is either Connected or Monitoring, never both. Monitoring pauses the **IRC Service**, which reconnects and rejoins its **Buffers** afterwards.
 - **Services** raise **Notifications**; the **Status Bar** summarises **Service** state.
 - A **Sweep** pauses the **Mesh Service**; a **Sniffer** does not.
 - Every transmission is bounded by the **Region** and its **Duty Cycle Budget**.
@@ -103,3 +119,4 @@ The screen where the user deletes old Logs and Captures by category and age, wit
 ## Flagged ambiguities
 
 - "LoRa" was used both for the radio and for the mesh. Resolved: say **Mesh Service** for the always-on participation and **Mesh Protocol** for the on-air format. The LoRa Scanner **App** uses the radio directly and doesn't speak a **Mesh Protocol**.
+- "Channel" has three meanings here. Resolved: an unqualified **Channel** is the mesh one. The others are always qualified as "IRC channel" (a kind of **Buffer**) and "Wi-Fi channel" (radio frequency, 1–13).
