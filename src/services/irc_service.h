@@ -45,7 +45,7 @@ class IrcService : public Service {
     int totalUnread();
 
     IrcConfig& config() { return config_; }
-    // Saves the config; takes effect at the next connection.
+    // Saves the config and, if running, reconnects with it (a fresh session).
     std::string saveConfig();
 
    private:
@@ -77,6 +77,7 @@ class IrcService : public Service {
     ReconnectPolicy backoff_;
     std::string partial_;
     volatile bool wanted_ = false;
+    volatile bool restart_ = false;
     volatile Status status_ = Status::Stopped;
     bool open_ = false;
     uint32_t retryAtMs_ = 0;

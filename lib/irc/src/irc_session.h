@@ -68,6 +68,8 @@ class IrcSession {
     int bufferCount() const { return static_cast<int>(buffers_.size()); }
     const IrcBuffer& buffer(int i) const { return buffers_[i]; }
     int totalUnread() const;
+    // Changes whenever a Buffer gains a line or changes, so a view knows when to redraw.
+    uint32_t revision() const { return revision_; }
 
     IrcEffects takeEffects();
 
@@ -93,6 +95,7 @@ class IrcSession {
     std::set<std::string> namesRequested_;
     std::vector<std::string> rejoin_;  // IRC channels to join again after a reconnect
     IrcEffects effects_;
+    uint32_t revision_ = 0;
 };
 
 }  // namespace roro

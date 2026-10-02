@@ -62,11 +62,13 @@ int IrcSession::bufferFor(const std::string& name, IrcBuffer::Type type) {
     if (i >= 0) return i;
     if (bufferCount() >= kMaxBuffers) return 0;  // full: fall back to the server Buffer
     buffers_.push_back({name, type, {}, 0, false, false, ""});
+    revision_++;
     return bufferCount() - 1;
 }
 
 void IrcSession::setViewing(int buffer) {
     viewing_ = buffer;
+    revision_++;
     if (buffer >= 0 && buffer < bufferCount()) {
         buffers_[buffer].unread = 0;
         buffers_[buffer].mentioned = false;
@@ -87,6 +89,7 @@ bool IrcSession::mentionsMe(const std::string& text) const {
 void IrcSession::add(int b, IrcLine::Kind kind, const std::string& nick, const std::string& text, int64_t utc,
                      bool mention) {
     IrcBuffer& buf = buffers_[b];
+    revision_++;
     IrcLine line{utc, kind, nick, text};
     buf.lines.push_back(line);
     if (buf.lines.size() > kLinesPerBuffer) buf.lines.pop_front();

@@ -50,11 +50,14 @@ int IrcService::totalUnread() {
 
 std::string IrcService::saveConfig() {
     std::string error = config_.save();
-    if (error.empty() && !wanted_) {
+    if (!error.empty()) return error;
+    if (wanted_) {
+        restart_ = true;  // the task reconnects with a fresh session
+    } else {
         Lock l(lock_);
         session_.reset(new IrcSession(config_));  // a new server or nick starts a fresh session
     }
-    return error;
+    return "";
 }
 
 void IrcService::taskEntry(void* self) { static_cast<IrcService*>(self)->loop(); }
@@ -178,6 +181,18 @@ void IrcService::loop() {
         bool wifiUp = wifi_.state() == WifiController::State::Connected;
         bool monitoring = wifi_.state() == WifiController::State::Monitoring;
 
+        if (restart_) {
+            restart_ = false;
+            if (open_) {
+                conn_->print("QUIT :reconfiguring\r\n");
+                vTaskDelay(pdMS_TO_TICKS(300));
+                close("");
+            }
+            Lock l(lock_);
+            session_.reset(new IrcSession(config_));
+            retryAtMs_ = now;
+            backoff_.reset();
+        }
         if (!wanted_) {
             if (open_) close("disconnected");
             status_ = Status::Stopped;

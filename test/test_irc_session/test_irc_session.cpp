@@ -333,6 +333,16 @@ void test_server_buffer_never_counts_as_unread() {
     TEST_ASSERT_EQUAL(0, f.session->totalUnread());
 }
 
+void test_revision_changes_when_something_visible_changes() {
+    Fixture f;
+    f.registerNow();
+    uint32_t r = f.session->revision();
+    f.recv("PING :x");  // nothing visible
+    TEST_ASSERT_EQUAL_UINT32(r, f.session->revision());
+    f.recv(":roro!u@h JOIN #roro");
+    TEST_ASSERT_TRUE(f.session->revision() != r);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_plain_registration_sends_nick_and_user);
@@ -360,5 +370,6 @@ int main() {
     RUN_TEST(test_buffer_keeps_only_recent_lines);
     RUN_TEST(test_quit_is_forgotten_once_disconnected);
     RUN_TEST(test_server_buffer_never_counts_as_unread);
+    RUN_TEST(test_revision_changes_when_something_visible_changes);
     return UNITY_END();
 }
