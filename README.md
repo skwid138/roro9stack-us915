@@ -20,11 +20,11 @@ This runs the host-side unit tests (`test/`, `native` environment), then builds 
 
 ## Flash
 
-1. Connect the Cardputer by USB-C. It shows up as `/dev/ttyACM0`.
+1. Connect the Cardputer by USB-C.
 2. Run:
 
    ```sh
-   scripts/flash.sh            # or: scripts/flash.sh /dev/ttyACM1
+   scripts/flash.sh            # auto-detects the port; or: scripts/flash.sh /dev/ttyACM1
    ```
 
    This uploads the firmware, then opens the serial monitor. Quit the monitor with `Ctrl+C`.
