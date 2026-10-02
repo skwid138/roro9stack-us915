@@ -5,12 +5,14 @@
 
 namespace roro {
 
+enum class NotificationLevel : int32_t { Info, Warning, Message };
+
 // Everything Services announce to the UI. Add new kinds before Count.
 enum class EventType : uint8_t {
     BatteryChanged,    // a = percent, b = millivolts
     Notification,      // text = message, a = NotificationLevel
-    StorageThreshold,  // a = usage percent, b = threshold crossed (80 / 90 / 100)
-    SettingChanged,    // text = setting key
+    StorageThreshold,  // a = usage percent, b = level now in effect (0 / 80 / 90 / 100)
+    SettingChanged,    // a = Setting, text = storage key
     Count
 };
 
