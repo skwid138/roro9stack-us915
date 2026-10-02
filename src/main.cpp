@@ -35,7 +35,7 @@ static void draw() {
     d.setTextColor(TFT_WHITE);
 
     const auto& b = battery->estimator();
-    const auto& s = storage->state();
+    const auto s = storage->state();
     int y = 16;
     auto line = [&](const String& text) {
         d.drawString(text, 4, y);
@@ -122,7 +122,7 @@ void loop() {
 
     if (millis() - lastLog > 5000) {
         lastLog = millis();
-        const auto& s = storage->state();
+        const auto s = storage->state();
         Serial.printf("status: batt %d%% %dmV raw %d | sd %s %d%% total %lluMB | heap %u min %u | screen %d\n",
                       battery->estimator().percent(), battery->estimator().millivolts(),
                       battery->lastRawMillivolts(), s.present ? "yes" : "no", s.usedPercent,
