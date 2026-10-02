@@ -1,7 +1,12 @@
 // roro9stack — boot stub: proves toolchain, display and keyboard.
 #include <M5Cardputer.h>
 
+#include "event_bus.h"
+#include "service_manager.h"
 #include "version.h"
+
+static roro::EventBus bus;
+static roro::ServiceManager services;
 
 void setup() {
     auto cfg = M5.config();
@@ -19,6 +24,7 @@ void setup() {
     d.drawString("Press keys...", 8, 56);
 
     Serial.begin(115200);
+    services.startAll(millis());
 }
 
 static void printStatus() {
@@ -33,6 +39,9 @@ void loop() {
         lastStatus = millis();
         printStatus();
     }
+
+    services.tick(millis());
+    bus.dispatch();
 
     M5Cardputer.update();
     if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
