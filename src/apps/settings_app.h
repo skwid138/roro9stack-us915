@@ -34,6 +34,7 @@ class SettingsApp : public App {
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
+    bool textEntryActive() const override { return page_ == Page::Text; }
     void draw(Canvas& c) override;
 
    private:

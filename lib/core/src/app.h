@@ -22,6 +22,9 @@ class App {
         return false;
     }
 
+    // True while the App is editing text: the arrow keys then type ; . , / and need Fn to move.
+    virtual bool textEntryActive() const { return false; }
+
     // Called every main-loop pass while in the foreground (e.g. to refresh live values).
     virtual void update(uint32_t nowMs) { (void)nowMs; }
 

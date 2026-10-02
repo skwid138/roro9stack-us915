@@ -87,14 +87,21 @@ void KeyMapper::onChar(char c, const RawKeys& keys, std::vector<KeyEvent>& out) 
         return;
     }
 
-    if (keys.fn) {
+    if (keys.fn || !textEntry_) {
         switch (c) {
             case ';': out.push_back(KeyEvent::of(Key::Up)); return;
             case '.': out.push_back(KeyEvent::of(Key::Down)); return;
             case ',': out.push_back(KeyEvent::of(Key::Left)); return;
             case '/': out.push_back(KeyEvent::of(Key::Right)); return;
-            case '`': out.push_back(KeyEvent::of(Key::Home)); return;
-            default: return;  // other Fn combos are unassigned
+            case '`':
+                if (keys.fn) {
+                    out.push_back(KeyEvent::of(Key::Home));
+                    return;
+                }
+                break;
+            default:
+                if (keys.fn) return;  // other Fn combos are unassigned
+                break;
         }
     }
     if (c == '`') {

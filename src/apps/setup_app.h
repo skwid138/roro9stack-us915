@@ -13,6 +13,9 @@ class SetupApp : public App {
    public:
     SetupApp(Settings& settings, AppManager& apps);
     bool onKey(const KeyEvent& e) override;
+    bool textEntryActive() const override {
+        return wizard_.step() == SetupWizard::Step::LongName || wizard_.step() == SetupWizard::Step::ShortName;
+    }
     void draw(Canvas& c) override;
 
    private:

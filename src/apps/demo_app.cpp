@@ -11,7 +11,7 @@ const char* const kText =
     "Bienvenue sur roro9stack ! Ce texte teste le retour \xC3\xA0 la ligne automatique et les "
     "accents : \xC3\xA9t\xC3\xA9, \xC3\xA0 bient\xC3\xB4t, gar\xC3\xA7on, No\xC3\xABl, "
     "ma\xC3\xAEtre, o\xC3\xB9.\n\n"
-    "Use Fn+; and Fn+. to scroll, ` to go back. Fn+` always returns to the Launcher.\n\n"
+    "Use ; and . to scroll, ` to go back. Fn+` always returns to the Launcher.\n\n"
     "Unbreakablewordthatislongerthanawholelineofthescreen to test hard breaks.";
 }  // namespace
 

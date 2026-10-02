@@ -19,6 +19,7 @@ class DemoApp : public App {
     explicit DemoApp(EventBus& bus) : bus_(bus) {}
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
+    bool textEntryActive() const override { return page_ == Page::Editor && !dialog_; }
     void draw(Canvas& c) override;
 
    private:
