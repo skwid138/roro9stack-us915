@@ -4,21 +4,13 @@
 
 #include "event_bus.h"
 #include "saved_networks.h"
+#include "scan_entry.h"
 #include "service.h"
 #include "services/clock_service.h"
 #include "settings.h"
 #include "wifi_controller.h"
 
 namespace roro {
-
-struct ScanEntry {
-    std::string ssid;  // empty for a hidden network
-    std::string bssid;
-    int channel;
-    int rssi;
-    bool open;
-    std::string security;  // "open", "WPA2", "WPA3"...
-};
 
 // Owns the Wi-Fi radio: carries out the WifiController's decisions with the ESP32 Wi-Fi stack,
 // syncs the clock over NTP once Connected, and runs scans for the Settings network list.

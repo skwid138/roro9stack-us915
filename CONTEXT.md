@@ -91,7 +91,7 @@ The `opt` key used as a dead key. Pressing it and then a base letter types an ac
 _Avoid_: modifier, alt
 
 **Log**:
-History the device records automatically in the background: mesh message history, IRC logs, probe-request logs.
+History the device records automatically in the background: mesh message history, IRC logs, Wi-Fi scan logs.
 _Avoid_: history file, dump
 
 **Capture**:
