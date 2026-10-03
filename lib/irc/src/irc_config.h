@@ -22,6 +22,21 @@ class IrcConfig {
     std::string nickservPassword;        // otherwise IDENTIFY with NickServ, if set
     std::vector<std::string> autojoin;
 
+    // A copy is a draft the UI can edit freely; copySettingsFrom() applies one.
+    IrcConfig(const IrcConfig&) = default;
+    void copySettingsFrom(const IrcConfig& other) {
+        host = other.host;
+        port = other.port;
+        tls = other.tls;
+        allowSelfSigned = other.allowSelfSigned;
+        pinnedSha256 = other.pinnedSha256;
+        nick = other.nick;
+        saslUser = other.saslUser;
+        saslPassword = other.saslPassword;
+        nickservPassword = other.nickservPassword;
+        autojoin = other.autojoin;
+    }
+
     void load(const std::string& defaultNick);
     std::string save();  // empty on success, otherwise why it was refused
     std::string validate() const;

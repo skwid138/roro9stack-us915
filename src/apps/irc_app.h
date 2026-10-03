@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "app.h"
@@ -50,6 +51,7 @@ class IrcApp : public App {
     ListModel fields_{theme::kContent.h / theme::kLineHeight};
     bool editing_ = false;
     LineEditor fieldEditor_{63};
+    std::unique_ptr<IrcConfig> draft_;  // the settings being edited, applied on Save
 };
 
 }  // namespace roro

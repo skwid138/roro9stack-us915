@@ -44,9 +44,10 @@ class IrcService : public Service {
     }
     int totalUnread();
 
-    IrcConfig& config() { return config_; }
-    // Saves the config and, if running, reconnects with it (a fresh session).
-    std::string saveConfig();
+    // A copy of the server settings to edit; applyConfig() validates, saves and, if running,
+    // reconnects with it (a fresh session).
+    IrcConfig draftConfig();
+    std::string applyConfig(const IrcConfig& draft);
 
    private:
     struct Lock {
