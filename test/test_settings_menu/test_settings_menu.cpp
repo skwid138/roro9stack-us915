@@ -89,6 +89,14 @@ void test_brightness_steps_with_left_right_within_bounds() {
     TEST_ASSERT_EQUAL(10, f.settings.getInt(Setting::Brightness));
 }
 
+void test_wifi_is_a_page() {
+    Fixture f;
+    int wifi = f.row(SettingsMenu::Row::Wifi);
+    TEST_ASSERT_TRUE(wifi >= 0);
+    TEST_ASSERT_EQUAL(static_cast<int>(SettingsMenu::Kind::Page), static_cast<int>(f.menu.kind(wifi)));
+    TEST_ASSERT_EQUAL_STRING("On", f.menu.value(wifi).c_str());
+}
+
 void test_names_are_text_rows_with_their_byte_limits() {
     Fixture f;
     int shortName = f.row(SettingsMenu::Row::ShortName);
@@ -108,6 +116,7 @@ int main() {
     RUN_TEST(test_choosing_applies_the_setting);
     RUN_TEST(test_choice_that_breaks_a_rule_is_refused_with_a_reason);
     RUN_TEST(test_brightness_steps_with_left_right_within_bounds);
+    RUN_TEST(test_wifi_is_a_page);
     RUN_TEST(test_names_are_text_rows_with_their_byte_limits);
     return UNITY_END();
 }

@@ -21,6 +21,7 @@ class ClockModel {
 
     static void applyTimezone(const char* posixTz);
     static std::string formatLocalTime(int64_t utcSeconds);  // "HH:MM"
+    static std::string formatLocalDate(int64_t utcSeconds);  // "YYYY-MM-DD"
     static std::string formatAge(int64_t seconds);           // "now", "5 min ago", "3 h ago", "2 d ago"
 
    private:

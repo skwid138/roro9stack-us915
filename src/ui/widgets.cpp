@@ -29,9 +29,25 @@ void statusBar(Canvas& c, const StatusInfo& info) {
         x -= c.textWidth(text.c_str()) + 6;
     };
     right(info.clock, kText);
+    if (info.unread > 0) right("[" + std::to_string(info.unread) + "]", kMessage);
     if (info.batteryPercent >= 0)
         right(std::to_string(info.batteryPercent) + "%", info.batteryPercent <= 15 ? kWarning : kText);
     if (info.sdPresent) right("SD", info.sdLevel >= 80 ? kWarning : kMuted);
+    switch (info.wifi) {
+        case StatusInfo::Wifi::Connected: {
+            // Three signal bars, then the label.
+            for (int i = 0; i < 3; i++) {
+                int h = 2 + 2 * i;
+                c.fillRect(x - 10 + 4 * i, 9 - h, 3, h, i < info.wifiBars ? kText : kMuted);
+            }
+            x -= 14;
+            right("W", kText);
+            break;
+        }
+        case StatusInfo::Wifi::Searching: right("W?", kMuted); break;
+        case StatusInfo::Wifi::Monitoring: right("MON", kAccent); break;
+        case StatusInfo::Wifi::None: break;
+    }
     if (info.compose) right(std::string("opt ") + (info.compose == '*' ? "" : std::string(1, info.compose)), kAccent);
     c.setTextDatum(top_left);
 }

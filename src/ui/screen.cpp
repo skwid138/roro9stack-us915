@@ -5,7 +5,7 @@
 namespace roro {
 
 bool Screen::begin() {
-    canvas_.setColorDepth(16);
+    canvas_.setColorDepth(8);  // RGB332: saves 32 KB of RAM (M1 Q46); theme colours are converted
     canvas_.setPsram(false);
     return canvas_.createSprite(theme::kWidth, theme::kHeight) != nullptr;
 }
