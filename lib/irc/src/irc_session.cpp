@@ -326,7 +326,7 @@ void IrcSession::command(int b, const std::string& text, int64_t utc) {
     const IrcBuffer& buf = buffers_[b];
     bool inChannel = buf.type == IrcBuffer::Type::Channel;
 
-    if (verb == "join") {
+    if (verb == "join" || verb == "j") {
         auto [channel, key] = firstWord(rest);
         if (channel.empty()) return info(b, "Usage: /join #channel", utc);
         if (!isChannel(channel)) channel = "#" + channel;
@@ -362,7 +362,7 @@ void IrcSession::command(int b, const std::string& text, int64_t utc) {
     } else if (verb == "raw" || verb == "quote") {
         if (!rest.empty()) send(rest);
     } else {
-        info(b, "Unknown command /" + verb + " (try /join /part /msg /me /nick /topic /names /quit /raw)", utc);
+        info(b, "Unknown command /" + verb + " (try /join or /j, /part /msg /me /nick /topic /names /quit /raw)", utc);
     }
 }
 
