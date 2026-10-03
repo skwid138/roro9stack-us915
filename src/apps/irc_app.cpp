@@ -80,13 +80,24 @@ bool IrcApp::onKey(const KeyEvent& e) {
 }
 
 bool IrcApp::onChatKey(const KeyEvent& e) {
+    // Alt + ; / Alt + . scroll the Buffer; Up / Down (Fn + ; / Fn + .) recall sent lines.
+    if (e.key == Key::Char && e.alt && (e.ch == ';' || e.ch == '.')) {
+        if (e.ch == ';') scroll_++;  // older
+        else if (scroll_ > 0) scroll_--;
+        return true;
+    }
+    std::string recalled;
     switch (e.key) {
         case Key::Char: input_.insert(e.ch); break;
         case Key::Delete: input_.backspace(); break;
         case Key::Left: input_.left(); break;
         case Key::Right: input_.right(); break;
-        case Key::Up: scroll_++; break;  // older
-        case Key::Down: if (scroll_ > 0) scroll_--; break;
+        case Key::Up:
+            if (history_.up(input_.text(), recalled)) input_.setText(recalled);
+            break;
+        case Key::Down:
+            if (history_.down(recalled)) input_.setText(recalled);
+            break;
         case Key::Tab: {
             int count = irc_.withSession([](IrcSession& s) { return s.bufferCount(); });
             view((current_ + 1) % count);
@@ -95,6 +106,7 @@ bool IrcApp::onChatKey(const KeyEvent& e) {
         case Key::Select: {
             std::string text = input_.text();
             if (text.empty()) break;
+            history_.add(text);
             input_.setText("");
             scroll_ = 0;
             if (lowered(text) == "/settings") {
@@ -294,7 +306,7 @@ void IrcApp::drawSettings(Canvas& c) {
         c.setTextColor(theme::kMuted);
         c.drawString(fieldLabel(fields_.selected()).c_str(), 4, area.y + 4);
         widgets::lineEditor(c, fieldEditor_, {4, area.y + 22, area.w - 8, 0});
-        c.drawString(fields_.selected() == kAutojoin ? "e.g. #roro #meshtastic" : "Enter: OK   `: cancel", 4,
+        c.drawString(fields_.selected() == kAutojoin ? "e.g. #roro, #private key" : "Enter: OK   `: cancel", 4,
                      area.y + 44);
         return;
     }

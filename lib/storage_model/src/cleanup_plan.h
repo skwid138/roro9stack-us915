@@ -18,7 +18,7 @@ struct CleanupCategory {
 };
 inline const CleanupCategory kCleanupCategories[] = {
     {"IRC logs", "/irc"},
-    {"Probe-request logs", "/wifi/probes"},
+    {"Wi-Fi scan logs", "/wifi/scans"},
     {"Wi-Fi captures", "/captures/wifi"},
 };
 

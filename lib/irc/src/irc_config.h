@@ -7,6 +7,11 @@
 
 namespace roro {
 
+struct IrcChannel {
+    std::string channel;  // "#roro"
+    std::string key;      // empty when the IRC channel has none
+};
+
 // The one IRC server the IRC Service connects to, persisted in internal flash.
 class IrcConfig {
    public:
@@ -20,7 +25,7 @@ class IrcConfig {
     std::string nick;
     std::string saslUser, saslPassword;  // SASL PLAIN when both are set
     std::string nickservPassword;        // otherwise IDENTIFY with NickServ, if set
-    std::vector<std::string> autojoin;
+    std::vector<IrcChannel> autojoin;
 
     // A copy is a draft the UI can edit freely; copySettingsFrom() applies one.
     IrcConfig(const IrcConfig&) = default;
@@ -41,8 +46,10 @@ class IrcConfig {
     std::string save();  // empty on success, otherwise why it was refused
     std::string validate() const;
 
-    static std::vector<std::string> parseChannels(const std::string& text);
-    static std::string formatChannels(const std::vector<std::string>& channels);
+    // "#private key, #public": a word starting with # or & is an IRC channel, the word after it
+    // (if it doesn't) its key. Spaces or commas separate entries, so "#a #b" also reads.
+    static std::vector<IrcChannel> parseChannels(const std::string& text);
+    static std::string formatChannels(const std::vector<IrcChannel>& channels);
 
    private:
     KeyValueStore& store_;

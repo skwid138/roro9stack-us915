@@ -1,5 +1,6 @@
 // roro9stack firmware entry point: wires Services, Apps and the UI loop together.
 #include <M5Cardputer.h>
+#include <SD.h>
 
 #include "app_manager.h"
 #include "apps/demo_app.h"
@@ -116,7 +117,7 @@ void setup() {
     apps = new AppManager(launcher);
     launcher.setManager(*apps);
     apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus)});
-    apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi)});
+    apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService)});
     apps->registerApp({"settings", "Settings", false,
                        new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks})});
     apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
@@ -163,7 +164,8 @@ static void serialCommands() {
             String k = line.substring(4);
             Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
                     : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home : Key::Select;
-            if (!power->onKey(millis())) apps->handleKey(KeyEvent::of(key));
+            KeyEvent ev = k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0]) : KeyEvent::of(key);
+            if (!power->onKey(millis())) apps->handleKey(ev);
         }
         if (line.startsWith("wifi add ")) {  // wifi add <ssid>\t<password>: credentials never touch the repo
             int tab = line.indexOf('\t');
@@ -177,6 +179,18 @@ static void serialCommands() {
             std::string path = storage::dailyLogPath({"irc", "dev", "#test"}, clockService->localDate());
             storageService->appendLine(path, clockService->displayTime() + " " + line.substring(4).c_str());
             Serial.printf("log: queued to %s\n", path.c_str());
+        }
+        if (line.startsWith("cat ")) {
+            std::string path = line.substring(4).c_str();
+            File f = SD.open(path.c_str());
+            if (!f) Serial.printf("cat: cannot open %s\n", path.c_str());
+            else {
+                Serial.printf("--- %s (%u B) ---\n", path.c_str(), (unsigned)f.size());
+                int shown = 0;
+                while (f.available() && shown < 1200) { Serial.write(f.read()); shown++; }
+                Serial.println("\n--- end ---");
+                f.close();
+            }
         }
         if (line == "sd list") {
             storageService->requestListing();
@@ -193,11 +207,15 @@ static void serialCommands() {
         if (line == "irc dump") {
             Serial.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
                           ESP.getFreeHeap(), ESP.getMinFreeHeap());
+            IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
+            Serial.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
+                          c.saslUser.empty() || c.saslPassword.empty() ? "off" : "on",
+                          c.nickservPassword.empty() ? "off" : "on", (unsigned)c.autojoin.size());
             irc->withSession([](IrcSession& s) {
                 for (int i = 0; i < s.bufferCount(); i++) {
                     const auto& b = s.buffer(i);
                     Serial.printf("irc buffer %d %s unread %d%s\n", i, b.name.c_str(), b.unread, b.joined ? " joined" : "");
-                    size_t from = b.lines.size() > 6 ? b.lines.size() - 6 : 0;
+                    size_t from = 0;
                     for (size_t j = from; j < b.lines.size(); j++)
                         Serial.printf("   <%s> %s\n", b.lines[j].nick.c_str(), b.lines[j].text.c_str());
                 }

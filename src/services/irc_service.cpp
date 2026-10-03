@@ -229,6 +229,10 @@ void IrcService::loop() {
                 pingSent_ = true;
             }
         }
+        {
+            Lock l(lock_);
+            session_->tick(millis());
+        }
         flushEffects();
         vTaskDelay(pdMS_TO_TICKS(open_ ? 30 : 250));
     }

@@ -20,7 +20,7 @@ struct Fixture {
     explicit Fixture(bool sasl = false) {
         config.load("roro");
         config.nick = "roro";
-        config.autojoin = {"#roro"};
+        config.autojoin = {{"#roro", ""}};
         if (sasl) {
             config.saslUser = "acct";
             config.saslPassword = "pw";
@@ -28,6 +28,7 @@ struct Fixture {
         session.reset(new IrcSession(config));
     }
     void recv(const std::string& line) { session->receive(line, 1000); }
+    void tick(uint32_t ms) { session->tick(ms); }
     IrcEffects& take() {
         fx = session->takeEffects();
         return fx;
@@ -65,15 +66,127 @@ void test_welcome_registers_and_joins_autojoin_channels() {
     TEST_ASSERT_TRUE(f.sent("JOIN #roro"));
 }
 
-void test_nickserv_identify_after_welcome() {
+void test_nickserv_identify_after_welcome_and_joins_wait_for_it() {
     Fixture f;
     f.config.nickservPassword = "pw";
     f.session.reset(new IrcSession(f.config));
-    f.registerNow();
+    f.session->connected(0);
+    f.tick(0);
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("PRIVMSG NickServ :IDENTIFY roro pw"));
+    TEST_ASSERT_FALSE(f.sent("JOIN #roro"));  // not before NickServ has had its say
+    f.tick(1000);
+    TEST_ASSERT_TRUE(f.take().send.empty());
+}
+
+void test_joins_follow_the_logged_in_reply() {
+    Fixture f;
+    f.config.nickservPassword = "pw";
+    f.session.reset(new IrcSession(f.config));
+    f.session->connected(0);
+    f.tick(0);
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    f.tick(300);
+    f.recv(":srv 900 roro roro!u@h roro :You are now logged in as roro");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #roro"));
+    f.tick(5000);
+    TEST_ASSERT_TRUE(f.take().send.empty());  // and only once
+}
+
+void test_joins_go_ahead_after_two_seconds_without_a_reply() {
+    Fixture f;
+    f.config.nickservPassword = "pw";
+    f.session.reset(new IrcSession(f.config));
+    f.session->connected(0);
+    f.tick(10000);
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    f.tick(11999);
+    TEST_ASSERT_TRUE(f.take().send.empty());
+    f.tick(12000);
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #roro"));
+}
+
+void test_failed_sasl_falls_back_to_nickserv_and_holds_joins() {
+    Fixture f(true);
+    f.config.nickservPassword = "nspw";
+    f.session.reset(new IrcSession(f.config));
+    f.session->connected(0);
+    f.recv(":srv CAP * ACK :sasl");
+    f.recv("AUTHENTICATE +");
+    f.recv(":srv 904 roro :SASL authentication failed");
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("PRIVMSG NickServ :IDENTIFY acct nspw"));
+    TEST_ASSERT_FALSE(f.sent("JOIN #roro"));
+    f.recv(":srv 900 roro roro!u@h roro :You are now logged in as roro");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #roro"));
+}
+
+void test_failed_sasl_without_nickserv_password_identifies_with_the_sasl_account() {
+    Fixture f(true);  // SASL user "acct", password "pw"
+    f.session->connected(0);
+    f.recv(":srv 904 roro :SASL authentication failed");
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("PRIVMSG NickServ :IDENTIFY acct pw"));
+}
+
+void test_successful_sasl_joins_at_once() {
+    Fixture f(true);
+    f.config.nickservPassword = "nspw";
+    f.session.reset(new IrcSession(f.config));
+    f.session->connected(0);
+    f.recv(":srv 903 roro :SASL authentication successful");
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #roro"));
+    TEST_ASSERT_FALSE(f.sent("PRIVMSG NickServ :IDENTIFY acct nspw"));
+}
+
+void test_identify_names_the_account_even_on_a_fallback_nick_then_regains_it() {
+    Fixture f;
+    f.config.nickservPassword = "pw";
+    f.session.reset(new IrcSession(f.config));
+    f.session->connected(0);
+    f.recv(":srv 433 * roro :Nickname is already in use");  // a stale session still holds it
+    f.recv(":srv 001 roro_ :Welcome");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("PRIVMSG NickServ :IDENTIFY roro pw"));
+    f.recv(":srv 900 roro_ roro_!u@h roro :You are now logged in as roro");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("PRIVMSG NickServ :REGAIN roro"));
+    TEST_ASSERT_TRUE(f.sent("JOIN #roro"));
+}
+
+void test_autojoin_sends_keyed_channels_first_with_their_keys() {
+    Fixture f;
+    f.config.autojoin = IrcConfig::parseChannels("#public, #private s3cret");
+    f.session.reset(new IrcSession(f.config));
     f.session->connected(0);
     f.recv(":srv 001 roro :Welcome");
     f.take();
-    TEST_ASSERT_TRUE(f.sent("PRIVMSG NickServ :IDENTIFY pw"));
+    TEST_ASSERT_TRUE(f.sent("JOIN #private,#public s3cret"));
+}
+
+void test_keys_used_with_join_are_reused_on_rejoin() {
+    Fixture f;
+    f.registerNow();
+    f.recv(":roro!u@h JOIN #roro");
+    f.session->input(1, "/join #vault k3y", 0);
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #vault k3y"));
+    f.recv(":roro!u@h JOIN #vault");
+    f.session->disconnected(0, "Wi-Fi lost");
+    f.session->connected(0);
+    f.recv(":srv 001 roro :Welcome");
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #vault,#roro k3y"));
 }
 
 void test_sasl_plain_flow() {
@@ -253,6 +366,16 @@ void test_input_message_and_commands() {
     TEST_ASSERT_EQUAL_STRING("/not a command", f.session->buffer(b).lines.back().text.c_str());
 }
 
+void test_j_is_short_for_join() {
+    Fixture f;
+    f.registerNow();
+    f.session->input(0, "/j #short", 0);
+    f.session->input(0, "/j #locked k3y", 0);
+    f.take();
+    TEST_ASSERT_TRUE(f.sent("JOIN #short"));
+    TEST_ASSERT_TRUE(f.sent("JOIN #locked k3y"));
+}
+
 void test_msg_opens_a_query_buffer() {
     Fixture f;
     f.registerNow();
@@ -347,7 +470,15 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_plain_registration_sends_nick_and_user);
     RUN_TEST(test_welcome_registers_and_joins_autojoin_channels);
-    RUN_TEST(test_nickserv_identify_after_welcome);
+    RUN_TEST(test_nickserv_identify_after_welcome_and_joins_wait_for_it);
+    RUN_TEST(test_joins_follow_the_logged_in_reply);
+    RUN_TEST(test_joins_go_ahead_after_two_seconds_without_a_reply);
+    RUN_TEST(test_failed_sasl_falls_back_to_nickserv_and_holds_joins);
+    RUN_TEST(test_failed_sasl_without_nickserv_password_identifies_with_the_sasl_account);
+    RUN_TEST(test_successful_sasl_joins_at_once);
+    RUN_TEST(test_identify_names_the_account_even_on_a_fallback_nick_then_regains_it);
+    RUN_TEST(test_autojoin_sends_keyed_channels_first_with_their_keys);
+    RUN_TEST(test_keys_used_with_join_are_reused_on_rejoin);
     RUN_TEST(test_sasl_plain_flow);
     RUN_TEST(test_sasl_failure_still_ends_negotiation_and_says_so);
     RUN_TEST(test_nick_in_use_during_registration_tries_another);
@@ -362,6 +493,7 @@ int main() {
     RUN_TEST(test_action_and_ctcp_version);
     RUN_TEST(test_topic_is_kept);
     RUN_TEST(test_input_message_and_commands);
+    RUN_TEST(test_j_is_short_for_join);
     RUN_TEST(test_msg_opens_a_query_buffer);
     RUN_TEST(test_text_in_the_server_buffer_explains_instead_of_sending);
     RUN_TEST(test_quit_sends_and_is_remembered);
