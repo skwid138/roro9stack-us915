@@ -132,6 +132,10 @@ void UpdateService::install(UpdateSource& source, const char* via) {
         if (incoming_.empty() && parser.state() == UpdateParser::State::Image) incoming_ = parser.version();
         percent_ = parser.percent();
         if (parser.state() == UpdateParser::State::Failed) break;
+        if (parser.complete()) {  // all announced bytes are here: answer while the connection is open
+            ok = parser.end();
+            break;
+        }
     }
     if (!ok && parser.error().empty()) parser.end();  // e.g. a stall: abort the slot
 

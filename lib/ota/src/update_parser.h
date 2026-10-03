@@ -50,6 +50,8 @@ class UpdateParser {
 
     void feed(const uint8_t* data, size_t len);
     bool end();  // no more data: true if the update was installed
+    // The whole image the header announced has arrived (the sender need not close the connection).
+    bool complete() const { return state_ == State::Image && received_ == imageSize_; }
 
     State state() const { return state_; }
     const std::string& error() const { return error_; }
