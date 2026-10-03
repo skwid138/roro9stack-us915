@@ -4,6 +4,7 @@
 #include <freertos/semphr.h>
 
 #include <deque>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +37,9 @@ class StorageService : public Service {
     bool listingReady() const;
     std::vector<std::vector<StoredFile>> listing() const;  // one vector per kCleanupCategories entry
     void requestDelete(std::vector<std::string> paths);
+
+    // Runs `job` on the storage task, where card access is safe (e.g. reading an Update File).
+    void runJob(std::function<void()> job);
 
     // Erases the whole card: one partition spanning the card, formatted FAT32.
     bool requestFormat();
@@ -71,6 +75,7 @@ class StorageService : public Service {
     bool listingReady_ = false;
     std::vector<std::vector<StoredFile>> listing_;
     std::vector<std::string> toDelete_;
+    std::vector<std::function<void()>> jobs_;
     volatile bool formatRequested_ = false;
 };
 

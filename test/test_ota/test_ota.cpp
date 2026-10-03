@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "probation.h"
 #include "sha256.h"
 #include "update_parser.h"
 #include "version_compare.h"
@@ -239,6 +240,32 @@ void test_version_comparison() {
     TEST_ASSERT_FALSE(versionOlder("v0.2.1", "4c0be89"));
 }
 
+// ---- probation --------------------------------------------------------------
+
+static int judge(uint32_t up, bool frame, bool configured, bool connected) {
+    return static_cast<int>(Probation::judge(up, frame, configured, connected));
+}
+static const int kWait = static_cast<int>(Probation::Verdict::Wait);
+static const int kConfirm = static_cast<int>(Probation::Verdict::Confirm);
+static const int kRollBack = static_cast<int>(Probation::Verdict::RollBack);
+
+void test_probation_waits_30_seconds_and_a_first_frame() {
+    TEST_ASSERT_EQUAL(kWait, judge(29999, true, false, false));
+    TEST_ASSERT_EQUAL(kWait, judge(60000, false, false, false));
+    TEST_ASSERT_EQUAL(kConfirm, judge(30000, true, false, false));
+}
+
+void test_probation_needs_wifi_when_it_is_configured() {
+    TEST_ASSERT_EQUAL(kWait, judge(60000, true, true, false));
+    TEST_ASSERT_EQUAL(kConfirm, judge(60000, true, true, true));
+}
+
+void test_probation_rolls_back_when_wifi_never_comes() {
+    TEST_ASSERT_EQUAL(kWait, judge(179999, true, true, false));
+    TEST_ASSERT_EQUAL(kRollBack, judge(180000, true, true, false));
+    TEST_ASSERT_EQUAL(kConfirm, judge(500000, true, false, false));  // no Wi-Fi configured: fine
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_sha256_known_vectors);
@@ -255,5 +282,8 @@ int main() {
     RUN_TEST(test_image_larger_than_the_slot_is_refused_before_writing);
     RUN_TEST(test_downgrade_is_flagged_but_allowed);
     RUN_TEST(test_version_comparison);
+    RUN_TEST(test_probation_waits_30_seconds_and_a_first_frame);
+    RUN_TEST(test_probation_needs_wifi_when_it_is_configured);
+    RUN_TEST(test_probation_rolls_back_when_wifi_never_comes);
     return UNITY_END();
 }

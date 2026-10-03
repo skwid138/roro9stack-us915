@@ -15,7 +15,7 @@ namespace roro {
 void StorageService::start() {
     if (task_) return;
     lock_ = xSemaphoreCreateMutex();
-    xTaskCreate(taskEntry, "storage", 6144, this, 1, &task_);
+    xTaskCreate(taskEntry, "storage", 10240, this, 1, &task_);  // room for a signature check
 }
 
 void StorageService::stop() {
@@ -75,6 +75,13 @@ void StorageService::requestDelete(std::vector<std::string> paths) {
     if (task_) xTaskNotifyGive(task_);
 }
 
+void StorageService::runJob(std::function<void()> job) {
+    lock();
+    jobs_.push_back(std::move(job));
+    unlock();
+    if (task_) xTaskNotifyGive(task_);
+}
+
 bool StorageService::requestFormat() {
     if (formatRequested_ || !task_) return false;
     formatRequested_ = true;
@@ -108,6 +115,13 @@ void StorageService::loop() {
             poll();
         }
         if (wantListing) list();
+
+        lock();
+        std::vector<std::function<void()>> jobs;
+        jobs.swap(jobs_);
+        unlock();
+        for (auto& job : jobs)
+            if (mounted_) job();
 
         // Sleep until the next batch, or until a request wakes us early.
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kWakeMs));

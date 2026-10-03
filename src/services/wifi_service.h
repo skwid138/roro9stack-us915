@@ -25,6 +25,7 @@ class WifiService : public Service {
     WifiController::State state() const { return controller_.state(); }
     const std::string& ssid() const { return controller_.ssid(); }
     int rssi() const;
+    std::string ip() const;  // empty unless Connected
 
     // Scans for a list of nearby networks (all channels, or just one for a quick refresh); results
     // arrive in listScan() when listScanDone(), and listScanSeq() counts completed scans.
