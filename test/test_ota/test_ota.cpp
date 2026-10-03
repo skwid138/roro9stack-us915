@@ -278,6 +278,12 @@ void test_probation_rolls_back_when_wifi_never_comes() {
     TEST_ASSERT_EQUAL(kConfirm, judge(500000, true, false, false));  // no Wi-Fi configured: fine
 }
 
+void test_rollback_at_boot_after_an_unconfirmed_start() {
+    TEST_ASSERT_FALSE(Probation::rollBackAtBoot(true, 0));   // first start of new firmware
+    TEST_ASSERT_TRUE(Probation::rollBackAtBoot(true, 1));    // it died before confirming
+    TEST_ASSERT_FALSE(Probation::rollBackAtBoot(false, 3));  // confirmed firmware: never
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_sha256_known_vectors);
@@ -298,5 +304,6 @@ int main() {
     RUN_TEST(test_probation_waits_30_seconds_and_a_first_frame);
     RUN_TEST(test_probation_needs_wifi_when_it_is_configured);
     RUN_TEST(test_probation_rolls_back_when_wifi_never_comes);
+    RUN_TEST(test_rollback_at_boot_after_an_unconfirmed_start);
     return UNITY_END();
 }

@@ -12,6 +12,11 @@ class Probation {
     static constexpr uint32_t kHealthyAfterMs = 30000;
     static constexpr uint32_t kWifiDeadlineMs = 180000;
 
+    // Checked first thing at boot, before anything that could crash. `attemptsBefore` counts earlier
+    // boots of this image on Probation; a second start means the first one died before confirming.
+    // (The prebuilt bootloader doesn't roll back by itself, so the firmware does.)
+    static bool rollBackAtBoot(bool onProbation, int attemptsBefore) { return onProbation && attemptsBefore >= 1; }
+
     static Verdict judge(uint32_t uptimeMs, bool firstFrameDrawn, bool wifiConfigured, bool wifiConnected) {
         if (wifiConfigured && !wifiConnected && uptimeMs >= kWifiDeadlineMs) return Verdict::RollBack;
         if (uptimeMs < kHealthyAfterMs || !firstFrameDrawn) return Verdict::Wait;

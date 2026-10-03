@@ -20,6 +20,9 @@ class UpdateService : public Service {
     enum class Phase { Idle, Receiving, Installed, Failed };
     static constexpr uint16_t kPort = 3232;
 
+    // Call first in setup(): rolls back new firmware that already died once on Probation.
+    static void bootGuard(KeyValueStore& store);
+
     UpdateService(KeyValueStore& store, WifiService& wifi, SavedNetworks& saved, StorageService& storage,
                   EventBus& bus, const Settings& settings);
     const char* name() const override { return "update"; }

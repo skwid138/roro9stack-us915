@@ -91,12 +91,14 @@ static StatusInfo currentStatus() {
 }
 
 void setup() {
+    nvs.begin();
+    UpdateService::bootGuard(nvs);  // first: before anything that could crash on new firmware
+
     auto cfg = M5.config();
     M5Cardputer.begin(cfg, true);
     M5Cardputer.Display.setRotation(1);
     Serial.begin(115200);
 
-    nvs.begin();
     settings.load();
 
     battery = new BatteryService(bus);
