@@ -30,7 +30,7 @@ void UpdateParser::parseHeader() {
     if (sigLen == 0 || sigLen > update::kMaxSignature) return fail("missing signature");
     uint8_t digest[32];
     Sha256::hash(h, update::kSignedBytes, digest);
-    if (!verifier_.verify(digest, h + 82, sigLen)) return fail("bad signature: not signed with this device's key");
+    if (!verifier_.verify(digest, h + 82, sigLen)) return fail("bad signature (wrong key)");
 
     downgrade_ = versionOlder(version_, installed_);
     if (!sink_.begin(imageSize_)) return fail("could not prepare the update slot");

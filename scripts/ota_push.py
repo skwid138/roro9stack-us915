@@ -15,6 +15,18 @@ def main():
         sys.exit(__doc__)
     path, host = sys.argv[1:3]
     data = open(path, "rb").read()
+    try:
+        reply = push(data, host)
+    except (ConnectionResetError, BrokenPipeError):
+        # The device checks the header first and hangs up on a refused update mid-transfer.
+        print()
+        print("device: refused the update and closed the connection (the reason is on its screen)")
+        sys.exit(1)
+    print(f"device: {reply or '(no answer)'}")
+    sys.exit(0 if reply.startswith("OK") else 1)
+
+
+def push(data, host):
     with socket.create_connection((host, PORT), timeout=15) as s:
         s.settimeout(60)
         sent, last = 0, -1
@@ -44,9 +56,7 @@ def main():
                 break
             reply += part
     print()
-    reply = reply.decode(errors="replace").strip()
-    print(f"device: {reply or '(no answer)'}")
-    sys.exit(0 if reply.startswith("OK") else 1)
+    return reply.decode(errors="replace").strip()
 
 
 if __name__ == "__main__":
