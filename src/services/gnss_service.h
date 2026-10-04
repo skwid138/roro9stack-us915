@@ -35,6 +35,7 @@ class GnssService : public Service {
     bool on() const { return active_; }
     bool receiving(uint32_t nowMs) const { return active_ && lastLineMs_ && nowMs - lastLineMs_ < kSilentAfterMs; }
     const gnss::GnssState& state() const { return parser_.state(); }
+    uint32_t onSinceMs() const { return openedMs_; }  // when the receiver was last woken
 
     // Debug aids (Q68): raw sentences to the console, a status report, and sending a command
     // ("PCAS10,0" becomes "$PCAS10,0*1C\r\n").
