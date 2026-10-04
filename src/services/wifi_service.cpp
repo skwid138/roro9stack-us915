@@ -7,6 +7,10 @@
 namespace roro {
 
 
+std::string WifiService::ip() const {
+    return controller_.state() == WifiController::State::Connected ? WiFi.localIP().toString().c_str() : "";
+}
+
 int WifiService::rssi() const {
     return controller_.state() == WifiController::State::Connected ? WiFi.RSSI() : 0;
 }

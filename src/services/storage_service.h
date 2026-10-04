@@ -4,6 +4,7 @@
 #include <freertos/semphr.h>
 
 #include <deque>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,7 +20,8 @@ namespace roro {
 // queued Log lines in batches, lists files for Storage Clean-up, deletes, and formats.
 class StorageService : public Service {
    public:
-    explicit StorageService(EventBus& bus) : monitor_(bus), bus_(bus) {}
+    // The lock exists from the start, so a Service that's never started (Safe Mode) can still be asked.
+    explicit StorageService(EventBus& bus) : monitor_(bus), bus_(bus), lock_(xSemaphoreCreateMutex()) {}
     const char* name() const override { return "storage"; }
     void start() override;
     void stop() override;
@@ -36,6 +38,9 @@ class StorageService : public Service {
     bool listingReady() const;
     std::vector<std::vector<StoredFile>> listing() const;  // one vector per kCleanupCategories entry
     void requestDelete(std::vector<std::string> paths);
+
+    // Runs `job` on the storage task, where card access is safe (e.g. reading an Update File).
+    void runJob(std::function<void()> job);
 
     // Erases the whole card: one partition spanning the card, formatted FAT32.
     bool requestFormat();
@@ -71,6 +76,7 @@ class StorageService : public Service {
     bool listingReady_ = false;
     std::vector<std::vector<StoredFile>> listing_;
     std::vector<std::string> toDelete_;
+    std::vector<std::function<void()>> jobs_;
     volatile bool formatRequested_ = false;
 };
 

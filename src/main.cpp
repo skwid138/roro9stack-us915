@@ -2,6 +2,9 @@
 #include <M5Cardputer.h>
 #include <SD.h>
 
+#include <atomic>
+#include <memory>
+
 #include "app_manager.h"
 #include "apps/demo_app.h"
 #include "apps/irc_app.h"
@@ -10,16 +13,23 @@
 #include "apps/wifi_tools_app.h"
 #include "apps/setup_app.h"
 #include "event_bus.h"
+#include "file_receiver.h"
 #include "key_mapper.h"
+#include "platform/console.h"
+#include "platform/crash_report.h"
 #include "platform/nvs_store.h"
+#include "platform/system_info.h"
 #include "service_manager.h"
 #include "platform/identity.h"
 #include "services/battery_service.h"
 #include "services/irc_service.h"
 #include "services/clock_service.h"
+#include "services/debug_console.h"
 #include "services/power_service.h"
 #include "services/storage_service.h"
+#include "services/update_service.h"
 #include "services/wifi_service.h"
+#include "safe_mode.h"
 #include "settings.h"
 #include "storage_paths.h"
 #include "ui/notifier.h"
@@ -43,9 +53,14 @@ static ClockService* clockService;
 static SavedNetworks* savedNetworks;
 static WifiService* wifi;
 static IrcService* irc;
+static UpdateService* update;
+#ifdef RORO_DEBUG
+static DebugConsole* debugConsole;
+#endif
 static Notifier* notifier;
 static LauncherApp launcher;
 static AppManager* apps;
+static bool safeMode = false;  // see SafeMode: only what it takes to be fixed over the air
 
 static RawKeys readKeys() {
     auto state = M5Cardputer.Keyboard.keysState();
@@ -88,14 +103,27 @@ static StatusInfo currentStatus() {
     return s;
 }
 
+// Arduino-ESP32 marks a new image valid before setup() unless this returns true. Probation
+// (UpdateService::tick) decides instead, and an unconfirmed image stays PENDING_VERIFY.
+extern "C" bool verifyRollbackLater() { return true; }  // C linkage, or the weak default wins
+
+static void setupSafeMode(int crashes);
+
 void setup() {
+    nvs.begin();
+    UpdateService::bootGuard(nvs);  // first: before anything that could crash on new firmware
+    int crashes = crash_report::noteBoot(nvs);
+    safeMode = SafeMode::active(crashes);
+    Serial.setRxBufferSize(2 * FileReceiver::kChunk);  // before the port opens; sd put sends 1 chunk at a time
+    Serial.setTxBufferSize(2048);  // the console skips Serial when it's full: room for a burst like `tasks`
+
     auto cfg = M5.config();
     M5Cardputer.begin(cfg, true);
     M5Cardputer.Display.setRotation(1);
     Serial.begin(115200);
 
-    nvs.begin();
     settings.load();
+    if (safeMode) return setupSafeMode(crashes);
 
     battery = new BatteryService(bus);
     storageService = new StorageService(bus);
@@ -104,6 +132,7 @@ void setup() {
     savedNetworks = new SavedNetworks(nvs);
     savedNetworks->load();
     wifi = new WifiService(settings, *savedNetworks, *clockService);
+    update = new UpdateService(nvs, *wifi, *savedNetworks, *storageService, bus, settings);
     irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
     notifier = new Notifier(bus, settings);
     notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };
@@ -113,26 +142,71 @@ void setup() {
     services.add(*storageService);
     services.add(*wifi);
     services.add(*irc);
+    services.add(*update);
+#ifdef RORO_DEBUG
+    debugConsole = new DebugConsole(*wifi, *storageService);
+    services.add(*debugConsole);
+#endif
 
     apps = new AppManager(launcher);
     launcher.setManager(*apps);
     apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus)});
     apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService)});
     apps->registerApp({"settings", "Settings", false,
-                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks})});
+                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update})});
     apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
     apps->registerApp({"setup", "Setup", true, new SetupApp(settings, *apps)});
 
-    bus.subscribe(EventType::Notification, [](const Event& e) { Serial.printf("notification: %s\n", e.text); });
+    bus.subscribe(EventType::Notification, [](const Event& e) { console.printf("notification: %s\n", e.text); });
 
-    if (!screen.begin()) Serial.println("frame buffer allocation failed");
+    if (!screen.begin()) console.println("frame buffer allocation failed");
+#ifdef RORO_DEBUG
+    debugConsole->setFrame(screen.canvas());  // for `screenshot`
+#endif
     services.startAll(millis());
     apps->begin();
     if (!settings.getBool(Setting::SetupDone)) apps->openModal("setup");
-    Serial.printf("%s %s ready, free heap %u\n", kProductName, versionString(), ESP.getFreeHeap());
+    console.printf("%s %s ready, free heap %u, last start: %s\n", kProductName, versionString(), ESP.getFreeHeap(),
+                   system_info::resetReason());
+    if (system_info::resetWasCrash()) {
+        crash_report::print(console, nvs);
+        bus.publish(Event::withText(EventType::Notification, crash_report::headline().c_str(),
+                                    static_cast<int32_t>(NotificationLevel::Warning)));
+    }
+    // A main loop stuck for 5 s panics (and leaves a core dump) instead of hanging forever: Arduino
+    // only watches the idle task on core 0, and the loop runs on core 1.
+    enableLoopWDT();
 }
 
-// Dev aid: serial commands to drive the UI without the keyboard.
+// Safe Mode: Wi-Fi, the clock, Firmware Updates and (in a Debug Build) the Debug Console. No Apps,
+// no IRC, no SD card: whatever crashed three times in a row is most likely among them.
+static void setupSafeMode(int crashes) {
+    clockService = new ClockService(settings, bus);
+    savedNetworks = new SavedNetworks(nvs);
+    savedNetworks->load();
+    wifi = new WifiService(settings, *savedNetworks, *clockService);
+    storageService = new StorageService(bus);  // never started: no card access
+    update = new UpdateService(nvs, *wifi, *savedNetworks, *storageService, bus, settings);
+    services.add(*clockService);
+    services.add(*wifi);
+    services.add(*update);
+#ifdef RORO_DEBUG
+    debugConsole = new DebugConsole(*wifi, *storageService);
+    services.add(*debugConsole);
+#endif
+    bus.subscribe(EventType::Notification, [](const Event& e) { console.printf("notification: %s\n", e.text); });
+    screen.begin();
+#ifdef RORO_DEBUG
+    debugConsole->setFrame(screen.canvas());
+#endif
+    services.startAll(millis());
+    console.printf("%s %s in SAFE MODE: %d crash restarts in a row. Only Wi-Fi and Firmware Updates run.\n",
+                   kProductName, versionString(), crashes);
+    crash_report::print(console, nvs);
+    enableLoopWDT();
+}
+
+// Dev aid: commands to drive the UI without the keyboard, from the serial port or the Debug Console.
 static bool listingWanted = false;
 
 static void printListingWhenReady() {
@@ -142,13 +216,265 @@ static void printListingWhenReady() {
     for (size_t i = 0; i < listing.size(); i++) {
         uint64_t bytes = 0;
         for (auto& f : listing[i]) bytes += f.bytes;
-        Serial.printf("sd list: %-20s %u files, %s\n", kCleanupCategories[i].label, (unsigned)listing[i].size(),
-                      formatBytes(bytes).c_str());
-        for (auto& f : listing[i]) Serial.printf("  %s (%u B)\n", f.path.c_str(), (unsigned)f.bytes);
+        console.printf("sd list: %-20s %u files, %s\n", kCleanupCategories[i].label, (unsigned)listing[i].size(),
+                       formatBytes(bytes).c_str());
+        for (auto& f : listing[i]) console.printf("  %s (%u B)\n", f.path.c_str(), (unsigned)f.bytes);
+    }
+}
+
+// sd put: a file sent over serial by scripts/sd_put.py. The main loop reads the bytes; every card
+// access runs as a Storage Service job, which reports back through uploadResult.
+static FileReceiver upload;
+static std::atomic<int> uploadResult{-1};  // set by a job: 1 ok, 0 failed; -1 nothing new
+static bool uploadJobRunning = false;
+
+static void uploadJob(std::function<bool()> job) {
+    uploadJobRunning = true;
+    storageService->runJob([job]() { uploadResult = job() ? 1 : 0; });
+}
+
+static void startUpload(const String& args) {
+    if (upload.active() || uploadJobRunning) return (void)Serial.println("sd put: error busy");
+    std::string error = upload.begin(args.c_str(), millis());
+    StorageState card = storageService->state();
+    if (error.empty() && !card.present) error = "no SD card";
+    if (error.empty() && card.totalBytes - card.usedBytes < upload.size() + 64 * 1024) error = "not enough space";
+    if (!error.empty()) {
+        upload.reset();
+        return (void)Serial.printf("sd put: error %s\n", error.c_str());
+    }
+    std::string part = upload.partPath();
+    uploadJob([part]() {
+        for (size_t slash = part.find('/', 1); slash != std::string::npos; slash = part.find('/', slash + 1)) {
+            std::string dir = part.substr(0, slash);
+            if (!SD.exists(dir.c_str()) && !SD.mkdir(dir.c_str())) return false;
+        }
+        if (SD.exists(part.c_str())) SD.remove(part.c_str());
+        return true;
+    });
+}
+
+static void readUploadBytes() {
+    uint8_t buf[256];
+    size_t want;
+    while (!uploadJobRunning && (want = std::min(upload.wanted(), sizeof buf)) > 0 && Serial.available() > 0) {
+        size_t n = Serial.read(buf, std::min<size_t>(want, Serial.available()));
+        upload.feed(buf, n, millis());
+    }
+}
+
+static void uploadStep() {
+    using S = FileReceiver::State;
+    uint32_t now = millis();
+    int result = uploadResult.exchange(-1);
+    if (result >= 0) {
+        uploadJobRunning = false;
+        bool ok = result == 1;
+        switch (upload.state()) {
+            case S::Receiving:  // the folder job from startUpload: the sender may start
+                if (ok) Serial.printf("sd put: ready %u\n", (unsigned)FileReceiver::kChunk);
+                else {
+                    upload.reset();
+                    return (void)Serial.println("sd put: error card not writable");
+                }
+                break;
+            case S::Writing:
+                upload.chunkWritten(ok, now);
+                if (upload.state() == S::Receiving) Serial.printf("sd put: ok %u\n", (unsigned)upload.received());
+                break;
+            case S::Finishing: upload.finished(ok); break;
+            default: break;  // a job that finished after the transfer failed
+        }
+    }
+    if (!upload.active()) return;
+    upload.tick(now);
+    std::string path = upload.path(), part = upload.partPath();
+    if (upload.state() == S::Failed) {
+        // Reported even if a job never came back (no card: the storage task drops it).
+        Serial.printf("sd put: error %s\n", upload.error().c_str());
+        storageService->runJob([part]() { SD.remove(part.c_str()); });
+        upload.reset();
+        uploadJobRunning = false;
+        return;
+    }
+    if (uploadJobRunning) return;
+    if (upload.state() == S::Writing) {
+        auto chunk = std::make_shared<std::vector<uint8_t>>(upload.chunk());
+        uploadJob([chunk, part]() {
+            File f = SD.open(part.c_str(), FILE_APPEND);
+            bool ok = f && f.write(chunk->data(), chunk->size()) == chunk->size();
+            if (f) f.close();
+            return ok;
+        });
+    } else if (upload.state() == S::Finishing) {
+        uploadJob([path, part]() {
+            if (SD.exists(path.c_str())) SD.remove(path.c_str());
+            return SD.rename(part.c_str(), path.c_str());
+        });
+    } else if (upload.state() == S::Done) {
+        Serial.printf("sd put: done %s %u B\n", path.c_str(), (unsigned)upload.size());
+        upload.reset();
+    }
+}
+
+static const char* const kHelp =
+    "info              firmware, uptime, memory, Wi-Fi, app slots\n"
+    "tasks             FreeRTOS tasks: state, priority, free stack, CPU\n"
+    "reboot            restart\n"
+    "boot other        restart into the other app slot (manual Rollback)\n"
+    "log level <0-5>   ESP-IDF log level (0 none ... 5 verbose)\n"
+    "crash             the last crash: firmware, reason, task, backtrace\n"
+    "coredump erase    forget the core dump in flash\n"
+    "key <name|char>   press a key: up down left right select back home, or one character\n"
+    "wifi status | wifi add <ssid><TAB><password>\n"
+    "irc start | irc dump | irc say <buffer> <text>\n"
+    "ls [folder] | rm <path> | install <path.ota> (Update from SD)\n"
+    "sd list | cat <path> | log <text> | burst | sound on|off | short | normal\n"
+#ifdef RORO_DEBUG
+    "crash abort|wdt   crash on purpose (to test crash reports and Safe Mode)\n"
+    "coredump get      (Debug Console only) send the raw core dump: use scripts/rdbg.py coredump\n"
+    "reset             (Debug Console only) restart at once, even if the main loop is stuck\n"
+    "get <path> | put <path> <size> <sha256> | screenshot   (Debug Console only) binary, see rdbg.py\n"
+    "quit              close the Debug Console connection\n"
+#endif
+    ;
+
+// Commands that only touch what Safe Mode starts.
+static bool safeModeCommand(const String& line) {
+    return line == "help" || line == "info" || line == "tasks" || line == "reboot" || line == "boot other" ||
+           line.startsWith("log level ") || line.startsWith("crash") || line.startsWith("coredump") ||
+           line == "wifi status" || line.startsWith("wifi add ");
+}
+
+static void runCommand(String line) {
+    line.trim();
+    if (line.isEmpty()) return;
+    if (safeMode && !safeModeCommand(line)) return (void)console.println("not available in Safe Mode");
+    if (line == "help") console.print(kHelp);
+    if (line == "info") {
+        system_info::printSystem(console);
+        console.printf("wifi: %s, ip %s, rssi %d | sd: %s\n", wifi->ssid().c_str(), wifi->ip().c_str(), wifi->rssi(),
+                       storageService->state().present ? "present" : "none");
+        console.printf("update: %s\n", update->onProbation() ? "on probation" : "confirmed");
+        system_info::printSlots(console, nvs);
+    }
+    if (line == "tasks") system_info::printTasks(console);
+    if (line == "reboot") {
+        console.println("restarting");
+        delay(300);
+        ESP.restart();
+    }
+    if (line == "boot other") console.printf("boot other: %s\n", system_info::bootOtherSlot());
+    if (line.startsWith("log level ")) {
+        int level = line.substring(10).toInt();
+        esp_log_level_set("*", static_cast<esp_log_level_t>(constrain(level, 0, 5)));
+        console.printf("log level: %d\n", constrain(level, 0, 5));
+    }
+    if (line == "ls" || line.startsWith("ls ") || line.startsWith("rm ")) {
+        if (!storageService->state().present) return (void)console.println("sd: no card");
+        bool list = !line.startsWith("rm ");
+        std::string path = line.length() > 3 ? line.substring(3).c_str() : "/";
+        storageService->runJob([list, path]() {  // card access stays on the storage task
+            if (!list) return (void)console.printf("rm: %s %s\n", path.c_str(), SD.remove(path.c_str()) ? "removed" : "failed");
+            File dir = SD.open(path.c_str());
+            if (!dir || !dir.isDirectory()) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
+            for (File f = dir.openNextFile(); f; f = dir.openNextFile())
+                console.printf("%10u  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(), f.name(), f.isDirectory() ? "/" : "");
+            console.printf("ls: end of %s\n", path.c_str());
+        });
+    }
+    if (line.startsWith("install ")) update->installFromSd(line.substring(8).c_str());  // Update from SD
+    if (line == "crash") crash_report::print(console, nvs);
+    if (line == "coredump erase") console.println(crash_report::erase() ? "coredump: erased" : "coredump: nothing to erase");
+#ifdef RORO_DEBUG
+    if (line == "crash abort") abort();
+    if (line == "crash wdt")
+        for (;;) {}  // the main loop never yields: the task watchdog fires
+#endif
+    if (line == "burst")
+        for (int i = 1; i <= 5; i++)
+            bus.publish(Event::withText(EventType::Notification, ("Burst " + String(i)).c_str(), 0));
+    if (line.startsWith("key ")) {  // key up|down|left|right|select|back|home
+        String k = line.substring(4);
+        Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
+                : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home : Key::Select;
+        KeyEvent ev = k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0]) : KeyEvent::of(key);
+        if (!power->onKey(millis())) apps->handleKey(ev);
+    }
+    if (line.startsWith("wifi add ")) {  // wifi add <ssid>\t<password>: credentials never touch the repo
+        int tab = line.indexOf('\t');
+        std::string ssid = (tab > 0 ? line.substring(9, tab) : line.substring(9)).c_str();
+        std::string pass = tab > 0 ? line.substring(tab + 1).c_str() : "";
+        std::string error = savedNetworks->add(ssid, pass);
+        console.printf("wifi add: %s\n", error.empty() ? "ok" : error.c_str());
+        wifi->savedNetworksChanged();
+    }
+    if (line.startsWith("log ") && !line.startsWith("log level ")) {  // appends to a test IRC Log
+        std::string path = storage::dailyLogPath({"irc", "dev", "#test"}, clockService->localDate());
+        storageService->appendLine(path, clockService->displayTime() + " " + line.substring(4).c_str());
+        console.printf("log: queued to %s\n", path.c_str());
+    }
+    if (line.startsWith("cat ")) {
+        std::string path = line.substring(4).c_str();
+        File f = SD.open(path.c_str());
+        if (!f) console.printf("cat: cannot open %s\n", path.c_str());
+        else {
+            console.printf("--- %s (%u B) ---\n", path.c_str(), (unsigned)f.size());
+            int shown = 0;
+            while (f.available() && shown < 1200) { console.write(f.read()); shown++; }
+            console.println("\n--- end ---");
+            f.close();
+        }
+    }
+    if (line.startsWith("sd put ")) startUpload(line.substring(7));  // then raw bytes: see uploadStep()
+    if (line == "sd list") {
+        storageService->requestListing();
+        listingWanted = true;
+    }
+    if (line == "irc start") irc->connect();
+    if (line.startsWith("irc say ")) {  // irc say <buffer index> <text>
+        String rest = line.substring(8);
+        int space = rest.indexOf(' ');
+        int b = rest.substring(0, space).toInt();
+        std::string text = rest.substring(space + 1).c_str();
+        irc->withSession([&](IrcSession& s) { s.input(b, text, clockService->utcNow()); });
+    }
+    if (line == "irc dump") {
+        console.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
+                       ESP.getFreeHeap(), ESP.getMinFreeHeap());
+        IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
+        console.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
+                       c.saslUser.empty() || c.saslPassword.empty() ? "off" : "on",
+                       c.nickservPassword.empty() ? "off" : "on", (unsigned)c.autojoin.size());
+        irc->withSession([](IrcSession& s) {
+            for (int i = 0; i < s.bufferCount(); i++) {
+                const auto& b = s.buffer(i);
+                console.printf("irc buffer %d %s unread %d%s\n", i, b.name.c_str(), b.unread, b.joined ? " joined" : "");
+                size_t from = 0;
+                for (size_t j = from; j < b.lines.size(); j++)
+                    console.printf("   <%s> %s\n", b.lines[j].nick.c_str(), b.lines[j].text.c_str());
+            }
+        });
+    }
+    if (line == "wifi status")
+        console.printf("wifi: state %d ssid '%s' rssi %d ip %s clock %s heap %u min %u | fw %s%s\n",
+                       (int)wifi->state(), wifi->ssid().c_str(), wifi->rssi(), wifi->ip().c_str(),
+                       clockService->displayTime().c_str(), ESP.getFreeHeap(), ESP.getMinFreeHeap(), versionString(),
+                       update->onProbation() ? " (on probation)" : "");
+    if (line == "sound off") settings.setBool(Setting::Sound, false);
+    if (line == "sound on") settings.setBool(Setting::Sound, true);
+    if (line == "short") {
+        settings.setInt(Setting::DimTimeoutS, 5);
+        settings.setInt(Setting::OffTimeoutS, 10);
+    }
+    if (line == "normal") {
+        settings.setInt(Setting::OffTimeoutS, 60);
+        settings.setInt(Setting::DimTimeoutS, 30);
     }
 }
 
 static void serialCommands() {
+    if (upload.active()) return readUploadBytes();  // raw file bytes, not commands
     static String line;
     while (Serial.available()) {
         char c = Serial.read();
@@ -156,95 +482,65 @@ static void serialCommands() {
             line += c;
             continue;
         }
-        line.trim();
-        if (line == "burst")
-            for (int i = 1; i <= 5; i++)
-                bus.publish(Event::withText(EventType::Notification, ("Burst " + String(i)).c_str(), 0));
-        if (line.startsWith("key ")) {  // key up|down|left|right|select|back|home
-            String k = line.substring(4);
-            Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
-                    : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home : Key::Select;
-            KeyEvent ev = k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0]) : KeyEvent::of(key);
-            if (!power->onKey(millis())) apps->handleKey(ev);
-        }
-        if (line.startsWith("wifi add ")) {  // wifi add <ssid>\t<password>: credentials never touch the repo
-            int tab = line.indexOf('\t');
-            std::string ssid = (tab > 0 ? line.substring(9, tab) : line.substring(9)).c_str();
-            std::string pass = tab > 0 ? line.substring(tab + 1).c_str() : "";
-            std::string error = savedNetworks->add(ssid, pass);
-            Serial.printf("wifi add: %s\n", error.empty() ? "ok" : error.c_str());
-            wifi->savedNetworksChanged();
-        }
-        if (line.startsWith("log ")) {  // appends to a test IRC Log
-            std::string path = storage::dailyLogPath({"irc", "dev", "#test"}, clockService->localDate());
-            storageService->appendLine(path, clockService->displayTime() + " " + line.substring(4).c_str());
-            Serial.printf("log: queued to %s\n", path.c_str());
-        }
-        if (line.startsWith("cat ")) {
-            std::string path = line.substring(4).c_str();
-            File f = SD.open(path.c_str());
-            if (!f) Serial.printf("cat: cannot open %s\n", path.c_str());
-            else {
-                Serial.printf("--- %s (%u B) ---\n", path.c_str(), (unsigned)f.size());
-                int shown = 0;
-                while (f.available() && shown < 1200) { Serial.write(f.read()); shown++; }
-                Serial.println("\n--- end ---");
-                f.close();
-            }
-        }
-        if (line == "sd list") {
-            storageService->requestListing();
-            listingWanted = true;
-        }
-        if (line == "irc start") irc->connect();
-        if (line.startsWith("irc say ")) {  // irc say <buffer index> <text>
-            String rest = line.substring(8);
-            int space = rest.indexOf(' ');
-            int b = rest.substring(0, space).toInt();
-            std::string text = rest.substring(space + 1).c_str();
-            irc->withSession([&](IrcSession& s) { s.input(b, text, clockService->utcNow()); });
-        }
-        if (line == "irc dump") {
-            Serial.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
-                          ESP.getFreeHeap(), ESP.getMinFreeHeap());
-            IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
-            Serial.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
-                          c.saslUser.empty() || c.saslPassword.empty() ? "off" : "on",
-                          c.nickservPassword.empty() ? "off" : "on", (unsigned)c.autojoin.size());
-            irc->withSession([](IrcSession& s) {
-                for (int i = 0; i < s.bufferCount(); i++) {
-                    const auto& b = s.buffer(i);
-                    Serial.printf("irc buffer %d %s unread %d%s\n", i, b.name.c_str(), b.unread, b.joined ? " joined" : "");
-                    size_t from = 0;
-                    for (size_t j = from; j < b.lines.size(); j++)
-                        Serial.printf("   <%s> %s\n", b.lines[j].nick.c_str(), b.lines[j].text.c_str());
-                }
-            });
-        }
-        if (line == "wifi status")
-            Serial.printf("wifi: state %d ssid '%s' rssi %d clock %s heap %u min %u\n", (int)wifi->state(),
-                          wifi->ssid().c_str(), wifi->rssi(), clockService->displayTime().c_str(), ESP.getFreeHeap(),
-                          ESP.getMinFreeHeap());
-        if (line == "sound off") settings.setBool(Setting::Sound, false);
-        if (line == "sound on") settings.setBool(Setting::Sound, true);
-        if (line == "short") {
-            settings.setInt(Setting::DimTimeoutS, 5);
-            settings.setInt(Setting::OffTimeoutS, 10);
-        }
-        if (line == "normal") {
-            settings.setInt(Setting::OffTimeoutS, 60);
-            settings.setInt(Setting::DimTimeoutS, 30);
-        }
+        runCommand(line);
         line = "";
     }
 }
 
+static void remoteCommands() {
+#ifdef RORO_DEBUG
+    for (std::string remote; debugConsole->takeCommand(remote);) {
+        console.printf("> %s\n", remote.c_str());  // so the transcript reads the same on both ends
+        runCommand(remote.c_str());
+    }
+#endif
+}
+
+// After a minute up, the crash streak is over (SafeMode counts starts that crash in a row).
+static void noteStableOnce(uint32_t now) {
+    static bool noted = false;
+    if (noted || now < SafeMode::kStableAfterMs) return;
+    noted = true;
+    crash_report::noteStable(nvs);
+}
+
+static void loopSafeMode() {
+    uint32_t now = millis();
+    serialCommands();
+    remoteCommands();
+    services.tick(now);
+    bus.dispatch();
+    noteStableOnce(now);
+    if (update->phase() == UpdateService::Phase::Installed) {
+        screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
+        delay(800);
+        ESP.restart();
+    }
+    static uint32_t lastDraw = 0;
+    if (update->phase() == UpdateService::Phase::Receiving) {
+        screen.renderUpdate("Firmware update", "Receiving " + update->incomingVersion(), update->percent());
+    } else if (now - lastDraw > 2000 || !lastDraw) {
+        lastDraw = now;
+        bool up = wifi->state() == WifiController::State::Connected;
+        screen.renderUpdate("Safe Mode", up ? "Updates: " + wifi->ip() + ":3232" : "Waiting for Wi-Fi", -1);
+    }
+    delay(10);
+}
+
 void loop() {
+    if (safeMode) return loopSafeMode();
+#ifdef RORO_TEST_CRASH
+    // Test builds only (never in a release): crash during Probation to exercise Rollback.
+    if (millis() > 5000) abort();
+#endif
     static StatusInfo lastStatus;
     static uint32_t lastLog = 0;
     uint32_t now = millis();
 
     serialCommands();
+    remoteCommands();
+    noteStableOnce(now);
+    uploadStep();
     printListingWhenReady();
     M5Cardputer.update();
     if (M5Cardputer.Keyboard.isChange()) {
@@ -262,15 +558,43 @@ void loop() {
 
     if (now - lastLog > 10000) {
         lastLog = now;
-        Serial.printf("status: heap %u min %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap());
+        console.printf("status: heap %u min %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap());
+    }
+
+    // Firmware Update: its progress takes over the screen, then the device restarts when it's safe.
+    static int shownPercent = -1;
+    static uint32_t installedAt = 0;
+    static bool redrawAfterUpdate = false;
+    switch (update->phase()) {
+        case UpdateService::Phase::Receiving:
+            if (update->percent() != shownPercent) {
+                shownPercent = update->percent();
+                screen.renderUpdate("Firmware update", "Receiving " + update->incomingVersion(), shownPercent);
+            }
+            redrawAfterUpdate = true;
+            return;
+        case UpdateService::Phase::Installed:
+            if (!installedAt) installedAt = now;
+            // Don't pull the rug out from under someone typing, for up to a minute.
+            if (!apps->foreground().textEntryActive() || now - installedAt >= 60000) {
+                screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
+                delay(800);
+                ESP.restart();
+            }
+            break;
+        default:
+            shownPercent = -1;
+            break;
     }
 
     if (power->screen() == ScreenState::Off) return;
     StatusInfo status = currentStatus();
     const Toast* toast = notifier->toasts().current(now);
     bool toastChanged = notifier->toasts().takeChanged();
-    if (apps->takeRedraw() || toastChanged || status != lastStatus) {
+    if (apps->takeRedraw() || toastChanged || status != lastStatus || redrawAfterUpdate) {
         lastStatus = status;
+        redrawAfterUpdate = false;
         screen.render(*apps, status, toast);
+        update->firstFrameDrawn();
     }
 }
