@@ -6,10 +6,13 @@
 #include <freertos/semphr.h>
 
 #include <deque>
+#include <functional>
 #include <string>
 
 #include "service.h"
+#include "services/storage_service.h"
 #include "services/wifi_service.h"
+#include "ui/canvas.h"
 
 class NetworkClient;
 
@@ -26,7 +29,9 @@ class DebugConsole : public Service {
    public:
     static constexpr uint16_t kPort = 2323;
 
-    explicit DebugConsole(WifiService& wifi);
+    DebugConsole(WifiService& wifi, StorageService& storage);
+    // The off-screen frame the UI composes into: `screenshot` sends it as it stands.
+    void setFrame(Canvas& frame) { frame_ = &frame; }
     const char* name() const override { return "debug"; }
     void start() override;
 
@@ -39,8 +44,18 @@ class DebugConsole : public Service {
     void listen();
     void serve(::NetworkClient& client);
     bool authenticate(::NetworkClient& client);
+    // Binary commands, answered on this task: true if `line` was one.
+    bool binaryCommand(::NetworkClient& client, const std::string& line);
+    // Runs `job` on the storage task (where card access is safe) and waits for it. False if the
+    // card isn't mounted, in which case the storage task never runs it.
+    bool onStorage(std::function<void()> job);
+    void get(::NetworkClient& client, const std::string& path);
+    void put(::NetworkClient& client, const std::string& args);
+    void screenshot(::NetworkClient& client);
 
     WifiService& wifi_;
+    StorageService& storage_;
+    Canvas* frame_ = nullptr;
     TaskHandle_t task_ = nullptr;
     SemaphoreHandle_t lock_;
     std::deque<std::string> commands_;
