@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "app.h"
 #include "services/gnss_service.h"
 #include "settings.h"
@@ -24,6 +26,8 @@ class GnssApp : public App {
     const Settings& settings_;
     bool sky_ = false;
     uint32_t lastDrawMs_ = 0;
+    std::string refusal_;  // why a Track couldn't start, shown for a few seconds
+    uint32_t refusalMs_ = 0;
 };
 
 }  // namespace roro

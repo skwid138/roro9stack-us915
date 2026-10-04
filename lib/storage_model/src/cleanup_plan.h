@@ -20,6 +20,7 @@ inline const CleanupCategory kCleanupCategories[] = {
     {"IRC logs", "/irc"},
     {"Wi-Fi scan logs", "/wifi/scans"},
     {"Wi-Fi captures", "/captures/wifi"},
+    {"GNSS tracks", "/gnss/tracks"},
 };
 
 enum class CleanupAge { OneMonth, ThreeMonths, SixMonths, OneYear, Everything };
