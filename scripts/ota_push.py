@@ -2,7 +2,7 @@
 """Pushes a signed Update File to a Cardputer over Wi-Fi (TCP 3232) and reports the result.
 
 Usage: scripts/ota_push.py <file.ota> <host>
-<host> is the device's IP (shown in Settings > About), or its name when mDNS works on your network.
+<host> is the device's IP (shown in Settings > Firmware).
 """
 import socket
 import sys
