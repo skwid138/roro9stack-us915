@@ -107,6 +107,19 @@ void test_names_are_text_rows_with_their_byte_limits() {
     TEST_ASSERT_EQUAL_STRING("RORO", f.menu.value(shortName).c_str());
 }
 
+void test_gnss_and_coordinate_rows_toggle() {
+    Fixture f;
+    int gnss = f.row(SettingsMenu::Row::Gnss), coords = f.row(SettingsMenu::Row::Coordinates);
+    TEST_ASSERT_EQUAL_STRING("On", f.menu.value(gnss).c_str());
+    TEST_ASSERT_EQUAL_STRING("Decimal", f.menu.value(coords).c_str());
+    f.menu.toggle(gnss);
+    f.menu.toggle(coords);
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::GnssEnabled));
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::CoordinatesDms));
+    TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(gnss).c_str());
+    TEST_ASSERT_EQUAL_STRING("Deg min sec", f.menu.value(coords).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_every_row_has_a_label);
@@ -118,5 +131,6 @@ int main() {
     RUN_TEST(test_brightness_steps_with_left_right_within_bounds);
     RUN_TEST(test_wifi_is_a_page);
     RUN_TEST(test_names_are_text_rows_with_their_byte_limits);
+    RUN_TEST(test_gnss_and_coordinate_rows_toggle);
     return UNITY_END();
 }

@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "nmea_parser.h"
 
@@ -195,6 +196,17 @@ void test_an_overlong_line_is_dropped() {
     TEST_ASSERT_TRUE(p.state().positionValid);
 }
 
+void test_every_complete_line_reaches_the_echo() {
+    NmeaParser p;
+    std::vector<std::string> seen;
+    p.onLine = [&](const std::string& l) { seen.push_back(l); };
+    std::string data = "$GNVTG,,,,,,,,,N*2E\r\nbroken\r\n$GN";
+    p.feed(data.data(), data.size());
+    TEST_ASSERT_EQUAL(2, static_cast<int>(seen.size()));
+    TEST_ASSERT_EQUAL_STRING("$GNVTG,,,,,,,,,N*2E", seen[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("broken", seen[1].c_str());
+}
+
 void test_constellation_names() {
     TEST_ASSERT_EQUAL_STRING("GPS", constellationName(Constellation::Gps));
     TEST_ASSERT_EQUAL_STRING("Galileo", constellationName(Constellation::Galileo));
@@ -218,6 +230,7 @@ int main() {
     RUN_TEST(test_gsa_marks_the_satellites_used_per_system);
     RUN_TEST(test_split_feeds_and_noise_are_handled);
     RUN_TEST(test_an_overlong_line_is_dropped);
+    RUN_TEST(test_every_complete_line_reaches_the_echo);
     RUN_TEST(test_constellation_names);
     return UNITY_END();
 }

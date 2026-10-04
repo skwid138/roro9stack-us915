@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -52,6 +53,9 @@ class NmeaParser {
     void feed(const char* data, size_t len);
     // One sentence without its line end. False if malformed or its checksum is wrong.
     bool sentence(const std::string& line);
+
+    // Called with every complete line fed in, valid or not (`gnss nmea on` echoes them).
+    std::function<void(const std::string&)> onLine;
 
     const GnssState& state() const { return state_; }
     uint32_t goodSentences() const { return good_; }

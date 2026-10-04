@@ -92,7 +92,10 @@ void NmeaParser::feed(const char* data, size_t len) {
     for (size_t i = 0; i < len; i++) {
         char c = data[i];
         if (c == '\n') {
-            if (!overflow_ && !line_.empty()) sentence(line_);
+            if (!overflow_ && !line_.empty()) {
+                if (onLine) onLine(line_);
+                sentence(line_);
+            }
             line_.clear();
             overflow_ = false;
         } else if (c != '\r') {
