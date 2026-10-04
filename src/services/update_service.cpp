@@ -9,6 +9,7 @@
 
 #include "platform/identity.h"
 #include "platform/ota_device.h"
+#include "platform/system_info.h"
 #include "probation.h"
 #include "update_parser.h"
 #include "version.h"
@@ -95,6 +96,7 @@ void UpdateService::bootGuard(KeyValueStore& store) {
     esp_ota_img_states_t state;
     bool probation = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
                      state == ESP_OTA_IMG_PENDING_VERIFY;
+    system_info::recordSlotVersion(store, esp_ota_get_running_partition(), versionString());
     int32_t attempts = 0;
     store.getInt("ota_attempts", attempts);
     if (Probation::rollBackAtBoot(probation, attempts)) {
@@ -156,6 +158,7 @@ void UpdateService::install(UpdateSource& source, const char* via) {
 
     if (ok) {
         store_.putString("ota_pending", parser.version());
+        system_info::recordSlotVersion(store_, esp_ota_get_boot_partition(), parser.version().c_str());
         store_.putString("ota_from", versionString());
         source.reply("OK " + parser.version() + (parser.isDowngrade() ? " (older than the installed one)" : ""));
         notify("Update " + parser.version() + " installed (" + via + "), restarting", NotificationLevel::Info);
