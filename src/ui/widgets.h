@@ -24,11 +24,13 @@ struct StatusInfo {
     enum class Wifi { None, Searching, Connected, Monitoring } wifi = Wifi::None;
     int wifiBars = 0;  // 0..3 when Connected
     int unread = 0;    // unread messages across Services
+    enum class Gnss { None, Searching, TwoD, ThreeD } gnss = Gnss::None;  // None: GNSS off (Q61)
+    int gnssSatellites = 0;  // used in the Fix
 
     bool operator==(const StatusInfo& o) const {
         return title == o.title && batteryPercent == o.batteryPercent && clock == o.clock &&
                sdPresent == o.sdPresent && sdLevel == o.sdLevel && compose == o.compose && wifi == o.wifi &&
-               wifiBars == o.wifiBars && unread == o.unread;
+               wifiBars == o.wifiBars && unread == o.unread && gnss == o.gnss && gnssSatellites == o.gnssSatellites;
     }
     bool operator!=(const StatusInfo& o) const { return !(*this == o); }
 };

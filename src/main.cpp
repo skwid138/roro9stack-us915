@@ -91,6 +91,14 @@ static StatusInfo currentStatus() {
     s.sdLevel = storageState.level;
     s.compose = keyMapper.pendingCompose();
     s.unread = irc->totalUnread();
+    if (gnssService && gnssService->on()) {
+        const auto& g = gnssService->state();
+        bool fresh = gnssService->receiving(millis());
+        s.gnss = !fresh || g.fix == gnss::FixType::None ? StatusInfo::Gnss::Searching
+                 : g.fix == gnss::FixType::TwoD        ? StatusInfo::Gnss::TwoD
+                                                       : StatusInfo::Gnss::ThreeD;
+        s.gnssSatellites = g.satellitesUsed;
+    }
     using WifiState = WifiController::State;
     switch (wifi->state()) {
         case WifiState::Connected: {
