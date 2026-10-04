@@ -14,7 +14,7 @@ namespace roro {
 
 void StorageService::start() {
     if (task_) return;
-    xTaskCreate(taskEntry, "storage", 10240, this, 1, &task_);  // room for a signature check
+    xTaskCreate(taskEntry, "storage", 6144, this, 1, &task_);  // peak 3.9 KB (SD install with its signature check, M2)
 }
 
 void StorageService::stop() {

@@ -32,7 +32,7 @@ void GnssService::start() {
 void GnssService::stop() { close(); }
 
 void GnssService::open(uint32_t nowMs) {
-    Serial1.setRxBufferSize(1024);  // before begin(): over 2 s of NMEA
+    Serial1.setRxBufferSize(512);  // before begin(): over a second of NMEA, read every 50 ms
     Serial1.begin(kBaud, SERIAL_8N1, kRxPin, kTxPin);
     open_ = true;
     active_ = false;  // tick() wakes it or puts it to sleep, per the setting

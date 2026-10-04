@@ -15,7 +15,7 @@
 namespace roro {
 
 // The GNSS receiver on the Cap LoRa-1262 (see CONTEXT.md and docs/milestones/M2.md): reads its
-// NMEA from the main loop's tick (about 450 bytes/s, so a 1 KB UART buffer covers any stall),
+// NMEA from the main loop's tick (about 450 bytes/s, so a 512-byte UART buffer covers a second),
 // holds the current Fix, and sets the clock from it. Settings → GNSS switches it on and off.
 class GnssService : public Service {
    public:
