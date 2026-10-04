@@ -11,6 +11,43 @@ std::string trim(const std::string& s) {
 }
 }  // namespace
 
+GemLine parseGemLine(const std::string& line, bool& pre) {
+    GemLine g;
+    if (line.compare(0, 3, "```") == 0) {
+        g.type = LineType::PreToggle;
+        g.text = trim(line.substr(3));
+        pre = !pre;
+    } else if (pre) {
+        g.type = LineType::Preformatted;
+        g.text = line;
+    } else if (line.compare(0, 2, "=>") == 0) {
+        g.type = LineType::Link;
+        std::string rest = trim(line.substr(2));
+        size_t gap = rest.find_first_of(" \t");
+        g.url = rest.substr(0, gap);
+        g.text = gap == std::string::npos ? "" : trim(rest.substr(gap));
+        if (g.text.empty()) g.text = g.url;
+    } else if (line.compare(0, 3, "###") == 0) {
+        g.type = LineType::Heading3;
+        g.text = trim(line.substr(3));
+    } else if (line.compare(0, 2, "##") == 0) {
+        g.type = LineType::Heading2;
+        g.text = trim(line.substr(2));
+    } else if (line.compare(0, 1, "#") == 0) {
+        g.type = LineType::Heading1;
+        g.text = trim(line.substr(1));
+    } else if (line.compare(0, 2, "* ") == 0) {
+        g.type = LineType::ListItem;
+        g.text = trim(line.substr(2));
+    } else if (line.compare(0, 1, ">") == 0) {
+        g.type = LineType::Quote;
+        g.text = trim(line.substr(1));
+    } else {
+        g.text = line;
+    }
+    return g;
+}
+
 std::vector<GemLine> parseGemtext(const std::string& document) {
     std::vector<GemLine> lines;
     bool pre = false;
@@ -21,41 +58,7 @@ std::vector<GemLine> parseGemtext(const std::string& document) {
         std::string line = document.substr(start, end - start);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         start = end + 1;
-
-        GemLine g;
-        if (line.compare(0, 3, "```") == 0) {
-            g.type = LineType::PreToggle;
-            g.text = trim(line.substr(3));
-            pre = !pre;
-        } else if (pre) {
-            g.type = LineType::Preformatted;
-            g.text = line;
-        } else if (line.compare(0, 2, "=>") == 0) {
-            g.type = LineType::Link;
-            std::string rest = trim(line.substr(2));
-            size_t gap = rest.find_first_of(" \t");
-            g.url = rest.substr(0, gap);
-            g.text = gap == std::string::npos ? "" : trim(rest.substr(gap));
-            if (g.text.empty()) g.text = g.url;
-        } else if (line.compare(0, 3, "###") == 0) {
-            g.type = LineType::Heading3;
-            g.text = trim(line.substr(3));
-        } else if (line.compare(0, 2, "##") == 0) {
-            g.type = LineType::Heading2;
-            g.text = trim(line.substr(2));
-        } else if (line.compare(0, 1, "#") == 0) {
-            g.type = LineType::Heading1;
-            g.text = trim(line.substr(1));
-        } else if (line.compare(0, 2, "* ") == 0) {
-            g.type = LineType::ListItem;
-            g.text = trim(line.substr(2));
-        } else if (line.compare(0, 1, ">") == 0) {
-            g.type = LineType::Quote;
-            g.text = trim(line.substr(1));
-        } else {
-            g.text = line;
-        }
-        lines.push_back(std::move(g));
+        lines.push_back(parseGemLine(line, pre));
     }
     return lines;
 }

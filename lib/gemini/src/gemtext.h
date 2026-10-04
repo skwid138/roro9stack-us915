@@ -14,6 +14,8 @@ struct GemLine {
     std::string text, url;
 };
 
+// One line; `preformatted` carries the ``` state from line to line (start with false).
+GemLine parseGemLine(const std::string& line, bool& preformatted);
 std::vector<GemLine> parseGemtext(const std::string& document);
 
 // For the Latin-1 fonts (Q79): valid UTF-8 up to U+00FF kept, anything else '?', and tabs
