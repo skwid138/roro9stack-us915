@@ -28,6 +28,7 @@ class UpdateSource {
 namespace {
 
 constexpr uint32_t kStallMs = 10000;
+constexpr uint32_t kForceRestartMs = 90000;  // the main loop waits up to 60 s for someone typing
 constexpr size_t kChunk = 4096;
 
 class NetSource : public UpdateSource {
@@ -190,6 +191,7 @@ void UpdateService::taskEntry(void* self) { static_cast<UpdateService*>(self)->l
 void UpdateService::listen() {
     NetworkServer server(kPort);
     bool listening = false;
+    uint32_t installedAt = 0;
     for (;;) {
         bool connected = wifi_.state() == WifiController::State::Connected;
         if (connected && !listening) {
@@ -200,6 +202,15 @@ void UpdateService::listen() {
             server.end();
             MDNS.end();
             listening = false;
+        }
+        // The main loop restarts into an installed update when it's safe. If it never does (stuck,
+        // or waiting on someone typing for too long), restart from here: the update must not wait.
+        if (phase_ == Phase::Installed) {
+            if (!installedAt) installedAt = millis();
+            if (millis() - installedAt > kForceRestartMs) {
+                ESP_LOGW("update", "the main loop never restarted into the update: restarting");
+                esp_restart();
+            }
         }
         if (listening && phase_ == Phase::Idle) {
             NetworkClient client = server.accept();

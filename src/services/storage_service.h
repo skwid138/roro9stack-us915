@@ -20,7 +20,8 @@ namespace roro {
 // queued Log lines in batches, lists files for Storage Clean-up, deletes, and formats.
 class StorageService : public Service {
    public:
-    explicit StorageService(EventBus& bus) : monitor_(bus), bus_(bus) {}
+    // The lock exists from the start, so a Service that's never started (Safe Mode) can still be asked.
+    explicit StorageService(EventBus& bus) : monitor_(bus), bus_(bus), lock_(xSemaphoreCreateMutex()) {}
     const char* name() const override { return "storage"; }
     void start() override;
     void stop() override;

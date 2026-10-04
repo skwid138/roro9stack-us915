@@ -4,6 +4,10 @@
 
 #include <WiFi.h>
 
+#include <algorithm>
+#include <esp_core_dump.h>
+#include <esp_flash.h>
+
 #include "platform/console.h"
 #include "version.h"
 
@@ -41,6 +45,24 @@ bool readLine(NetworkClient& c, std::string& line, uint32_t timeoutMs) {
         line += static_cast<char>(ch);
     }
     return false;
+}
+
+// The raw core dump partition contents, as esp-coredump reads them ("-t raw").
+void sendCoreDump(NetworkClient& client) {
+    size_t addr = 0, size = 0;
+    if (esp_core_dump_image_check() != ESP_OK || esp_core_dump_image_get(&addr, &size) != ESP_OK) {
+        client.print("coredump: none\n");
+        return;
+    }
+    client.printf("coredump: data %u\n", (unsigned)size);
+    uint8_t buf[1024];
+    for (size_t off = 0; off < size;) {
+        size_t n = std::min(sizeof buf, size - off);
+        if (esp_flash_read(nullptr, buf, addr + off, n) != ESP_OK) break;  // the host sees a short file
+        if (client.write(buf, n) != n) return;
+        off += n;
+    }
+    client.print("coredump: end\n");
 }
 
 }  // namespace
@@ -124,6 +146,17 @@ void DebugConsole::serve(NetworkClient& client) {
             if (line == "quit" || line == "exit") {
                 client.stop();
                 break;
+            }
+            if (line == "reset") {  // answered here: works even when the main loop is stuck
+                client.print("debug: restarting now\n");
+                client.flush();
+                delay(200);
+                esp_restart();
+            }
+            if (line == "coredump get") {  // binary: answered here, not by the main loop
+                sendCoreDump(client);
+                line.clear();
+                continue;
             }
             xSemaphoreTake(lock_, portMAX_DELAY);
             bool full = commands_.size() >= kMaxQueued;

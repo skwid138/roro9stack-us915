@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "probation.h"
+#include "safe_mode.h"
 #include "sha256.h"
 #include "update_parser.h"
 #include "version_compare.h"
@@ -284,6 +285,23 @@ void test_rollback_at_boot_after_an_unconfirmed_start() {
     TEST_ASSERT_FALSE(Probation::rollBackAtBoot(false, 3));  // confirmed firmware: never
 }
 
+void test_safe_mode_after_three_crashes_in_a_row() {
+    int crashes = 0;
+    crashes = SafeMode::countAtBoot(true, crashes);
+    crashes = SafeMode::countAtBoot(true, crashes);
+    TEST_ASSERT_FALSE(SafeMode::active(crashes));
+    crashes = SafeMode::countAtBoot(true, crashes);
+    TEST_ASSERT_TRUE(SafeMode::active(crashes));
+}
+
+void test_safe_mode_count_restarts_after_a_normal_start() {
+    int crashes = SafeMode::countAtBoot(true, 2);
+    TEST_ASSERT_TRUE(SafeMode::active(crashes));
+    crashes = SafeMode::countAtBoot(false, crashes);  // e.g. `reboot` from the Debug Console
+    TEST_ASSERT_EQUAL(0, crashes);
+    TEST_ASSERT_FALSE(SafeMode::active(crashes));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_sha256_known_vectors);
@@ -305,5 +323,7 @@ int main() {
     RUN_TEST(test_probation_needs_wifi_when_it_is_configured);
     RUN_TEST(test_probation_rolls_back_when_wifi_never_comes);
     RUN_TEST(test_rollback_at_boot_after_an_unconfirmed_start);
+    RUN_TEST(test_safe_mode_after_three_crashes_in_a_row);
+    RUN_TEST(test_safe_mode_count_restarts_after_a_normal_start);
     return UNITY_END();
 }

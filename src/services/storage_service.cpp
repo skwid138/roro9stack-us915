@@ -14,7 +14,6 @@ namespace roro {
 
 void StorageService::start() {
     if (task_) return;
-    lock_ = xSemaphoreCreateMutex();
     xTaskCreate(taskEntry, "storage", 10240, this, 1, &task_);  // room for a signature check
 }
 
