@@ -14,7 +14,7 @@ class Probation {
 
     // Checked first thing at boot, before anything that could crash. `attemptsBefore` counts earlier
     // boots of this image on Probation; a second start means the first one died before confirming.
-    // (The prebuilt bootloader doesn't roll back by itself, so the firmware does.)
+    // (A second line behind the bootloader's own rollback, which aborts an image still pending.)
     static bool rollBackAtBoot(bool onProbation, int attemptsBefore) { return onProbation && attemptsBefore >= 1; }
 
     static Verdict judge(uint32_t uptimeMs, bool firstFrameDrawn, bool wifiConfigured, bool wifiConnected) {
