@@ -37,6 +37,12 @@ class GeminiApp : public App {
     bool isSaved() const { return !page_.savedFrom.empty(); }
     std::string savedPathOf() const { return page_.url.substr(7); }  // file://…
     void show(GeminiPage&& page);
+    void analyse();  // types and links of the lines in memory
+    void applyWindow(GeminiPage&& window);
+    void requestWindow(size_t firstLine);
+    size_t topLine() const;  // the source line (in the whole page) at the top of the screen
+    bool moreBelow() const { return page_.windowed && page_.windowStart + page_.text.lineCount() < page_.totalLines; }
+    bool moreAbove() const { return page_.windowed && page_.windowStart > 0; }
     void showMessage(const std::string& url, const std::string& gemtext);
     void layout(Canvas& c);
     void drawLine(Canvas& c, size_t index, int firstRow, int y, int rows);
@@ -55,6 +61,8 @@ class GeminiApp : public App {
     int topRow_ = 0, hscroll_ = 0;
     int selected_ = -1;  // into links_
     int restoreRow_ = -1;  // going back: where that page was scrolled to, applied after layout
+    bool windowLoading_ = false;
+    long keepLine_ = -1;   // a new window: the source line to keep at the top, applied after layout
     std::vector<Visit> history_;
     bool loading_ = false;
     std::string loadingUrl_, status_;

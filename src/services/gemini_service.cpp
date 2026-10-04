@@ -82,6 +82,17 @@ void listSaved(const std::string& dir, std::vector<SavedEntry>& out) {
 
 }  // namespace
 
+const char* GeminiService::slotPath(int slot) {
+    static const char* const kPaths[] = {"/gemini/cache/page0.gmi", "/gemini/cache/page1.gmi", "/gemini/cache/work.gmi"};
+    return kPaths[slot];
+}
+
+const char* GeminiService::cacheOf(const std::string& url) const {
+    for (int s = 0; s < 3; s++)
+        if (!url.empty() && slotUrl_[s] == url) return slotPath(s);
+    return nullptr;
+}
+
 GeminiService::GeminiService(KeyValueStore& store, StorageService& storage, ClockService& clock, EventBus& bus)
     : store_(store), storage_(storage), clock_(clock), bus_(bus), lock_(xSemaphoreCreateMutex()) {}
 
@@ -173,6 +184,18 @@ bool GeminiService::download(const std::string& url) {
     return start(Job::Download);
 }
 
+bool GeminiService::loadWindow(const GeminiPage& page, size_t firstLine) {
+    if (busy_ || page.backing.empty()) return false;
+    windowPage_ = GeminiPage();
+    windowPage_.backing = page.backing;
+    windowPage_.totalLines = page.totalLines;
+    windowPage_.lineIndex = page.lineIndex;
+    windowLine_ = firstLine;
+    // The App drops its current window once the new one is in: count that memory as coming back.
+    windowReleasing_ = page.text.bytes() + page.text.lineCount() * 8;
+    return start(Job::Window);
+}
+
 bool GeminiService::takeResult(GeminiPage& out) {
     if (!ready_) return false;
     xSemaphoreTake(lock_, portMAX_DELAY);
@@ -234,7 +257,7 @@ void GeminiService::run() {
             for (const std::string& link : links_) {
                 if (cancel_) break;
                 GeminiPage page;
-                fetchFollowing(link, page, false);
+                fetchFollowing(link, page, false, kWorkSlot);
                 bool text = page.outcome == GeminiPage::Outcome::Ok &&
                             page.header.category() == gemini::Category::Success && page.header.mimeType() == "text/gemini";
                 if (text && saveCached(link).empty()) saved++;
@@ -256,11 +279,34 @@ void GeminiService::run() {
                 break;
             }
             GeminiPage page;
-            fetchFollowing(from, page, false);
+            fetchFollowing(from, page, false, kWorkSlot);
             std::string why = page.outcome != GeminiPage::Outcome::Ok ? page.error
                               : page.header.category() != gemini::Category::Success ? page.header.meta
                                                                                      : saveCached(from);
             finishWithMessage(why.empty() ? "Refreshed" : "Not refreshed: " + why);
+            break;
+        }
+        case Job::Window: {
+            // Q86 both ways: old and new together above the transient floor for a moment, and the
+            // new one alone (once the old is dropped) leaving the steady floor.
+            size_t free = esp_get_free_heap_size();
+            size_t transient = free > kTransientFloor + TextBuffer::kChunk ? free - kTransientFloor - TextBuffer::kChunk : 0;
+            size_t steady = free + windowReleasing_ > kSteadyFloor + TextBuffer::kChunk
+                                ? free + windowReleasing_ - kSteadyFloor - TextBuffer::kChunk
+                                : 0;
+            size_t budget = std::min(transient, steady);
+            GeminiPage page = std::move(windowPage_);
+            page.windowStart = windowLine_ - windowLine_ % kIndexEvery;
+            page.windowed = true;
+            page.windowOf = page.backing;
+            page.outcome = GeminiPage::Outcome::Ok;
+            readWindow(page, page.windowStart, std::min(budget, kMaxBody));
+            console.printf("gemini: window from line %u: %u lines\n", (unsigned)page.windowStart,
+                           (unsigned)page.text.lineCount());
+            xSemaphoreTake(lock_, portMAX_DELAY);
+            result_ = std::move(page);
+            ready_ = true;
+            xSemaphoreGive(lock_);
             break;
         }
         case Job::Delete: {
@@ -295,7 +341,7 @@ void GeminiService::run() {
             if (name.empty()) name = "download";
             std::string to = "/gemini/downloads/" + storage::sanitize(name);
             bool copied = false;
-            if (cacheHolds(arg_)) storage_.runAndWait([&]() { copied = copyFile(kCachePath, to, ""); });
+            if (const char* from = cacheOf(arg_)) storage_.runAndWait([&]() { copied = copyFile(from, to, ""); });
             finishWithMessage(copied ? "Saved to " + to : "Not saved (no card, or the page is gone)");
             break;
         }
@@ -324,7 +370,12 @@ void GeminiService::runFetch(GeminiPage& page) {
                 page.url = url;
                 page.error = "Not saved, and offline";
             } else
-                fetchFollowing(url, page, true);
+            {
+                int slot = nextDisplay_;
+                fetchFollowing(url, page, true, slot);
+                if (page.outcome == GeminiPage::Outcome::Ok && !page.cachePath.empty())
+                    nextDisplay_ = 1 - slot;  // keep this one: it backs the page on screen
+            }
         }
     }
     page.ms = millis() - started;
@@ -332,7 +383,7 @@ void GeminiService::runFetch(GeminiPage& page) {
 }
 
 // One request, following up to kMaxRedirects redirects.
-void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, bool loadIntoRam) {
+void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, bool loadIntoRam, int slot) {
     std::string url = first;
     size_t free = esp_get_free_heap_size();
     if (free < kStartFloor) {  // Q86, for every fetch: pages, saves, refreshes
@@ -342,7 +393,7 @@ void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, b
         return;
     }
     for (int hop = 0;; hop++) {
-        fetchOne(url, page, loadIntoRam);
+        fetchOne(url, page, loadIntoRam, slot);
         if (page.outcome != GeminiPage::Outcome::Ok || page.header.category() != gemini::Category::Redirect) break;
         std::string next = gemini::resolve(url, page.header.meta);
         if (!gemini::isGemini(next)) {
@@ -401,7 +452,7 @@ void GeminiService::openSaved(const std::string& path, GeminiPage& page) {
         page.savedFrom = rest.substr(0, on);
         page.savedOn = on == std::string::npos ? "" : rest.substr(on + 4);
     }
-    loadFromCard(page, esp_get_free_heap_size(), path.c_str());
+    loadFromCard(page, esp_get_free_heap_size(), path);
     page.outcome = GeminiPage::Outcome::Ok;
 }
 
@@ -459,12 +510,14 @@ void GeminiService::composeStart(GeminiPage& page) {
 std::string GeminiService::saveCached(const std::string& url) {
     if (!gemini::isGemini(url)) return "Only Gemini pages can be saved";
     if (!storage_.state().present) return "No SD card";
-    if (!cacheHolds(url)) {
+    const char* from = cacheOf(url);
+    if (!from) {
         GeminiPage page;
-        fetchFollowing(url, page, false);
+        fetchFollowing(url, page, false, kWorkSlot);
         if (page.outcome != GeminiPage::Outcome::Ok) return page.error;
         if (page.header.category() != gemini::Category::Success) return page.header.meta;
-        if (!cacheHolds(page.url)) return "Not saved";
+        from = cacheOf(page.url);
+        if (!from) return "Not saved";
     }
     std::string to = gemini::savedPath(url);
     bool existed = false, ok = false;
@@ -472,14 +525,14 @@ std::string GeminiService::saveCached(const std::string& url) {
     std::string header = std::string(kSavedMark) + url + " on " + now();
     storage_.runAndWait([&]() {
         existed = SD.exists(to.c_str());
-        ok = copyFile(kCachePath, to, header);
+        ok = copyFile(from, to, header);
     });
     if (!ok) return "Writing to the SD card failed";
     replaced_ = existed;  // Q82: saving again replaces it, and says so
     return "";
 }
 
-void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool loadIntoRam) {
+void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool loadIntoRam, int slot) {
     page.outcome = GeminiPage::Outcome::Failed;
     page.text.clear();
     page.truncated = false;
@@ -553,11 +606,11 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
         // With a card, the body goes there while the connection is open (only 4 KB in RAM),
         // and comes back into RAM once the connection's memory is free again.
         if (storage_.state().present) {
-            cachedUrl_.clear();
-            if (!receiveToCard(tls, buf + i, n - i, page)) return;
+            slotUrl_[slot].clear();
+            if (!receiveToCard(tls, buf + i, n - i, page, slot)) return;
             tls.stop();
-            cachedUrl_ = url;
-            if (loadIntoRam) loadFromCard(page, freeBefore, kCachePath);
+            slotUrl_[slot] = url;
+            if (loadIntoRam) loadFromCard(page, freeBefore, slotPath(slot));
             page.outcome = GeminiPage::Outcome::Ok;
             return;
         }
@@ -589,18 +642,18 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     page.outcome = GeminiPage::Outcome::Ok;
 }
 
-// Streams the rest of the body to kCachePath in 1 KB pieces, each written by the storage task:
+// Streams the rest of the body to a cache file in 1 KB pieces, each written by the storage task:
 // with IRC's TLS connection and this one both open, every KB of RAM counts (Q86).
 
-bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, size_t len, GeminiPage& page) {
+bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, size_t len, GeminiPage& page, int slot) {
     struct Cache {
         File file;
     };
     auto cache = std::make_shared<Cache>();
-    bool opened = storage_.runAndWait([cache]() {
+    bool opened = storage_.runAndWait([cache, slot]() {
         SD.mkdir("/gemini");
         SD.mkdir("/gemini/cache");
-        cache->file = SD.open(kCachePath, FILE_WRITE);
+        cache->file = SD.open(slotPath(slot), FILE_WRITE);
     });
     if (!opened || !cache->file) {
         page.error = "Can't write to the SD card";
@@ -642,36 +695,94 @@ bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, s
     storage_.runAndWait([cache]() { cache->file.close(); });
     if (cancel_) page.error = "Cancelled";
     else if (!ok) page.error = "Writing to the SD card failed";
-    else page.cachePath = kCachePath;
+    else page.cachePath = slotPath(slot);
     return !cancel_ && ok;
 }
 
-// Back into RAM, now that the connection's memory is free again: as much as the steady floor
-// allows (Q86); the rest stays on the card.
-
-void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const char* path) {
+// Back into RAM, now that the connection's memory is free again: one pass over the file counts
+// its lines and indexes every kIndexEvery-th, and loads lines while the steady floor allows (Q86).
+// If they don't all fit, the page is windowed: the App asks for other windows as you scroll.
+void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std::string& path) {
     size_t budget = freeBefore > kSteadyFloor + TextBuffer::kChunk ? freeBefore - kSteadyFloor - TextBuffer::kChunk : 0;
     budget = std::min(budget, kMaxBody);
+    page.backing = path;
+    page.lineIndex.clear();
+    page.totalLines = 0;
+    page.windowStart = 0;
+    bool loading = true;
     storage_.runAndWait([&]() {
-        File f = SD.open(path);
+        File f = SD.open(path.c_str());
         if (!f) return;
+        std::string line;
+        uint32_t offset = 0, lineStart = 0;
+        bool pre = false;
+        auto endLine = [&]() {
+            if (page.totalLines % kIndexEvery == 0) page.lineIndex.push_back(lineStart | (pre ? 0x80000000u : 0));
+            if (line.compare(0, 3, "```") == 0) pre = !pre;
+            if (loading) {
+                if (page.text.bytes() + page.text.lineCount() * 8 + line.size() + 1 > budget) loading = false;
+                else {
+                    line += '\n';
+                    page.text.append(line.data(), line.size());
+                }
+            }
+            page.totalLines++;
+            line.clear();
+        };
         char buf[512];
         int n;
         while ((n = f.read(reinterpret_cast<uint8_t*>(buf), sizeof buf)) > 0) {
-            size_t cost = page.text.bytes() + page.text.lineCount() * 8 + n;
-            if (cost > budget) {
-                page.truncated = true;
-                if (page.truncatedWhy.empty())
-                    page.truncatedWhy = "only part of it fits in memory; the whole page is on the card";
-                break;
+            for (int i = 0; i < n; i++, offset++) {
+                if (buf[i] == '\n') {
+                    endLine();
+                    lineStart = offset + 1;
+                } else if (line.size() < kMaxLineBytes) line += buf[i];
             }
-            page.text.append(buf, n);
         }
+        if (!line.empty()) endLine();
+        f.close();
+    });
+    page.text.finish();
+    page.windowed = !loading;
+    if (page.windowed)
+        console.printf("gemini: %s is windowed: %u of %u lines in memory\n", path.c_str(),
+                       (unsigned)page.text.lineCount(), (unsigned)page.totalLines);
+}
+
+// Lines from `firstLine` on, from the page's file, as many as `budget` allows.
+void GeminiService::readWindow(GeminiPage& page, size_t firstLine, size_t budget) {
+    size_t entry = firstLine / kIndexEvery;
+    if (entry >= page.lineIndex.size()) return;
+    storage_.runAndWait([&]() {
+        File f = SD.open(page.backing.c_str());
+        if (!f || !f.seek(page.lineIndex[entry] & 0x7FFFFFFFu)) return;
+        size_t lineNo = entry * kIndexEvery;
+        std::string line;
+        char buf[512];
+        int n;
+        bool done = false;
+        while (!done && (n = f.read(reinterpret_cast<uint8_t*>(buf), sizeof buf)) > 0) {
+            for (int i = 0; i < n && !done; i++) {
+                if (buf[i] != '\n') {
+                    if (line.size() < kMaxLineBytes) line += buf[i];
+                    continue;
+                }
+                if (lineNo >= firstLine) {
+                    if (page.text.bytes() + page.text.lineCount() * 8 + line.size() + 1 > budget) done = true;
+                    else {
+                        line += '\n';
+                        page.text.append(line.data(), line.size());
+                    }
+                }
+                lineNo++;
+                line.clear();
+            }
+        }
+        if (!done && !line.empty() && lineNo >= firstLine) page.text.append(line.data(), line.size());
         f.close();
     });
     page.text.finish();
 }
-
 
 void GeminiService::report(const GeminiPage& page, size_t heapBefore, size_t heapLowest) {
     console.printf("gemini: %s -> %s, %lu ms\n", page.requested.c_str(), page.url.c_str(), (unsigned long)page.ms);
