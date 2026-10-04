@@ -21,7 +21,7 @@ class GeminiApp : public App {
     explicit GeminiApp(GeminiService& gemini) : gemini_(gemini) {}
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
-    bool textEntryActive() const override { return addressOpen_; }
+    bool textEntryActive() const override { return addressOpen_ || inputOpen_; }
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
 
@@ -31,7 +31,11 @@ class GeminiApp : public App {
         int topRow;
     };
 
-    void navigate(const std::string& url, bool remember = true);
+    void navigate(const std::string& url, bool remember = true, bool preferSaved = false);
+    void follow(const std::string& link);
+    std::string titleOf() const;
+    bool isSaved() const { return !page_.savedFrom.empty(); }
+    std::string savedPathOf() const { return page_.url.substr(7); }  // file://…
     void show(GeminiPage&& page);
     void showMessage(const std::string& url, const std::string& gemtext);
     void layout(Canvas& c);
@@ -59,6 +63,11 @@ class GeminiApp : public App {
     LineEditor address_{1024};
     std::unique_ptr<DialogModel> certDialog_;
     GeminiPage pendingCert_;
+    std::unique_ptr<DialogModel> deleteDialog_;
+    bool inputOpen_ = false, inputSensitive_ = false;
+    std::string inputPrompt_, inputUrl_;
+    LineEditor input_{1024};
+    std::string reopen_;  // after a refresh: the Saved Page to show again
 };
 
 }  // namespace roro

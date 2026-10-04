@@ -18,17 +18,8 @@ namespace {
 
 constexpr int kUrlBar = 10;  // the small line with the URL at the top
 constexpr int kMargin = 3;
-constexpr const char* kStartUrl = "about:start";
+constexpr const char* kStartUrl = GeminiService::kStartUrl;
 constexpr size_t kMaxHistory = 20;  // Q77
-
-const char* const kStartPage =
-    "# Gemini\n"
-    "Tab picks a link, Enter follows it, Back returns, g types an address.\n"
-    "## Start here\n"
-    "=> gemini://geminiprotocol.net/ Project Gemini\n"
-    "=> gemini://kennedy.gemi.dev/ Kennedy: search Geminispace\n"
-    "=> gemini://skyjake.fi/~Cosmos/ Cosmos: what's new on Geminispace\n"
-    "=> gemini://bbs.geminispace.org/ Bubble: a bulletin board\n";
 
 // How each line type looks: its prefix, the indent of its wrapped rows, font and colour.
 struct Style {
@@ -54,8 +45,20 @@ Style styleOf(LineType t) {
 }  // namespace
 
 void GeminiApp::onEnter() {
-    if (page_.url.empty() && !loading_) showMessage(kStartUrl, kStartPage);
+    if (page_.url.empty() && !loading_) navigate(kStartUrl, false);
     requestRedraw();
+}
+
+// The page's first heading, for a bookmark's label.
+std::string GeminiApp::titleOf() const {
+    for (size_t i = 0; i < page_.text.lineCount() && i < 40; i++)
+        if (static_cast<LineType>(types_[i]) == LineType::Heading1) return lineAt(i).text;
+    return "";
+}
+
+void GeminiApp::follow(const std::string& link) {
+    std::string url = resolve(page_.base(), link);
+    navigate(url, true, isSaved());  // inside a Saved Page, its saved links open offline (Q84)
 }
 
 void GeminiApp::showMessage(const std::string& url, const std::string& gemtext) {
@@ -68,14 +71,19 @@ void GeminiApp::showMessage(const std::string& url, const std::string& gemtext) 
     show(std::move(p));
 }
 
-void GeminiApp::navigate(const std::string& target, bool remember) {
-    if (!isGemini(target)) {
+void GeminiApp::navigate(const std::string& target, bool remember, bool preferSaved) {
+    bool local = target == kStartUrl || target.rfind("file://", 0) == 0;
+    if (!isGemini(target) && !local) {
         status_ = "Not Gemini: " + target;
         statusMs_ = millis();
         requestRedraw();
         return;
     }
-    if (!gemini_.fetch(target)) return;
+    if (!gemini_.fetch(target, preferSaved)) {
+        status_ = "Busy: try again in a moment";
+        statusMs_ = millis();
+        return;
+    }
     if (remember && !page_.url.empty()) {
         history_.push_back({page_.url, topRow_});
         if (history_.size() > kMaxHistory) history_.erase(history_.begin());
@@ -120,11 +128,21 @@ void GeminiApp::update(uint32_t nowMs) {
                 switch (result.header.category()) {
                     case Category::Success:
                         if (result.header.mimeType().rfind("text/", 0) == 0) show(std::move(result));
-                        else showMessage(url, "# Not a text page\nThis is " + result.header.mimeType() +
-                                                  ", which the Cardputer can't show.\n");
+                        else {
+                            std::string mime = result.header.mimeType();
+                            showMessage(url, "# Not a text page\nThis is " + mime +
+                                                 ", which the Cardputer can't show. s saves it to the card, in "
+                                                 "/gemini/downloads.\n");
+                            page_.header.meta = mime;  // so s knows to download it
+                        }
                         break;
                     case Category::Input:
-                        showMessage(url, "# " + result.header.meta + "\nInput prompts come in the next step.\n");
+                        // Q72: ask, then request the same URL with the answer as its query.
+                        inputOpen_ = true;
+                        inputSensitive_ = result.header.sensitiveInput();
+                        inputPrompt_ = result.header.meta;
+                        inputUrl_ = url;
+                        input_.setText("");
                         break;
                     default:
                         showMessage(url, "# " + std::to_string(result.header.status) + " " + result.header.meta +
@@ -136,6 +154,16 @@ void GeminiApp::update(uint32_t nowMs) {
         requestRedraw();
     }
     // Signed: statusMs_ may be a few ms ahead of this pass's nowMs (set by a key handled after it).
+    std::string message;
+    if (gemini_.takeMessage(message)) {
+        status_ = message;
+        statusMs_ = millis();
+        if (!reopen_.empty()) {  // a refreshed Saved Page: show the new copy
+            navigate(reopen_, false);
+            reopen_.clear();
+        } else if (message == "Deleted") navigate(kStartUrl, false);
+        requestRedraw();
+    }
     if (!status_.empty() && static_cast<int32_t>(nowMs - statusMs_) > 4000) {
         status_.clear();
         requestRedraw();
@@ -168,10 +196,12 @@ std::vector<std::string> GeminiApp::rowsOf(Canvas& c, size_t i) const {
     std::string indent(st.indent, ' ');
     std::vector<std::string> rows = wrapText(st.prefix + displayText(g.text), width, measure);
     if (rows.empty()) rows.push_back("");
-    // Rows after the first: wrap again, narrower, behind the indent.
+    // Rows after the first: the exact rest of the text (wrapText keeps every space but the one it
+    // breaks at), wrapped again, narrower, behind the indent.
     if (rows.size() > 1 && st.indent > 0) {
-        std::string rest;
-        for (size_t r = 1; r < rows.size(); r++) rest += (r > 1 ? " " : "") + rows[r];
+        std::string full = st.prefix + displayText(g.text);
+        std::string rest = full.substr(rows[0].size());
+        if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
         std::vector<std::string> more = wrapText(rest, width - measure(indent), measure);
         rows.resize(1);
         for (auto& m : more) rows.push_back(indent + m);
@@ -225,6 +255,28 @@ bool GeminiApp::onKey(const KeyEvent& e) {
         certDialog_.reset();
         return true;
     }
+    if (deleteDialog_) {
+        deleteDialog_->onKey(e);
+        if (deleteDialog_->result() == DialogModel::kPending) return true;
+        if (deleteDialog_->result() == 1) gemini_.deleteSaved(savedPathOf());
+        deleteDialog_.reset();
+        return true;
+    }
+    if (inputOpen_) {
+        switch (e.key) {
+            case Key::Char: input_.insert(e.ch); break;
+            case Key::Delete: input_.backspace(); break;
+            case Key::Left: input_.left(); break;
+            case Key::Right: input_.right(); break;
+            case Key::Back: inputOpen_ = false; break;
+            case Key::Select:
+                inputOpen_ = false;
+                navigate(resolve(inputUrl_, "?" + encodeQuery(input_.text())));
+                break;
+            default: break;
+        }
+        return true;
+    }
     if (addressOpen_) {
         switch (e.key) {
             case Key::Char: address_.insert(e.ch); break;
@@ -250,7 +302,7 @@ bool GeminiApp::onKey(const KeyEvent& e) {
         case Key::Right: hscroll_ += 8; return true;
         case Key::Tab: selectLink(e.shift ? -1 : 1); return true;
         case Key::Select:
-            if (selected_ >= 0) navigate(resolve(page_.url, lineAt(links_[selected_]).url));
+            if (selected_ >= 0) follow(lineAt(links_[selected_]).url);
             return true;
         case Key::Back:
         case Key::Delete:
@@ -262,16 +314,49 @@ bool GeminiApp::onKey(const KeyEvent& e) {
             {
                 Visit v = history_.back();
                 history_.pop_back();
-                if (v.url == kStartUrl) showMessage(kStartUrl, kStartPage);
-                else navigate(v.url, false);
+                navigate(v.url, false);
                 restoreRow_ = v.topRow;
             }
             return true;
         case Key::Char:
-            if (e.ch == ' ') scrollTo(topRow_ + rowsOnScreen() - 1);
-            else if (e.ch == 'g' || e.ch == 'G') {
-                address_.setText(page_.url == kStartUrl ? "" : page_.url);
-                addressOpen_ = true;
+            switch (e.ch) {
+                case ' ': scrollTo(topRow_ + rowsOnScreen() - 1); break;
+                case 'g':
+                    address_.setText(page_.url == kStartUrl || isSaved() ? "" : page_.url);
+                    addressOpen_ = true;
+                    break;
+                case 'b':  // Q77
+                    if (isGemini(page_.base())) gemini_.addBookmark(page_.base(), titleOf());
+                    break;
+                case 's':  // Q82, Q73
+                    if (isSaved()) status_ = "Already saved; r refreshes it";
+                    else if (!isGemini(page_.url)) status_ = "Only Gemini pages can be saved";
+                    else if (page_.header.mimeType().rfind("text/", 0) == 0) gemini_.save(page_.url);
+                    else gemini_.download(page_.url);
+                    statusMs_ = millis();
+                    break;
+                case 'S': {  // Q83: this page and the gemtext it links to on the same capsule
+                    Url here;
+                    if (isSaved() || !parseUrl(page_.url, here)) break;
+                    std::vector<std::string> links;
+                    for (uint32_t i : links_) {
+                        std::string target = resolve(page_.url, lineAt(i).url);
+                        Url u;
+                        if (isGemini(target) && parseUrl(target, u) && u.host == here.host && target != page_.url &&
+                            std::find(links.begin(), links.end(), target) == links.end())
+                            links.push_back(target);
+                        if (static_cast<int>(links.size()) >= GeminiService::kMaxLinkedPages - 1) break;
+                    }
+                    gemini_.saveWithLinks(page_.url, links);
+                    break;
+                }
+                case 'r':  // Q84: a fresh copy of a Saved Page
+                    if (isSaved() && gemini_.refresh(savedPathOf())) reopen_ = page_.url;
+                    break;
+                case 'd':  // Q85
+                    if (isSaved()) deleteDialog_.reset(new DialogModel({"Keep", "Delete"}));
+                    break;
+                default: break;
             }
             return true;
         default: return false;
@@ -291,7 +376,10 @@ void GeminiApp::draw(Canvas& c) {
     // The URL bar: what's shown, or what's loading, or a passing message.
     c.setFont(&fonts::small);
     c.setTextDatum(top_left);
-    std::string bar = loading_ ? "Loading " + loadingUrl_ : !status_.empty() ? status_ : page_.url;
+    std::string bar = loading_ ? "Loading " + loadingUrl_
+                      : !status_.empty() ? status_
+                      : isSaved() ? "saved " + page_.savedOn + ": " + page_.savedFrom
+                                  : page_.url;
     c.setTextColor(loading_ || !status_.empty() ? theme::kWarning : theme::kMuted);
     c.drawString(displayText(bar).substr(0, 47).c_str(), kMargin, area.y + 1);
 
@@ -331,6 +419,22 @@ void GeminiApp::draw(Canvas& c) {
         c.drawString("Go to (Enter, or ` to cancel)", box.x, box.y - 10);
         widgets::lineEditor(c, address_, box);
     }
+    if (inputOpen_) {
+        theme::Rect box{2, area.y + area.h / 2 - 4, area.w - 4, theme::kLineHeight + 4};
+        c.fillRect(0, box.y - 26, area.w, box.h + 28, theme::kBackground);
+        c.setFont(&fonts::body);
+        c.setTextColor(theme::kText);
+        c.drawString(displayText(inputPrompt_).substr(0, 39).c_str(), box.x, box.y - 22);
+        c.setFont(&fonts::small);
+        c.setTextColor(theme::kMuted);
+        c.drawString(inputSensitive_ ? "(hidden) Enter sends, ` cancels" : "Enter sends, ` cancels", box.x, box.y - 9);
+        if (inputSensitive_) {
+            LineEditor masked(1024);
+            masked.setText(std::string(input_.text().size(), '*'));
+            widgets::lineEditor(c, masked, box);
+        } else widgets::lineEditor(c, input_, box);
+    }
+    if (deleteDialog_) widgets::dialog(c, "Delete this Saved Page?", page_.savedFrom, *deleteDialog_);
     if (certDialog_)
         widgets::dialog(c, "Certificate changed",
                         pendingCert_.host + " now shows a different certificate. Was " + pendingCert_.pinned.substr(0, 16) +
