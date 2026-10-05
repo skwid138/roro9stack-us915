@@ -64,6 +64,10 @@ class GeminiService {
     static constexpr int kMaxLinkedPages = 30;           // Q83
     static constexpr size_t kIndexEvery = 64;            // lines between lineIndex entries
     static constexpr size_t kMaxLineBytes = 8192;        // longer lines are cut
+    // What a page costs per line on top of its text: TextBuffer's index (8) and the App's tables
+    // (type, first row, links: about 8). Counting only the first left the steady floor 1.5 to 3 KB
+    // short on a windowed page (found in M3).
+    static constexpr size_t kBytesPerLine = 16;
     static constexpr const char* kBookmarks = "/gemini/bookmarks.gmi";
     static constexpr const char* kStartUrl = "about:start";
 

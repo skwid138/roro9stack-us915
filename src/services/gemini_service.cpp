@@ -192,7 +192,7 @@ bool GeminiService::loadWindow(const GeminiPage& page, size_t firstLine) {
     windowPage_.lineIndex = page.lineIndex;
     windowLine_ = firstLine;
     // The App drops its current window once the new one is in: count that memory as coming back.
-    windowReleasing_ = page.text.bytes() + page.text.lineCount() * 8;
+    windowReleasing_ = page.text.bytes() + page.text.lineCount() * kBytesPerLine;
     return start(Job::Window);
 }
 
@@ -618,7 +618,7 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
         // what was free before minus the steady floor; meanwhile the heap must stay above the
         // transient floor. Both counted with the next 4 KB chunk and the line index.
         size_t take = std::min<size_t>(n - i, kMaxBody - page.text.bytes());
-        size_t pageCost = page.text.bytes() + page.text.lineCount() * 8 + TextBuffer::kChunk + take;
+        size_t pageCost = page.text.bytes() + page.text.lineCount() * kBytesPerLine + TextBuffer::kChunk + take;
         if (take < static_cast<size_t>(n - i)) page.truncatedWhy = "longer than 64 KB";
         else if (freeBefore < kSteadyFloor + pageCost) page.truncatedWhy = "not enough memory to keep it";
         else if (esp_get_free_heap_size() < kTransientFloor + TextBuffer::kChunk + take)
@@ -720,7 +720,7 @@ void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std:
             if (page.totalLines % kIndexEvery == 0) page.lineIndex.push_back(lineStart | (pre ? 0x80000000u : 0));
             if (line.compare(0, 3, "```") == 0) pre = !pre;
             if (loading) {
-                if (page.text.bytes() + page.text.lineCount() * 8 + line.size() + 1 > budget) loading = false;
+                if (page.text.bytes() + page.text.lineCount() * kBytesPerLine + line.size() + 1 > budget) loading = false;
                 else {
                     line += '\n';
                     page.text.append(line.data(), line.size());
@@ -768,7 +768,7 @@ void GeminiService::readWindow(GeminiPage& page, size_t firstLine, size_t budget
                     continue;
                 }
                 if (lineNo >= firstLine) {
-                    if (page.text.bytes() + page.text.lineCount() * 8 + line.size() + 1 > budget) done = true;
+                    if (page.text.bytes() + page.text.lineCount() * kBytesPerLine + line.size() + 1 > budget) done = true;
                     else {
                         line += '\n';
                         page.text.append(line.data(), line.size());
