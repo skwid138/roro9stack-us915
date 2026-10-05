@@ -83,11 +83,16 @@ void test_rssi_clamped() {
     TEST_ASSERT_EQUAL_UINT8(159, out[16 + 12]);
 }
 
+void test_capture_path() {
+    TEST_ASSERT_EQUAL_STRING("/captures/lora/20261005-200000.pcap", capturePath(1791230400).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_pcap_global_header);
     RUN_TEST(test_record_with_loratap_v0);
     RUN_TEST(test_negative_snr);
     RUN_TEST(test_rssi_clamped);
+    RUN_TEST(test_capture_path);
     return UNITY_END();
 }

@@ -49,6 +49,12 @@ void statusBar(Canvas& c, const StatusInfo& info) {
         case StatusInfo::Wifi::None: break;
     }
     if (info.tracking) right("REC", kWarning);
+    if (info.capturing) right("CAP", kWarning);
+    switch (info.radio) {  // Q101: muted while listening, bright for a moment on each packet
+        case StatusInfo::Radio::Listening: right("L", kMuted); break;
+        case StatusInfo::Radio::Packet: right("L", kAccent); break;
+        case StatusInfo::Radio::None: break;
+    }
     switch (info.gnss) {  // Q61: muted while searching, normal with a Fix, the count with a 3D Fix
         case StatusInfo::Gnss::Searching: right("G", kMuted); break;
         case StatusInfo::Gnss::TwoD: right("G", kText); break;

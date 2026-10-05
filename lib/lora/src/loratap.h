@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace roro::lora {
@@ -22,6 +23,9 @@ struct RxInfo {
 void appendPcapHeader(std::vector<uint8_t>& out);
 void appendRecord(std::vector<uint8_t>& out, uint32_t seconds, uint32_t micros, const RxInfo& rx, const uint8_t* data,
                   size_t len);
+
+// "/captures/lora/YYYYMMDD-HHMMSS.pcap" in UTC, dated like Tracks so Storage Clean-up can age it.
+std::string capturePath(int64_t utcSeconds);
 
 constexpr size_t kLoraTapSize = 15;
 constexpr size_t kRecordOverhead = 16 + kLoraTapSize;
