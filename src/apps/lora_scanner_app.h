@@ -15,7 +15,8 @@ namespace roro {
 
 // The LoRa Scanner (docs/milestones/M3.md). Sniffer: the packets the radio hears, newest first,
 // with the Meshtastic header read (Q96) and a hex dump on Enter; p picks the preset (Q95), c starts
-// or stops a Capture (Q97). The radio listens while the App is open (Q100).
+// or stops a Capture (Q97). The radio listens while the App is open (Q100). Tab: Sweep, the band's
+// RSSI as bars with peak hold and a waterfall (Q98); it pauses the Sniffer while shown (Q99).
 class LoraScannerApp : public App {
    public:
     LoraScannerApp(RadioService& radio, LoraCaptureService& capture, Settings& settings, ClockService& clock)
@@ -27,12 +28,14 @@ class LoraScannerApp : public App {
     void draw(Canvas& c) override;
 
    private:
-    enum class View { Packets, Details, Presets };
+    enum class View { Packets, Details, Presets, Sweep };
     static constexpr int kListRows = 7;
 
     void drawPackets(Canvas& c);
     void drawDetails(Canvas& c);
     void drawPresets(Canvas& c);
+    void drawSweep(Canvas& c);
+    void showSweep(bool on);
     void openDetails();
     std::string timeOf(const RadioPacket& p) const;
     bool meshtasticSettings() const;
@@ -53,6 +56,12 @@ class LoraScannerApp : public App {
     uint32_t lastDrawMs_ = 0;
     std::string message_;
     uint32_t messageMs_ = 0;
+    // Sweep, only while shown: peak hold per step, and the waterfall, newest row first.
+    static constexpr int kWaterfallRows = 36;
+    uint32_t shownSweep_ = 0;
+    std::vector<int8_t> peak_;
+    std::vector<int8_t> waterfall_;  // kWaterfallRows x steps
+    uint16_t sweepSteps_ = 0;
 };
 
 }  // namespace roro

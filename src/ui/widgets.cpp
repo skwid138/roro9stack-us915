@@ -53,6 +53,7 @@ void statusBar(Canvas& c, const StatusInfo& info) {
     switch (info.radio) {  // Q101: muted while listening, bright for a moment on each packet
         case StatusInfo::Radio::Listening: right("L", kMuted); break;
         case StatusInfo::Radio::Packet: right("L", kAccent); break;
+        case StatusInfo::Radio::Sweep: right("SW", kMuted); break;  // the Sniffer is paused
         case StatusInfo::Radio::None: break;
     }
     switch (info.gnss) {  // Q61: muted while searching, normal with a Fix, the count with a 3D Fix
