@@ -103,8 +103,11 @@ void GeminiApp::show(GeminiPage&& page) {
 }
 
 void GeminiApp::analyse() {
-    types_.clear();
-    links_.clear();
+    // Sized exactly: the Service budgeted these bytes per line (kBytesPerLine), growth by
+    // doubling would take up to twice that.
+    std::vector<uint8_t>().swap(types_);
+    std::vector<uint32_t>().swap(links_);
+    types_.reserve(page_.text.lineCount());
     // A window may start inside a preformatted block: the index says (bit 31).
     size_t entry = page_.windowStart / GeminiService::kIndexEvery;
     bool pre = page_.windowed && entry < page_.lineIndex.size() && (page_.lineIndex[entry] & 0x80000000u);
@@ -114,6 +117,7 @@ void GeminiApp::analyse() {
         types_.push_back(static_cast<uint8_t>(t));
         if (t == LineType::Link) links_.push_back(i);
     }
+    links_.shrink_to_fit();
     layoutDirty_ = true;
     requestRedraw();
 }
