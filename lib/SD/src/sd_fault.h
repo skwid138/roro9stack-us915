@@ -26,4 +26,8 @@ struct SdFault {
 
 SdFault sdLastFault();
 
+// The mounted card's identity register (CID, CMD10): who made it, its name, serial and date.
+// Call it where card access is allowed (the storage task).
+bool sdReadCid(uint8_t cid[16]);
+
 }  // namespace roro
