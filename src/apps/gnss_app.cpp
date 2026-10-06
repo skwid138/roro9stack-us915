@@ -1,3 +1,4 @@
+#include "app_keys.h"
 #include "gnss_app.h"
 
 #include <Arduino.h>
@@ -83,8 +84,7 @@ void GnssApp::draw(Canvas& c) {
 }
 
 void GnssApp::help(std::vector<KeyHelp>& out) const {
-    out.push_back({"Tab", sky_ ? "the position" : "the sky"});
-    out.push_back({"r", gnss_.tracking() ? "stop the Track" : "record a Track"});
+    keys::add(out, keys::kGnss);
 }
 
 void GnssApp::drawPosition(Canvas& c) {

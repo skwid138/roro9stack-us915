@@ -16,35 +16,6 @@ struct KeyHelp {
     const char* action;
 };
 
-namespace help {
-
-// Lists that several screens share.
-inline void list(std::vector<KeyHelp>& out, const char* enter = "open") {
-    out.push_back({"; .", "up, down"});
-    out.push_back({"Enter", enter});
-}
-inline void dialog(std::vector<KeyHelp>& out) {
-    out.push_back({", /", "the other answer"});
-    out.push_back({"Enter", "choose it"});
-    out.push_back({"`", "cancel"});
-}
-inline void textEntry(std::vector<KeyHelp>& out, const char* enter = "save") {
-    out.push_back({"Enter", enter});
-    out.push_back({"`", "cancel"});
-    out.push_back({"Del", "delete backwards"});
-    out.push_back({"Fn , /", "move the cursor"});
-    out.push_back({"opt ' e", "an accent: \xC3\xA9"});
-}
-// What works on every screen: the end of every panel.
-inline void everywhere(std::vector<KeyHelp>& out) {
-    out.push_back({"Everywhere", nullptr});
-    out.push_back({"`", "back"});
-    out.push_back({"Fn `", "home, the Launcher"});
-    out.push_back({"; . , /", "arrows (Fn+ while typing)"});
-    out.push_back({"Fn h  ?", "these keys (? not typing)"});
-}
-
-}  // namespace help
 
 // The panel itself: what it lists, and how far it's scrolled. The keys it takes while open are the
 // arrows; any other key closes it, and none reaches the App.

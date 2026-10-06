@@ -1,3 +1,4 @@
+#include "app_keys.h"
 #include "wifi_settings_page.h"
 
 #include "ipv4.h"
@@ -449,25 +450,16 @@ void WifiSettingsPage::draw(Canvas& c) {
 }
 
 void WifiSettingsPage::help(std::vector<KeyHelp>& out) const {
-    if (forgetDialog_) return help::dialog(out);
+    if (forgetDialog_) return keys::add(out, keys::kDialog);
     switch (view_) {
-        case View::Main:
-            help::list(out, "open, or change");
-            out.push_back({", /", "switch Wi-Fi on or off"});
-            break;
-        case View::Servers:
-            help::list(out, "edit");
-            out.push_back({", /", "Always use my DNS: on, off"});
-            break;
-        case View::Network:
-            help::list(out, "edit, or forget");
-            out.push_back({", /", "Automatic or Fixed"});
-            break;
-        case View::Details: out.push_back({"Enter", "back"}); break;
-        case View::Scan: help::list(out, "choose this network"); break;
-        case View::Ssid: help::textEntry(out, "next: the password"); break;
+        case View::Main: keys::add(out, keys::kWifi); break;
+        case View::Servers: keys::add(out, keys::kWifiServers); break;
+        case View::Network: keys::add(out, keys::kWifiNetwork); break;
+        case View::Details: keys::add(out, keys::kWifiStatus); break;
+        case View::Scan: keys::add(out, keys::kWifiScan); break;
+        case View::Ssid: keys::add(out, keys::kWifiName); break;
         case View::Password:
-        case View::Edit: help::textEntry(out); break;
+        case View::Edit: keys::add(out, keys::kText); break;
     }
 }
 

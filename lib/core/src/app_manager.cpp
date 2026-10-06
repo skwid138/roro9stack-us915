@@ -1,5 +1,7 @@
 #include "app_manager.h"
 
+#include "app_keys.h"
+
 #include <cstring>
 
 namespace roro {
@@ -60,7 +62,8 @@ void AppManager::handleKey(const KeyEvent& event) {
     if (event.key == Key::Help) {
         std::vector<KeyHelp> rows;
         foreground_->help(rows);
-        help::everywhere(rows);
+        rows.push_back({"Everywhere", nullptr});
+        keys::add(rows, keys::kEverywhere);
         const char* scope = foreground_->helpTitle();
         const char* app = foregroundTitle();
         help_.open(scope ? scope : app ? app : "Launcher", std::move(rows));
