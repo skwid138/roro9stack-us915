@@ -16,7 +16,7 @@ const char* statusText(Status s) {
         case Status::Connecting: return "connecting...";
         case Status::Registering: return "logging in...";
         case Status::Online: return "";
-        case Status::Paused: return "paused (Wi-Fi monitoring)";
+        case Status::Paused: return "paused (Wi-Fi monitoring or an update)";
         case Status::Retrying: return "retrying soon";
     }
     return "";
