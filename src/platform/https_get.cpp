@@ -12,7 +12,6 @@
 namespace roro {
 
 namespace {
-constexpr size_t kFloor = 55 * 1024;  // Q86, Q172: no connection below this
 constexpr time_t kClockSetAfter = 1700000000;  // 2023-11: anything earlier is the clock's default
 
 // What mbedTLS says in the way it says it, for the cases a person can act on.
@@ -30,7 +29,7 @@ std::string whyNotConnected(NetworkClientSecure& tls, const std::string& host) {
 std::string HttpsGet::open(const std::string& host, const std::string& path, const char* accept) {
     close();
     if (time(nullptr) < kClockSetAfter) return "The clock isn't set yet: certificates can't be checked";
-    if (esp_get_free_heap_size() < kFloor) return "Not enough memory: close IRC or a Gemini page";
+    if (esp_get_free_heap_size() < kNeedFree) return "Not enough memory for a secure connection";
 
     tls_.setCACert(kTrustedRootsPem);
     tls_.setTimeout(15);

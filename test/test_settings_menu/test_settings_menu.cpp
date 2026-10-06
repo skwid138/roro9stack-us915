@@ -120,6 +120,18 @@ void test_pause_gnss_for_lora_is_off_by_default() {
     TEST_ASSERT_TRUE(f.settings.getBool(Setting::GnssEnabled));  // the GNSS switch itself is untouched
 }
 
+// R1, Q165: the device looks for a newer release once a day. It installs nothing by itself, so it
+// is on unless switched off.
+void test_check_for_updates_is_on_by_default() {
+    Fixture f;
+    int row = f.row(SettingsMenu::Row::CheckUpdates);
+    TEST_ASSERT_EQUAL_STRING("Check for updates", f.menu.label(row).c_str());
+    TEST_ASSERT_EQUAL_STRING("Daily", f.menu.value(row).c_str());
+    f.menu.toggle(row);
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::CheckUpdates));
+    TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(row).c_str());
+}
+
 void test_gnss_and_coordinate_rows_toggle() {
     Fixture f;
     int gnss = f.row(SettingsMenu::Row::Gnss), coords = f.row(SettingsMenu::Row::Coordinates);
@@ -145,6 +157,7 @@ int main() {
     RUN_TEST(test_wifi_is_a_page);
     RUN_TEST(test_names_are_text_rows_with_their_byte_limits);
     RUN_TEST(test_pause_gnss_for_lora_is_off_by_default);
+    RUN_TEST(test_check_for_updates_is_on_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
     return UNITY_END();
 }

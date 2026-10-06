@@ -16,6 +16,10 @@ namespace roro {
 // release. Redirects aren't followed: the device only goes where it was told to (Q163).
 class HttpsGet {
    public:
+    // A TLS connection to Gitea peaks at about 52 KB of heap (measured: the same with or without
+    // checking the certificate); with Q86's 20 KB to spare, it starts with at least this much free.
+    static constexpr size_t kNeedFree = 80 * 1024;
+
     explicit HttpsGet(net::User user) : tls_(user) {}
     ~HttpsGet() { close(); }
 

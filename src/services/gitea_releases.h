@@ -24,6 +24,7 @@ class GiteaReleases {
     bool fetchLatest();
     bool fetchList();
 
+    void fail(const std::string& error) { finish(false, error); }  // something stopped it before it began
     Status status() const;
     std::string error() const;
     uint32_t seq() const;  // grows with every answer that changed something
