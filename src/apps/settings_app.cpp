@@ -27,9 +27,6 @@ bool SettingsApp::onKey(const KeyEvent& e) {
         case Page::Menu: return onMenuKey(e);
         case Page::Text: return onTextKey(e);
         case Page::Choice: return onChoiceKey(e);
-        case Page::Storage:
-            if (!storagePage_.onKey(e)) page_ = Page::Menu;
-            return true;
         case Page::About: return onAboutKey(e);
         case Page::Wifi:
             if (!wifiPage_.onKey(e)) page_ = Page::Menu;
@@ -70,10 +67,6 @@ bool SettingsApp::onMenuKey(const KeyEvent& e) {
         case Kind::Slider: break;
         case Kind::Page:
             switch (menu_.row(i)) {
-                case Row::Storage:
-                    page_ = Page::Storage;
-                    storagePage_.enter();
-                    break;
                 case Row::Wifi:
                     page_ = Page::Wifi;
                     wifiPage_.enter();
@@ -130,8 +123,8 @@ bool SettingsApp::onAboutKey(const KeyEvent& e) {
 }
 
 void SettingsApp::update(uint32_t nowMs) {
-    // Live values on Storage and About.
-    bool live = page_ == Page::Storage || page_ == Page::About || page_ == Page::Firmware ||
+    // Live values on About and Firmware.
+    bool live = page_ == Page::About || page_ == Page::Firmware ||
                 (page_ == Page::Wifi && wifiPage_.live());
     if (live && nowMs - lastRefreshMs_ >= 500) {
         lastRefreshMs_ = nowMs;
@@ -188,7 +181,6 @@ void SettingsApp::draw(Canvas& c) {
             widgets::list(c, choices_, area, [&](int i) { return (i == current ? "* " : "  ") + options[i]; });
             break;
         }
-        case Page::Storage: storagePage_.draw(c); break;
         case Page::About: widgets::textLines(c, aboutLines(), 0, area); break;
         case Page::Wifi: wifiPage_.draw(c); break;
         case Page::Firmware: firmwarePage_.draw(c); break;

@@ -48,6 +48,8 @@ class FileList {
 // What a row shows on the right (Q129): "folder", or "1.2 KB  2026-10-05". A file dated before
 // 2020 was written before the clock was set: "-" (Q137). Local time.
 std::string rowDetail(bool folder, uint32_t size, uint32_t modified);
-std::string formatStamp(uint32_t modified);  // "2026-10-05 20:00", or "-"
+std::string formatStamp(uint32_t modified);
+// A name cut to `maxChars` for a row, from the middle: the start and the extension stay readable.
+std::string fitName(const std::string& name, size_t maxChars);  // "2026-10-05 20:00", or "-"
 
 }  // namespace roro::files

@@ -128,4 +128,10 @@ std::string rowDetail(bool folder, uint32_t size, uint32_t modified) {
     return sizeText(size) + "  " + (stamp == "-" ? stamp : stamp.substr(0, 10));
 }
 
+std::string fitName(const std::string& name, size_t maxChars) {
+    if (name.size() <= maxChars || maxChars < 8) return name.substr(0, maxChars);
+    size_t tail = std::min<size_t>(6, maxChars / 3), head = maxChars - tail - 2;
+    return name.substr(0, head) + ".." + name.substr(name.size() - tail);
+}
+
 }  // namespace roro::files
