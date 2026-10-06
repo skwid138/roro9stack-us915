@@ -242,3 +242,15 @@ footer small { display: block; max-width: 760px; }
 .prose kbd { font: 500 13px/16px var(--mono); background: var(--s2); padding: 1px 6px; border: 1px solid var(--line); }
 .prose .note { background: var(--s2); padding: 16px 20px; }
 .prose h3 { margin-top: 12px; }
+
+/* The developer docs: generated pages hold wide tables and long code lines */
+.docs { max-width: 820px; }
+.docs table { display: block; overflow-x: auto; }
+.docs h2 { margin-top: 32px; }
+.docs h3 { font-size: 22px; line-height: 28px; margin-top: 8px; }
+.docs h4 { font: 500 12px/16px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.docs code { overflow-wrap: anywhere; }
+.docs pre code { overflow-wrap: normal; }
+.source { max-width: 820px; font-size: 14px; line-height: 20px; }
+.source code { background: var(--s2); padding: 0 6px; }
+.card.featured { flex-basis: 100%; }
