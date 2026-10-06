@@ -86,6 +86,7 @@ class WifiService : public Service {
     std::vector<ScanEntry> listScan_;
     uint32_t listScanSeq_ = 0;
     bool ntpWaiting_ = false;
+    bool sntpStarted_ = false;
     bool radioInitialised_ = false;
     bool paused_ = false;          // Debug Builds: off for a moment, whatever the setting says
     bool fixed_ = false;           // the network in use has a Fixed address
