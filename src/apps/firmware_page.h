@@ -7,6 +7,7 @@
 
 #include "dialog_model.h"
 #include "key_event.h"
+#include "key_help.h"
 #include "list_model.h"
 #include "release_info.h"
 #include "services/storage_service.h"
@@ -28,6 +29,8 @@ class FirmwarePage {
     void enter();
     bool onKey(const KeyEvent& e);  // false: leave the page
     void draw(Canvas& c);
+    void help(std::vector<KeyHelp>& out) const;
+    const char* helpTitle() const;
 
    private:
     enum Row { kVersion, kStatus, kAddress, kLatest, kOlder, kSdHeader, kFixed };

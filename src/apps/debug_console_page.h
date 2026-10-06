@@ -5,6 +5,7 @@
 
 #include "dialog_model.h"
 #include "key_event.h"
+#include "key_help.h"
 #include "line_editor.h"
 #include "list_model.h"
 #include "services/wifi_service.h"
@@ -25,6 +26,8 @@ class DebugConsolePage {
     bool onKey(const KeyEvent& e);  // false: leave the page
     bool textEntryActive() const { return typing_; }
     void draw(Canvas& c);
+    void help(std::vector<KeyHelp>& out) const;
+    const char* helpTitle() const { return typing_ ? "A token of your own" : "Debug Console"; }
 
    private:
     enum Row { kSwitch, kAddress, kNewToken, kTypeToken, kRows };

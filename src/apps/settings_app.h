@@ -50,6 +50,8 @@ class SettingsApp : public App {
                (page_ == Page::Debug && debugPage_.textEntryActive());
     }
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
+    const char* helpTitle() const override;
 
    private:
     enum class Page { Menu, Text, Choice, About, Wifi, Firmware, Debug };

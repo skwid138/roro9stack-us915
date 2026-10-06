@@ -17,6 +17,7 @@ void Screen::render(AppManager& apps, const StatusInfo& status, const Toast* toa
     const auto& area = theme::kContent;
     canvas_.setClipRect(area.x, area.y, area.w, area.h);
     apps.foreground().draw(canvas_);
+    if (apps.help().isOpen()) widgets::help(canvas_, apps.help());  // over the App, under the Status Bar
     canvas_.clearClipRect();
     widgets::statusBar(canvas_, status);
     if (toast) widgets::toast(canvas_, *toast);

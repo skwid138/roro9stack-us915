@@ -5,6 +5,7 @@
 
 #include "cleanup_plan.h"
 #include "dialog_model.h"
+#include "key_help.h"
 #include "event_bus.h"
 #include "key_event.h"
 #include "list_model.h"
@@ -24,6 +25,7 @@ class MaintenancePage {
     void enter();
     bool onKey(const KeyEvent& e);  // false: leave the page
     void draw(Canvas& c);
+    void help(std::vector<KeyHelp>& out) const;
 
    private:
     enum class View { Main, Categories, Ages };

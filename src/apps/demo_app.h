@@ -21,6 +21,7 @@ class DemoApp : public App {
     bool onKey(const KeyEvent& e) override;
     bool textEntryActive() const override { return page_ == Page::Editor && !dialog_; }
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
 
    private:
     enum class Page { Menu, Text, Editor };

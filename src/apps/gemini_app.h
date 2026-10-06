@@ -24,6 +24,8 @@ class GeminiApp : public App {
     bool textEntryActive() const override { return addressOpen_ || inputOpen_; }
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
+    const char* helpTitle() const override;
 
    private:
     struct Visit {

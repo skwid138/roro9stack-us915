@@ -73,6 +73,26 @@ void SystemApp::onExit() {  // nothing is kept while it's closed (Q120)
     load_[0] = load_[1] = -1;
 }
 
+void SystemApp::help(std::vector<KeyHelp>& out) const {
+    out.push_back({"Tab", "the next view"});
+    out.push_back({"Aa Tab", "the view before"});
+    if (view_ == View::Tasks) {
+        out.push_back({"; .", "scroll"});
+        out.push_back({"s", "sort: cpu, stack, name"});
+    }
+    if (view_ == View::System) out.push_back({"; .", "scroll"});
+}
+
+const char* SystemApp::helpTitle() const {
+    switch (view_) {
+        case View::Tasks: return "System: tasks";
+        case View::Memory: return "System: memory";
+        case View::Network: return "System: network";
+        case View::System: return "System: system";
+        default: return "System: overview";
+    }
+}
+
 bool SystemApp::onKey(const KeyEvent& e) {
     if (e.key == Key::Tab) {
         int n = static_cast<int>(View::Count), v = static_cast<int>(view_);
@@ -219,7 +239,6 @@ void SystemApp::drawOverview(Canvas& c) {
             }
         }
     }
-    footer(c, "Tab: tasks, memory, network, system");
 }
 
 void SystemApp::drawTasks(Canvas& c) {
@@ -249,8 +268,7 @@ void SystemApp::drawTasks(Canvas& c) {
         c.drawString(std::to_string(r.stackFree).c_str(), area.w - 4, y);
     }
     c.setTextDatum(top_left);
-    std::string keys = std::string("s: by ") + (sort_ == TaskSort::Share ? "stack" : sort_ == TaskSort::Stack ? "name" : "cpu") +
-                       "   " + std::to_string(rows_.size()) + " tasks   Tab: memory";
+    std::string keys = std::to_string(rows_.size()) + " tasks, by " + (sort_ == TaskSort::Share ? "cpu" : sort_ == TaskSort::Stack ? "stack" : "name");
     footer(c, keys.c_str());
 }
 
@@ -288,7 +306,7 @@ void SystemApp::drawMemory(Canvas& c) {
         int x0 = gx + 1 + static_cast<int>((i - 1) * (gw - 2) / kHistory), x1 = gx + 1 + static_cast<int>(i * (gw - 2) / kHistory);
         c.drawLine(x0, yOf(heapHistory_.at(i - 1)), x1, yOf(heapHistory_.at(i)), theme::kAccent);
     }
-    footer(c, "KB free, 2 min, with the floors   Tab: network");
+    footer(c, "KB free, 2 min, with the floors");
 }
 
 void SystemApp::drawNetwork(Canvas& c) {
@@ -331,7 +349,7 @@ void SystemApp::drawNetwork(Canvas& c) {
         y += theme::kLineHeight;
     }
     c.setTextDatum(top_left);
-    footer(c, "bytes since boot   Tab: system");
+    footer(c, "bytes since boot");
 }
 
 void SystemApp::drawSystem(Canvas& c) {
@@ -355,7 +373,6 @@ void SystemApp::drawSystem(Canvas& c) {
     wrappedLines_ = static_cast<int>(wrapped.size());
     systemTop_ = std::clamp(systemTop_, 0, std::max(0, wrappedLines_ - 8));
     widgets::textLines(c, wrapped, systemTop_, {area.x + 2, area.y + 2, area.w - 2, area.h - 12});
-    footer(c, "Tab: overview");
 }
 
 }  // namespace roro

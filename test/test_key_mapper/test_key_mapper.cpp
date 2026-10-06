@@ -220,6 +220,42 @@ void test_shifted_arrow_keys_type_their_symbols_when_not_typing() {
     TEST_ASSERT_EQUAL(':', press(m, r)[0].ch);
 }
 
+// Issue #69, Q196: Fn+h everywhere, ? when it wouldn't be typed.
+void test_fn_h_is_help_in_both_modes() {
+    for (bool typing : {true, false}) {
+        KeyMapper m;
+        m.setTextEntry(typing);
+        auto ev = press(m, withFn({'h'}));
+        TEST_ASSERT_EQUAL(1, ev.size());
+        TEST_ASSERT_EQUAL(static_cast<int>(Key::Help), static_cast<int>(ev[0].key));
+    }
+}
+
+void test_plain_h_still_types() {
+    for (bool typing : {true, false}) {
+        KeyMapper m;
+        m.setTextEntry(typing);
+        auto ev = press(m, chars({'h'}));
+        TEST_ASSERT_EQUAL(1, ev.size());
+        TEST_ASSERT_EQUAL(static_cast<int>(Key::Char), static_cast<int>(ev[0].key));
+        TEST_ASSERT_EQUAL('h', ev[0].ch);
+    }
+}
+
+void test_question_mark_is_help_only_when_not_typing() {
+    KeyMapper m;
+    m.setTextEntry(false);
+    auto ev = press(m, chars({'?'}));
+    TEST_ASSERT_EQUAL(1, ev.size());
+    TEST_ASSERT_EQUAL(static_cast<int>(Key::Help), static_cast<int>(ev[0].key));
+    release(m);
+    m.setTextEntry(true);
+    ev = press(m, chars({'?'}));
+    TEST_ASSERT_EQUAL(1, ev.size());
+    TEST_ASSERT_EQUAL(static_cast<int>(Key::Char), static_cast<int>(ev[0].key));
+    TEST_ASSERT_EQUAL('?', ev[0].ch);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_plain_character);
@@ -241,5 +277,8 @@ int main() {
     RUN_TEST(test_fn_arrows_work_in_both_modes);
     RUN_TEST(test_other_characters_still_type_when_not_typing);
     RUN_TEST(test_shifted_arrow_keys_type_their_symbols_when_not_typing);
+    RUN_TEST(test_fn_h_is_help_in_both_modes);
+    RUN_TEST(test_plain_h_still_types);
+    RUN_TEST(test_question_mark_is_help_only_when_not_typing);
     return UNITY_END();
 }

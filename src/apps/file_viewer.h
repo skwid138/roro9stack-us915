@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "dialog_model.h"
+#include "key_help.h"
 #include "key_event.h"
 #include "list_model.h"
 #include "services/storage_service.h"
@@ -27,6 +28,7 @@ class FileViewer {
     void open(const std::string& path, uint32_t size);
     void close();
     bool onKey(const KeyEvent& e);  // false: leave the viewer
+    void help(std::vector<KeyHelp>& out) const;
     bool update(uint32_t nowMs);    // true: draw again
     void draw(Canvas& c);
 

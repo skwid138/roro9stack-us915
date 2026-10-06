@@ -28,6 +28,8 @@ class SystemApp : public App {
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
+    const char* helpTitle() const override;
 
    private:
     enum class View : uint8_t { Overview, Tasks, Memory, Network, System, Count };

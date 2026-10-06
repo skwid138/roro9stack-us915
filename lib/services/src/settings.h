@@ -33,6 +33,7 @@ enum class Setting : uint8_t {
     CheckUpdates,     // bool: look for a newer release on Gitea once a day (R1, Q165)
     DebugConsole,     // bool: the Debug Console listens on Wi-Fi (ADR 0010, Q189: off unless switched on)
     DebugToken,       // string: its token, tidied (debug_auth.h); empty until the console is first switched on
+    HelpTold,         // bool: this device has been told about the help key once (issue #69, Q201)
     Count
 };
 

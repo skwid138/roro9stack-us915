@@ -25,6 +25,15 @@ void DemoApp::notify(const char* text, NotificationLevel level) {
     bus_.publish(Event::withText(EventType::Notification, text, static_cast<int32_t>(level)));
 }
 
+void DemoApp::help(std::vector<KeyHelp>& out) const {
+    if (dialog_) return help::dialog(out);
+    switch (page_) {
+        case Page::Menu: help::list(out, "try the widget"); break;
+        case Page::Text: out.push_back({"; .", "scroll"}); break;
+        case Page::Editor: help::textEntry(out, "show the text as a Toast"); break;
+    }
+}
+
 bool DemoApp::onKey(const KeyEvent& e) {
     requestRedraw();
     if (dialog_) {
@@ -97,7 +106,7 @@ void DemoApp::draw(Canvas& c) {
         }
         case Page::Editor:
             c.setTextColor(theme::kMuted);
-            c.drawString("Type (opt ' e = \xC3\xA9). Enter: toast", 4, area.y + 4);
+            c.drawString("A line editor", 4, area.y + 4);
             widgets::lineEditor(c, editor_, {4, area.y + 22, area.w - 8, 0});
             c.setTextColor(theme::kMuted);
             c.drawString((std::to_string(editor_.text().size()) + "/39 bytes").c_str(), 4, area.y + 44);

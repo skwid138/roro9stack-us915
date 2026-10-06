@@ -165,6 +165,32 @@ void LoraScannerApp::update(uint32_t nowMs) {
         requestRedraw();
 }
 
+void LoraScannerApp::help(std::vector<KeyHelp>& out) const {
+    switch (view_) {
+        case View::Packets:
+            help::list(out, "the packet's details");
+            out.push_back({"p", "pick a Meshtastic preset"});
+            out.push_back({"c", capture_.capturing() ? "stop the Capture" : "start a Capture (pcap)"});
+            out.push_back({"Tab", "the Sweep"});
+            break;
+        case View::Details:
+            out.push_back({"; .", "scroll"});
+            out.push_back({"Enter", "back to the list"});
+            break;
+        case View::Presets: help::list(out, "listen with this preset"); break;
+        case View::Sweep: out.push_back({"Tab", "the Sniffer"}); break;
+    }
+}
+
+const char* LoraScannerApp::helpTitle() const {
+    switch (view_) {
+        case View::Details: return "A LoRa packet";
+        case View::Presets: return "LoRa presets";
+        case View::Sweep: return "LoRa Sweep";
+        default: return nullptr;
+    }
+}
+
 void LoraScannerApp::draw(Canvas& c) {
     lastDrawMs_ = millis();
     c.setTextDatum(top_left);
@@ -234,8 +260,7 @@ void LoraScannerApp::drawPackets(Canvas& c) {
     c.setFont(&fonts::small);
     bool showMessage = !message_.empty() && millis() - messageMs_ < kMessageMs;
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
-    std::string keys = std::string("Enter: details  p: preset  Tab: sweep  c: ") + (capture_.capturing() ? "stop" : "capture");
-    c.drawString(showMessage ? message_.c_str() : keys.c_str(), 4, area.y + area.h - 9);
+    if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
 }
 
 void LoraScannerApp::drawDetails(Canvas& c) {
@@ -329,9 +354,9 @@ void LoraScannerApp::drawSweep(Canvas& c) {
     c.drawString(line, x0 + f.steps * cell, wfTop + kWaterfallRows + 1);
     c.setTextDatum(top_left);
     if (st.peaks.empty())
-        std::snprintf(line, sizeof line, "floor %d dBm, nothing above it   Tab: sniffer", st.floor);
+        std::snprintf(line, sizeof line, "floor %d dBm, nothing above it", st.floor);
     else
-        std::snprintf(line, sizeof line, "floor %d, %.1f MHz at %d dBm   Tab: sniffer", st.floor, st.peaks[0].hz / 1e6,
+        std::snprintf(line, sizeof line, "floor %d, %.1f MHz at %d dBm", st.floor, st.peaks[0].hz / 1e6,
                       st.peaks[0].dbm);
     c.setTextColor(theme::kMuted);
     c.drawString(line, 4, y);

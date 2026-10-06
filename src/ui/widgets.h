@@ -6,6 +6,7 @@
 
 #include "canvas.h"
 #include "dialog_model.h"
+#include "key_help.h"
 #include "line_editor.h"
 #include "list_model.h"
 #include "text_wrap.h"
@@ -58,6 +59,9 @@ void textLines(Canvas& c, const std::vector<std::string>& lines, int firstLine, 
 void lineEditor(Canvas& c, const LineEditor& editor, theme::Rect area);
 
 void dialog(Canvas& c, const std::string& title, const std::string& message, const DialogModel& model);
+
+// The help panel (Fn+h): the keys of the screen under it, over the whole content area.
+void help(Canvas& c, const HelpModel& model);
 
 void toast(Canvas& c, const Toast& t);
 

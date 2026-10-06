@@ -182,6 +182,18 @@ bool NoteEditor::save() {
     return true;
 }
 
+void NoteEditor::help(std::vector<KeyHelp>& out) const {
+    if (dialog_) return help::dialog(out);
+    out.push_back({"Enter", "a new line"});
+    out.push_back({"Del", "delete backwards"});
+    out.push_back({"Tab", "two spaces"});
+    out.push_back({"Fn ; . , /", "move the cursor"});
+    out.push_back({"Alt Fn ; .", "a page up, down"});
+    out.push_back({"Ctrl a  e", "start, end of the line"});
+    out.push_back({"opt ' e", "an accent: \xC3\xA9"});
+    out.push_back({"`", "done: it saves by itself"});
+}
+
 bool NoteEditor::onKey(const KeyEvent& e) {
     if (!text_) return false;
     redraw_ = true;
@@ -290,7 +302,7 @@ void NoteEditor::draw(Canvas& c) {
     c.setFont(&fonts::small);
     bool showMessage = !message_.empty() && millis() - messageMs_ < kMessageMs;
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
-    c.drawString(showMessage ? message_.c_str() : "Fn+arrows: move  Ctrl+A/E: line  Back: done", 4, area.y + area.h - 9);
+    if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
 
     if (dialog_ && ask_ == Ask::Recover)
         widgets::dialog(c, "Unsaved copy", "A save of this note was cut short. Its copy has " + formatBytes(recovered_.size()) + ", the note " +

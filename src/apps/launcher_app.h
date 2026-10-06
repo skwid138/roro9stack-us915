@@ -14,6 +14,7 @@ class LauncherApp : public App {
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override { help::list(out, "open the App"); }
 
    private:
     AppManager* manager_ = nullptr;
