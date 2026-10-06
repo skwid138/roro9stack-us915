@@ -3,14 +3,15 @@
 #
 # It runs when the site, or a document the site is built from, changes (a pull request, or a push to
 # main); the firmware workflow (ci.yml) skips a change that touches only these files. A change that
-# touches both runs both.
+# touches both runs both. src/main.cpp is here too: the site's command reference is generated from the
+# firmware's own `help` text, and this job checks that it is still current.
 name: Site
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs/**', 'README.md', 'CONTEXT.md', '.gitea/workflows/site.yml']
+    paths: ['site/**', 'docs/**', 'README.md', 'CONTEXT.md', 'src/main.cpp', '.gitea/workflows/site.yml']
   pull_request:
-    paths: ['site/**', 'docs/**', 'README.md', 'CONTEXT.md', '.gitea/workflows/site.yml']
+    paths: ['site/**', 'docs/**', 'README.md', 'CONTEXT.md', 'src/main.cpp', '.gitea/workflows/site.yml']
 
 jobs:
   build:
@@ -38,6 +39,9 @@ jobs:
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
           git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/pull/*'
           git checkout -q --detach "${{ github.sha }}"
+
+      - name: The generated developer pages are current
+        run: python3 site/tools/gen_dev_docs.py --check
 
       - name: Build the site
         run: |

@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% block title %}{% set parent_path = page.ancestors | last %}{% set parent = get_section(path=parent_path) %}{{ page.title }}: roro9stack {% if parent_path == "_index.md" %}FAQ{% else %}{{ parent.title | lower }}{% endif %}{% endblock %}
 {% block description %}{{ page.description }}{% endblock %}
+{% block head %}
+{% if page.extra.diagrams %}
+<link rel="stylesheet" href="/css/devlog.css">
+<link rel="stylesheet" href="/css/devlog-diagrams.css">
+{% endif %}
+{% endblock %}
 {% block main %}
 {% set parent_path = page.ancestors | last %}
 {% set parent = get_section(path=parent_path) %}
 {% set screens = load_data(path="data/screens.toml", format="toml") %}
-<div class="wrap page">
+<div class="wrap page{% if page.extra.diagrams %} devlog{% endif %}">
   <header>
     <span class="eyebrow">{% if parent_path != "_index.md" %}<a href="{{ parent.permalink }}">{{ parent.title }}</a>{% else %}FAQ{% endif %}{% if page.extra.tag %} · {{ page.extra.tag }}{% endif %}</span>
     <h1>{{ page.title }}</h1>
@@ -29,7 +35,11 @@
   </nav>
   {% endif %}
 
-  <div class="prose">{{ page.content | safe }}</div>
+  <div class="prose{% if page.extra.docs %} docs{% endif %}">{{ page.content | safe }}</div>
+
+  {% if page.extra.source %}
+  <p class="muted source">This page is generated from <code>{{ page.extra.source }}</code> in <a class="accent-link" href="{{ config.extra.repo }}/src/branch/main">the repository</a>. To change it, change that file and run <code>site/tools/gen_dev_docs.py</code>.</p>
+  {% endif %}
 
   {% if page.lower or page.higher %}
   <nav class="pager" aria-label="{{ parent.title }}">
