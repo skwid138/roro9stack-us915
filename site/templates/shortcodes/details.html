@@ -1,0 +1,8 @@
+{#- A section that starts folded: {% details(summary="…") %} Markdown {% end %}
+    Other shortcodes don't work inside it: use plain fenced code blocks and tables -#}
+<details class="more">
+  <summary>{{ summary | markdown(inline=true) | safe }}</summary>
+  <div class="more-body">
+{{ body | markdown | safe }}
+  </div>
+</details>

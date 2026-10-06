@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" role="img" aria-label="One Sweep pass outside, on battery, 863 to 870 MHz in 100 kHz steps. The floor sits at about -97 dBm, with narrow peaks that come back at the same frequencies on every pass: 863.2 MHz at -89 dBm, 863.6, 864.4 and 864.8 MHz at -90 to -91, 865.9 at -89, 866.3 at -88, 867.8 at -91, 869.0 at -89 and 869.4 at -88 dBm, right at the lower edge of the LongFast channel, 869.4 to 869.65 MHz. Several of them are 400 kHz apart.">
+  <g font-family="JetBrains Mono, ui-monospace, monospace" fill="currentColor">
+    <rect class="sw-ch" x="682.6" y="40" width="23.9" height="198.0"/>
+    <text class="f-green" x="702.5" y="52" font-size="10" text-anchor="end">LongFast</text>
+    <line class="sw-grid" x1="70" y1="49.0" x2="740" y2="49.0"/>
+    <text x="62" y="52.0" font-size="10" class="sw-dim" text-anchor="end">-85</text>
+    <line class="sw-grid" x1="70" y1="94.0" x2="740" y2="94.0"/>
+    <text x="62" y="97.0" font-size="10" class="sw-dim" text-anchor="end">-90</text>
+    <line class="sw-grid" x1="70" y1="139.0" x2="740" y2="139.0"/>
+    <text x="62" y="142.0" font-size="10" class="sw-dim" text-anchor="end">-95</text>
+    <line class="sw-grid" x1="70" y1="184.0" x2="740" y2="184.0"/>
+    <text x="62" y="187.0" font-size="10" class="sw-dim" text-anchor="end">-100</text>
+    <line class="sw-grid" x1="70" y1="229.0" x2="740" y2="229.0"/>
+    <text x="62" y="232.0" font-size="10" class="sw-dim" text-anchor="end">-105</text>
+    <text x="62" y="28" font-size="10" class="sw-dim" text-anchor="end">dBm</text>
+    <line class="sw-floor" x1="70" y1="157.0" x2="740" y2="157.0"/>
+    <polyline class="sw-line" points="70.0,184.0 79.6,175.0 89.1,85.0 98.7,94.0 108.3,148.0 117.9,157.0 127.4,103.0 137.0,157.0 146.6,175.0 156.1,148.0 165.7,121.0 175.3,157.0 184.9,166.0 194.4,166.0 204.0,103.0 213.6,94.0 223.1,166.0 232.7,130.0 242.3,94.0 251.9,166.0 261.4,193.0 271.0,157.0 280.6,139.0 290.1,166.0 299.7,175.0 309.3,166.0 318.9,148.0 328.4,175.0 338.0,175.0 347.6,85.0 357.1,121.0 366.7,166.0 376.3,175.0 385.9,76.0 395.4,166.0 405.0,175.0 414.6,166.0 424.1,139.0 433.7,166.0 443.3,175.0 452.9,166.0 462.4,157.0 472.0,175.0 481.6,175.0 491.1,148.0 500.7,148.0 510.3,175.0 519.9,148.0 529.4,103.0 539.0,112.0 548.6,166.0 558.1,157.0 567.7,121.0 577.3,157.0 586.9,166.0 596.4,157.0 606.0,103.0 615.6,130.0 625.1,139.0 634.7,148.0 644.3,85.0 653.9,157.0 663.4,166.0 673.0,130.0 682.6,76.0 692.1,157.0 701.7,175.0 711.3,157.0 720.9,139.0 730.4,157.0 740.0,166.0"/>
+    <circle class="f-red" cx="89.1" cy="85.0" r="3"/>
+    <text class="f-red" x="89.1" y="77.0" font-size="9" text-anchor="middle">863.2</text>
+    <circle class="f-red" cx="127.4" cy="103.0" r="3"/>
+    <text class="f-red" x="127.4" y="95.0" font-size="9" text-anchor="middle">863.6</text>
+    <circle class="f-red" cx="204.0" cy="103.0" r="3"/>
+    <text class="f-red" x="204.0" y="95.0" font-size="9" text-anchor="middle">864.4</text>
+    <circle class="f-red" cx="242.3" cy="94.0" r="3"/>
+    <text class="f-red" x="242.3" y="86.0" font-size="9" text-anchor="middle">864.8</text>
+    <circle class="f-red" cx="347.6" cy="85.0" r="3"/>
+    <text class="f-red" x="347.6" y="77.0" font-size="9" text-anchor="middle">865.9</text>
+    <circle class="f-red" cx="385.9" cy="76.0" r="3"/>
+    <text class="f-red" x="385.9" y="68.0" font-size="9" text-anchor="middle">866.3</text>
+    <circle class="f-red" cx="529.4" cy="103.0" r="3"/>
+    <text class="f-red" x="529.4" y="95.0" font-size="9" text-anchor="middle">867.8</text>
+    <circle class="f-red" cx="644.3" cy="85.0" r="3"/>
+    <text class="f-red" x="644.3" y="77.0" font-size="9" text-anchor="middle">869.0</text>
+    <circle class="f-red" cx="682.6" cy="76.0" r="3"/>
+    <text class="f-red" x="682.6" y="68.0" font-size="9" text-anchor="middle">869.4</text>
+    <text x="70.0" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">863</text>
+    <text x="165.7" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">864</text>
+    <text x="261.4" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">865</text>
+    <text x="357.1" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">866</text>
+    <text x="452.9" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">867</text>
+    <text x="548.6" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">868</text>
+    <text x="644.3" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">869</text>
+    <text x="740.0" y="254.0" font-size="10" class="sw-dim" text-anchor="middle">870</text>
+    <text x="740" y="268.0" font-size="10" class="sw-dim" text-anchor="end">MHz, 100 kHz steps, measured at 125 kHz</text>
+    <text x="70" y="268.0" font-size="10" class="sw-dim">dashed: the floor, -97 dBm (median)</text>
+  </g>
+</svg>

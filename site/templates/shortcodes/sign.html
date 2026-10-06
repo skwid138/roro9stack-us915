@@ -1,0 +1,5 @@
+{#- A big "days since…" sign: {{ sign(label="…", note="…", count="0", tone="red") }}. The same markup as the post header's -#}
+<div class="sign{% if tone %} {{ tone }}{% endif %}" role="img" aria-label="{{ label }}: {{ count }}">
+  <div class="label">{{ label }}<small>{{ note }}</small></div>
+  <div class="count">{{ count }}</div>
+</div>
