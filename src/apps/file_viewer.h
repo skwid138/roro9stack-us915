@@ -30,6 +30,12 @@ class FileViewer {
     bool update(uint32_t nowMs);    // true: draw again
     void draw(Canvas& c);
 
+    // For `e` in the Storage App: is this a text small enough to edit (Q146)? And a line to say why not.
+    bool showingText() const { return mode_ == Mode::Text; }
+    const std::string& path() const { return path_; }
+    uint32_t size() const { return size_; }
+    void say(const std::string& text);
+
    private:
     enum class Mode { Text, Hex, Gpx, Pcap, Packet, Ota };
     static constexpr int kRows = 8;
@@ -62,6 +68,8 @@ class FileViewer {
     std::vector<std::string> details_;
     int detailsTop_ = 0;
     std::unique_ptr<DialogModel> confirm_;
+    std::string message_;
+    uint32_t messageMs_ = 0;
 };
 
 }  // namespace roro
