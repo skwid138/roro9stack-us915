@@ -80,7 +80,7 @@ bool FirmwarePage::installable(std::string& why) const {
     std::string running = update_.runningVersion();
     if (!shown_.usable()) why = "Nothing to install in it";
     else if (!release::versionNewer(shown_.tag, running) && !versionOlder(shown_.tag, running)) why = "That's the version running";
-    else if (release::isDebugBuild(running)) why = "A Debug Build keeps its console: update it from your PC";
+    else if (release::isDebugBuild(running)) why = "Debug Build: update from the PC";  // it keeps its console (Q171)
     else if (wifi_.state() != WifiController::State::Connected) why = "Not connected to Wi-Fi";
     else return true;
     return false;
@@ -203,7 +203,7 @@ void FirmwarePage::drawRelease(Canvas& c) {
     c.setFont(&fonts::small);
     c.setTextDatum(top_left);
     c.setTextColor(theme::kMuted);
-    c.drawString(ok ? "Enter: install   c: check again" : (why + "   c: check again").c_str(), 4, area.y + area.h - 9);
+    c.drawString(ok ? "Enter: install   c: check again" : (why + "   c: check").c_str(), 4, area.y + area.h - 9);
 }
 
 void FirmwarePage::drawOlder(Canvas& c) {
