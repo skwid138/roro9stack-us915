@@ -20,7 +20,7 @@ Before version 0.12 this was a separate *Debug Build* with a token compiled in f
 
 | Row | Does |
 |---|---|
-| **Debug Console** | The switch. Switching it **on** asks first, and makes a token if there is none |
+| **Debug Console** | The switch. Switching it **on** asks first (the question opens on *Cancel*: move to *Switch on*), and makes a token if there is none |
 | **Connect to** | The address and port: `10.39.39.12:2323` |
 | **New token** | Makes another one. The old one stops working, and whoever is connected is cut off |
 | **Type a token** | One of your own, of 16 to 64 characters |
@@ -63,6 +63,7 @@ debug token <value>      # give it this token: 16 to 64 characters
 debug token new          # make a new one
 debug status             # on or off, token set or not, a client or not (the token itself is never shown)
 debug off                # switch it off
+debug off 30             # ...for 30 seconds: it comes back by itself
 ```
 
 `debug on` and `debug token` work **over USB serial only**: the console cannot be used to open itself wider. `debug status` and `debug off` work from anywhere, and a screenshot taken over the console while this page is open shows the token, to someone who already had it. Your token file is made by the first build (`scripts/_docker.sh`), 32 hex digits, and is never committed.
