@@ -99,7 +99,6 @@ class RadioService : public Service {
     void printStatus(Print& out) const;
     void setEcho(bool echo);
     void probe(Print& out);  // `lora probe`: runs on the radio task
-#ifdef RORO_DEBUG
     // For the noise self-test (issue #20): the chip's regulator as an LDO instead of its DC-DC
     // converter, and receive gain boosted or not. Used the next time the radio is set up.
     void debugOptions(bool ldo, bool boostedGain) {
@@ -112,7 +111,6 @@ class RadioService : public Service {
     // `lora inject`: a packet into the ring as if received, to test the App and Captures with no
     // transmitter in range. Nothing goes on air.
     void inject(const uint8_t* data, size_t len, float rssi, float snr);
-#endif
 
    private:
     enum Notify : uint32_t { kIrq = 1, kRequest = 2 };

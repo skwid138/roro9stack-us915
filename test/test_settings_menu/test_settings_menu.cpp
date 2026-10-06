@@ -97,6 +97,17 @@ void test_wifi_is_a_page() {
     TEST_ASSERT_EQUAL_STRING("On", f.menu.value(wifi).c_str());
 }
 
+void test_the_debug_console_is_a_page_that_says_off() {
+    Fixture f;
+    int row = f.row(SettingsMenu::Row::DebugConsole);
+    TEST_ASSERT_TRUE(row >= 0);
+    TEST_ASSERT_EQUAL(static_cast<int>(SettingsMenu::Kind::Page), static_cast<int>(f.menu.kind(row)));
+    TEST_ASSERT_EQUAL_STRING("Debug Console", f.menu.label(row).c_str());
+    TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(row).c_str());  // Q189
+    f.settings.setBool(Setting::DebugConsole, true);
+    TEST_ASSERT_EQUAL_STRING("On", f.menu.value(row).c_str());
+}
+
 void test_names_are_text_rows_with_their_byte_limits() {
     Fixture f;
     int shortName = f.row(SettingsMenu::Row::ShortName);
@@ -159,5 +170,6 @@ int main() {
     RUN_TEST(test_pause_gnss_for_lora_is_off_by_default);
     RUN_TEST(test_check_for_updates_is_on_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
+    RUN_TEST(test_the_debug_console_is_a_page_that_says_off);
     return UNITY_END();
 }

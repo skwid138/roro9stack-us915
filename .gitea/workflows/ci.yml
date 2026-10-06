@@ -1,7 +1,7 @@
 # CI and releases (docs/milestones/R1.md).
 #   A push to main:    the host tests, with their coverage of lib/, and the README's badges
 #                      published to the branch `badges`.
-#   A pull request:    the same tests and coverage, then the release firmware and the Debug Build.
+#   A pull request:    the same tests and coverage, then the firmware.
 #                      A branch's pushes run nothing by themselves: its pull request runs, once.
 #   A tag v*:          all of it, then a Gitea release with the signed Update File.
 #   Run by hand:       the release of a tag that exists already (the ones from before CI).
@@ -59,7 +59,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         run: scripts/coverage.sh
 
-      - name: The release firmware and the Debug Build
+      - name: The firmware
         if: github.event_name == 'pull_request' || github.ref_type == 'tag'
         run: scripts/ci.sh builds
 

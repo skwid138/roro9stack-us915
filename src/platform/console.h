@@ -7,17 +7,22 @@
 
 namespace roro {
 
-// Where the firmware's console output goes: the USB serial port, and in a Debug Build also a ring
-// buffer the Debug Console sends over Wi-Fi (with what came before the connection, so boot messages
-// aren't lost). Use `console` instead of Serial for anything a human should be able to read remotely.
+// Where the firmware's console output goes: the USB serial port, and while the Debug Console is
+// switched on (ADR 0010) also a ring buffer it sends over Wi-Fi, with what came before the connection.
+// Use `console` instead of Serial for anything a human should be able to read remotely.
 class Console : public Print {
    public:
     size_t write(uint8_t c) override { return write(&c, 1); }
     size_t write(const uint8_t* data, size_t len) override;
     using Print::write;
 
-#ifdef RORO_DEBUG
     static constexpr size_t kRingBytes = 4096;
+
+    // The ring exists only while the Debug Console is on: 4 KB of heap a device that never uses it
+    // keeps. False if there's no memory for it.
+    bool openRing();
+    void closeRing();
+    bool ringOpen() const { return ring_ != nullptr; }
 
     // Also copies ESP-IDF's own log lines into the ring (they still reach the serial port).
     void captureEspLogs();
@@ -30,9 +35,8 @@ class Console : public Print {
     void toRing(const uint8_t* data, size_t len);
 
    private:
-    uint8_t ring_[kRingBytes];
-    uint32_t head_ = 0;  // total bytes ever written; the ring holds the last kRingBytes of them
-#endif
+    uint8_t* ring_ = nullptr;
+    uint32_t head_ = 0;  // total bytes written since the ring opened; it holds the last kRingBytes of them
 };
 
 extern Console console;

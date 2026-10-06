@@ -215,9 +215,8 @@ std::string UpdateService::failedVersion() const {
     return failed;
 }
 
-std::string UpdateService::requestInstall(const std::string& tag, bool force) {
+std::string UpdateService::requestInstall(const std::string& tag) {
     if (phase_ != Phase::Idle || giteaBusy()) return "Busy with something else";
-    if (!force && release::isDebugBuild(runningVersion())) return "Debug Build: update from the PC";  // short: it is drawn in one line at the screen's foot
     if (wifi_.state() != WifiController::State::Connected) return "No Wi-Fi";
     release::Release r;
     if (!gitea_.find(tag, r)) return "Look for releases first";
@@ -295,14 +294,12 @@ void UpdateService::serve() {
             if (gitea_.find(installTag_, release)) installFromGitea(release);
             break;
         }
-#ifdef RORO_DEBUG
         case Request::Probe: {
             HttpsGet get(net::User::Updates);
             std::string why = get.open(probeHost_, probePath_, "*/*");
             probeResult_ = why.empty() ? "accepted, the server answered 200" : why;
             break;
         }
-#endif
         case Request::None: break;
     }
     // A check or a list someone asked for that failed says so; the daily one stays quiet.
@@ -328,12 +325,8 @@ void UpdateService::installFromGitea(const release::Release& r) {
         notify("Update refused: " + why, NotificationLevel::Warning);
         return;
     }
-#ifdef RORO_DEBUG
     GiteaSource source(get, damageCut_, damageFlip_);
     damageCut_ = damageFlip_ = -1;
-#else
-    GiteaSource source(get, -1, -1);
-#endif
     install(source, "Gitea");
 }
 

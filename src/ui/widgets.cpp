@@ -48,6 +48,11 @@ void statusBar(Canvas& c, const StatusInfo& info) {
         case StatusInfo::Wifi::Monitoring: right("MON", kAccent); break;
         case StatusInfo::Wifi::None: break;
     }
+    switch (info.debug) {  // Q190: there while the console listens, bright with someone connected
+        case StatusInfo::Debug::On: right("DBG", kMuted); break;
+        case StatusInfo::Debug::Client: right("DBG", kAccent); break;
+        case StatusInfo::Debug::Off: break;
+    }
     if (info.tracking) right("REC", kWarning);
     if (info.capturing) right("CAP", kWarning);
     switch (info.radio) {  // Q101: muted while listening, bright for a moment on each packet

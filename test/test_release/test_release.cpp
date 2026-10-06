@@ -115,8 +115,6 @@ void test_which_releases_are_updates() {
     TEST_ASSERT_FALSE(shouldAnnounce(r, "v0.10.0", "v0.11.0", ""));  // it rolled back here before
     TEST_ASSERT_FALSE(shouldAnnounce(r, "v0.10.0", "", "v0.11.0")); // already said so
     TEST_ASSERT_TRUE(shouldAnnounce(r, "v0.10.0", "v0.10.5", "v0.10.9"));
-    TEST_ASSERT_TRUE(isDebugBuild("v0.10.0-3-gabc+debug"));
-    TEST_ASSERT_FALSE(isDebugBuild("v0.10.0"));
 }
 
 void test_only_the_projects_downloads_are_fetched() {

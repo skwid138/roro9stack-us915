@@ -1,4 +1,3 @@
-#ifdef RORO_DEBUG
 
 #include "services/noise_test.h"
 
@@ -107,4 +106,3 @@ void NoiseTest::printReport(Print& out) const {
 
 }  // namespace roro
 
-#endif  // RORO_DEBUG
