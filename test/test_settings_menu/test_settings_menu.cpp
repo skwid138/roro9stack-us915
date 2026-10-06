@@ -107,6 +107,19 @@ void test_names_are_text_rows_with_their_byte_limits() {
     TEST_ASSERT_EQUAL_STRING("RORO", f.menu.value(shortName).c_str());
 }
 
+// Issue #20: the GNSS receiver raises the LoRa radio's noise floor by 8 dB while it runs. Pausing
+// it while the radio listens is offered, and off unless chosen (GNSS on by default: M2, Q58).
+void test_pause_gnss_for_lora_is_off_by_default() {
+    Fixture f;
+    int quiet = f.row(SettingsMenu::Row::GnssQuiet);
+    TEST_ASSERT_EQUAL_STRING("Pause GNSS for LoRa", f.menu.label(quiet).c_str());
+    TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(quiet).c_str());
+    f.menu.toggle(quiet);
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::GnssQuietForLora));
+    TEST_ASSERT_EQUAL_STRING("On", f.menu.value(quiet).c_str());
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::GnssEnabled));  // the GNSS switch itself is untouched
+}
+
 void test_gnss_and_coordinate_rows_toggle() {
     Fixture f;
     int gnss = f.row(SettingsMenu::Row::Gnss), coords = f.row(SettingsMenu::Row::Coordinates);
@@ -131,6 +144,7 @@ int main() {
     RUN_TEST(test_brightness_steps_with_left_right_within_bounds);
     RUN_TEST(test_wifi_is_a_page);
     RUN_TEST(test_names_are_text_rows_with_their_byte_limits);
+    RUN_TEST(test_pause_gnss_for_lora_is_off_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
     return UNITY_END();
 }

@@ -29,6 +29,7 @@ enum class Setting : uint8_t {
     DnsAlways,        // bool: use them on Automatic (DHCP) networks too, instead of DHCP's
     Ntp1,             // string: the first NTP server, a host name or an IPv4 address (S1, Q110)
     Ntp2,             // string: the second, or empty
+    GnssQuietForLora, // bool: put the GNSS receiver in standby while the LoRa radio listens (issue #20)
     Count
 };
 
