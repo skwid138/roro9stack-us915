@@ -6,6 +6,9 @@ default_language = "en"
 compile_sass = false
 build_search_index = false
 generate_feeds = false
+# The built site goes to public/ at the root of the repository (git ignores it), whether Zola is run
+# from site/ or from the root with `--root site`.
+output_dir = "../public"
 
 [markdown]
 smart_punctuation = false

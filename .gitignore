@@ -10,5 +10,5 @@
 managed_components/
 sdkconfig.*
 
-# The built site
-site/public/
+# The built site (site/config.toml sends it here)
+/public/
