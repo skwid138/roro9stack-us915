@@ -7,6 +7,7 @@
 #include "app.h"
 #include "apps/file_viewer.h"
 #include "apps/maintenance_page.h"
+#include "apps/note_editor.h"
 #include "dialog_model.h"
 #include "event_bus.h"
 #include "file_list.h"
@@ -25,17 +26,17 @@ namespace roro {
 // usage, Storage Clean-up and erasing the card, behind a warning (Q128).
 class StorageApp : public App {
    public:
-    StorageApp(FileOps& ops, StorageService& storage, ClockService& clock, UpdateService& update, EventBus& bus)
-        : ops_(ops), storage_(storage), bus_(bus), maintenance_(storage, clock, bus), viewer_(storage, update) {}
+    StorageApp(FileOps& ops, StorageService& storage, ClockService& clock, UpdateService& update, PowerService& power, EventBus& bus)
+        : ops_(ops), storage_(storage), bus_(bus), maintenance_(storage, clock, bus), viewer_(storage, update), noteEditor_(storage, clock, power) {}
     void onEnter() override;
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
-    bool textEntryActive() const override { return view_ == View::Name; }
+    bool textEntryActive() const override { return view_ == View::Name || view_ == View::Editor; }
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
 
    private:
-    enum class View { Browse, Details, Name, Viewer, Maintenance, NoMemory };
+    enum class View { Browse, Details, Name, Viewer, Editor, Maintenance, NoMemory };
     enum class Ask { None, Delete, Replace, Maintenance };
     enum class Wait { None, List, CountToDelete, CountForDetails, Work };  // what the running operation is for
     static constexpr int kRows = 8;
@@ -67,6 +68,7 @@ class StorageApp : public App {
     EventBus& bus_;
     MaintenancePage maintenance_;
     FileViewer viewer_;
+    NoteEditor noteEditor_;  // `e` in the text viewer (Q146)
 
     View view_ = View::Browse;
     std::string cwd_ = "/", want_ = "/";  // the folder on screen; the one being read

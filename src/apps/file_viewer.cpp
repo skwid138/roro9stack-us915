@@ -204,6 +204,7 @@ void FileViewer::close() {
     file_.reset();
     pager_.reset();
     confirm_.reset();
+    message_.clear();
     std::vector<std::string>().swap(shown_);
     std::vector<std::string>().swap(details_);
     packets_.setCount(0);
@@ -214,6 +215,11 @@ void FileViewer::show(Mode mode) {
     mode_ = mode;
     stale_ = true;
     rowsFrom_ = -1;
+}
+
+void FileViewer::say(const std::string& text) {
+    message_ = text;
+    messageMs_ = millis();
 }
 
 std::string FileViewer::title() const { return files::fitName(files::baseName(path_), 24); }
@@ -314,6 +320,10 @@ bool FileViewer::onKey(const KeyEvent& e) {
 }
 
 bool FileViewer::update(uint32_t) {
+    if (!message_.empty() && millis() - messageMs_ >= 4000) {
+        message_.clear();
+        return true;
+    }
     if (!scan_) return false;
     if (scan_->done && !scanShown_) {
         scanShown_ = true;
@@ -387,6 +397,7 @@ void FileViewer::draw(Canvas& c) {
             }
             right = formatBytes(size_);
             keys = std::string("Tab: ") + (mode_ != base_ ? "back" : mode_ == Mode::Text ? "hex" : "text") + "  t: top  b: end";
+            if (mode_ == Mode::Text) keys += "  e: edit";
             break;
         }
         case Mode::Gpx: {
@@ -452,7 +463,8 @@ void FileViewer::draw(Canvas& c) {
     c.setTextDatum(top_right);
     c.drawString(right.c_str(), area.w - 3, area.y + 1);
     c.setTextDatum(top_left);
-    c.drawString(keys.c_str(), 4, area.y + area.h - 9);
+    if (!message_.empty()) c.setTextColor(theme::kWarning);
+    c.drawString(message_.empty() ? keys.c_str() : message_.c_str(), 4, area.y + area.h - 9);
 }
 
 }  // namespace roro

@@ -51,6 +51,7 @@ void StorageApp::onExit() {
         ops_.cancel();
         wait_ = Wait::None;
     }
+    noteEditor_.close();  // saves
     viewer_.close();
     wantList_ = false;
     loaded_ = false;
@@ -105,7 +106,8 @@ void StorageApp::update(uint32_t nowMs) {
         wantList_ = present;
         clip_ = Item();
         if (view_ == View::Viewer) viewer_.close();
-        if (view_ == View::Details || view_ == View::Name || view_ == View::Viewer) view_ = View::Browse;
+        if (view_ == View::Editor) noteEditor_.close();
+        if (view_ == View::Details || view_ == View::Name || view_ == View::Viewer || view_ == View::Editor) view_ = View::Browse;
         requestRedraw();
     }
     if (wantList_ && present && wait_ == Wait::None && !ops_.busy() && ops_.list(want_).empty()) {
@@ -114,6 +116,7 @@ void StorageApp::update(uint32_t nowMs) {
         waitSinceMs_ = nowMs;
     }
     if (view_ == View::Viewer && viewer_.update(nowMs)) requestRedraw();
+    if (view_ == View::Editor && noteEditor_.update(nowMs)) requestRedraw();
     FileOps::Status s;
     if (wait_ != Wait::None && ops_.finished(s)) {
         onFinished(s);
@@ -277,6 +280,32 @@ bool StorageApp::onKey(const KeyEvent& e) {
         if (!maintenance_.onKey(e)) {
             view_ = View::Browse;
             open(cwd_);  // a Clean-up may have emptied what was shown
+        }
+        return true;
+    }
+    if (view_ == View::Editor) {
+        if (!noteEditor_.onKey(e)) {
+            std::string name = baseName(noteEditor_.path());
+            noteEditor_.close();
+            view_ = View::Browse;
+            open(cwd_, name);  // its size and date have changed
+        }
+        return true;
+    }
+    if (view_ == View::Viewer && viewer_.showingText() && e.key == Key::Char && (e.ch == 'e' || e.ch == 'E')) {
+        // Edit it (Q146), if the rules and its size allow.
+        std::string path = viewer_.path(), why = ops_.whyReadOnly(path, false);
+        if (why.empty() && viewer_.size() > notes::NoteText::kMaxBytes) why = "Too big to edit: 16 KB at most";
+        if (why.empty()) {
+            viewer_.close();
+            why = noteEditor_.open(path);
+            if (why.empty()) view_ = View::Editor;
+            else {
+                view_ = View::Browse;
+                say(why);
+            }
+        } else {
+            viewer_.say(why);
         }
         return true;
     }
@@ -453,6 +482,7 @@ void StorageApp::draw(Canvas& c) {
             return;
         case View::Maintenance: maintenance_.draw(c); return;
         case View::Viewer: viewer_.draw(c); return;
+        case View::Editor: noteEditor_.draw(c); return;
         case View::Details: {
             std::vector<std::string> lines;
             auto measure = widgets::bodyMeasure(c);
