@@ -14,7 +14,11 @@ on:
   push:
     branches: [main]  # other branches are tested by their pull request: one run, not two
     tags: ['v*']
+    # A change that touches nothing but the site and the documents it is built from runs the Site
+    # workflow only (a tag always runs this one: Gitea doesn't apply path filters to tags).
+    paths-ignore: ['site/**', 'docs/**', 'README.md', 'CONTEXT.md']
   pull_request:
+    paths-ignore: ['site/**', 'docs/**', 'README.md', 'CONTEXT.md']
   workflow_dispatch:
     inputs:
       tag:
