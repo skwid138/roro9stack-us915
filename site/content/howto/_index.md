@@ -1,0 +1,12 @@
++++
+title = "How-tos"
+description = "Short recipes for things you will want to do: put a file on the card, record a track, capture radio packets, and what to try when something does not work."
+template = "guide-index.html"
+page_template = "guide-page.html"
+sort_by = "weight"
+
+[extra]
+eyebrow = "How-tos"
++++
+
+Each recipe is a handful of steps and says what you should see after each one. For what a screen or a key does, the [user guide](/guide/) has a page for every App; for quick answers, there is the [FAQ](/faq/).

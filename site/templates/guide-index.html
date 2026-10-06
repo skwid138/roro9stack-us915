@@ -4,7 +4,7 @@
 {% block main %}
 <div class="wrap page">
   <header>
-    <span class="eyebrow">User guide</span>
+    <span class="eyebrow">{% if section.extra.eyebrow %}{{ section.extra.eyebrow }}{% else %}User guide{% endif %}</span>
     <h1>{{ section.title }}</h1>
     <p class="lead">{{ section.description }}</p>
   </header>
