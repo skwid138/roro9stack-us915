@@ -299,6 +299,36 @@ void IrcApp::drawChat(Canvas& c) {
     widgets::lineEditor(c, input_, {2, area.y + area.h - inputH, area.w - 4, 0});
 }
 
+void IrcApp::help(std::vector<KeyHelp>& out) const {
+    if (page_ == Page::Settings) {
+        if (editing_) return help::textEntry(out, "keep it");
+        help::list(out, "edit, switch, or save");
+        out.push_back({"`", "leave without saving"});
+        return;
+    }
+    out.push_back({"Enter", "send the line"});
+    out.push_back({"Tab", "the next buffer"});
+    out.push_back({"Alt ; .", "scroll back, forward"});
+    out.push_back({"Fn ; .", "lines you sent before"});
+    out.push_back({"Fn , /", "move the cursor"});
+    out.push_back({"Del", "delete backwards"});
+    out.push_back({"/settings", "server, nick, passwords"});
+    out.push_back({"/join #x", "join a channel"});
+    out.push_back({"/part", "leave it"});
+    out.push_back({"/msg nick", "a private chat"});
+    out.push_back({"/me", "an action"});
+    out.push_back({"/nick", "change your nick"});
+    out.push_back({"/topic", "see or set the topic"});
+    out.push_back({"/names", "who is there"});
+    out.push_back({"/quit", "disconnect, and stay so"});
+    out.push_back({"/raw", "a line as it is"});
+    out.push_back({"`", "leave: IRC stays connected"});
+}
+
+const char* IrcApp::helpTitle() const {
+    return page_ == Page::Settings ? (editing_ ? "IRC: a setting" : "IRC settings") : nullptr;
+}
+
 void IrcApp::drawSettings(Canvas& c) {
     const auto& area = theme::kContent;
     if (editing_) {
@@ -306,8 +336,7 @@ void IrcApp::drawSettings(Canvas& c) {
         c.setTextColor(theme::kMuted);
         c.drawString(fieldLabel(fields_.selected()).c_str(), 4, area.y + 4);
         widgets::lineEditor(c, fieldEditor_, {4, area.y + 22, area.w - 8, 0});
-        c.drawString(fields_.selected() == kAutojoin ? "e.g. #roro, #private key" : "Enter: OK   `: cancel", 4,
-                     area.y + 44);
+        if (fields_.selected() == kAutojoin) c.drawString("e.g. #roro, #private key", 4, area.y + 44);
         return;
     }
     widgets::list(

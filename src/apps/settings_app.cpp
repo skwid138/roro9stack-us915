@@ -129,6 +129,31 @@ bool SettingsApp::onAboutKey(const KeyEvent& e) {
     return true;
 }
 
+void SettingsApp::help(std::vector<KeyHelp>& out) const {
+    switch (page_) {
+        case Page::Menu:
+            help::list(out, "edit, or open the page");
+            out.push_back({", /", "change a switch or a slider"});
+            break;
+        case Page::Text: help::textEntry(out); break;
+        case Page::Choice: help::list(out, "choose it"); break;
+        case Page::About: break;
+        case Page::Wifi: wifiPage_.help(out); break;
+        case Page::Firmware: firmwarePage_.help(out); break;
+        case Page::Debug: debugPage_.help(out); break;
+    }
+}
+
+const char* SettingsApp::helpTitle() const {
+    switch (page_) {
+        case Page::Wifi: return wifiPage_.helpTitle();
+        case Page::Firmware: return firmwarePage_.helpTitle();
+        case Page::Debug: return debugPage_.helpTitle();
+        case Page::About: return "About";
+        default: return nullptr;
+    }
+}
+
 void SettingsApp::update(uint32_t nowMs) {
     // Live values on About and Firmware.
     bool live = page_ == Page::About || page_ == Page::Firmware || page_ == Page::Debug ||
@@ -177,10 +202,8 @@ void SettingsApp::draw(Canvas& c) {
             c.setTextColor(theme::kMuted);
             c.drawString(menu_.label(editingRow_).c_str(), 4, area.y + 4);
             widgets::lineEditor(c, editor_, {4, area.y + 22, area.w - 8, 0});
-            c.drawString(("Enter: save   `: cancel   " + std::to_string(editor_.text().size()) + "/" +
-                          std::to_string(editor_.maxBytes()) + " bytes")
-                             .c_str(),
-                         4, area.y + 44);
+            c.drawString((std::to_string(editor_.text().size()) + " of " + std::to_string(editor_.maxBytes()) + " bytes").c_str(), 4,
+                         area.y + 44);
             break;
         case Page::Choice: {
             auto options = menu_.choices(editingRow_);

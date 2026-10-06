@@ -17,6 +17,7 @@ class GnssApp : public App {
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
 
    private:
     void drawPosition(Canvas& c);

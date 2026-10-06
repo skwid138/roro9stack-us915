@@ -175,4 +175,40 @@ void toast(Canvas& c, const Toast& t) {
     c.clearClipRect();
 }
 
+void help(Canvas& c, const HelpModel& model) {
+    const auto& area = kContent;
+    c.fillRect(area.x, area.y, area.w, area.h, kBackground);
+    c.setTextDatum(top_left);
+    c.setFont(&fonts::bold);
+    c.setTextColor(kAccent);
+    c.drawString(("Keys: " + model.title()).c_str(), 4, area.y + 1);
+    c.drawFastHLine(4, area.y + 13, area.w - 8, kMuted);
+
+    const int top = area.y + 16, keysX = 4, actionX = 70;
+    const auto& rows = model.rows();
+    int count = static_cast<int>(rows.size());
+    for (int row = 0; row < model.visibleRows(); row++) {
+        int i = model.top() + row;
+        if (i >= count) break;
+        int y = top + row * kLineHeight;
+        if (!rows[i].action) {  // a heading
+            c.setFont(&fonts::bold);
+            c.setTextColor(kMuted);
+            c.drawString(rows[i].keys, keysX, y);
+            continue;
+        }
+        c.setFont(&fonts::body);
+        c.setTextColor(kAccent);
+        c.drawString(rows[i].keys, keysX, y);
+        c.setTextColor(kText);
+        c.drawString(rows[i].action, actionX, y);
+    }
+    if (count > model.visibleRows()) {
+        int h = model.visibleRows() * kLineHeight;
+        int barH = h * model.visibleRows() / count;
+        int barY = top + (h - barH) * model.top() / (count - model.visibleRows());
+        c.fillRect(area.x + area.w - 2, barY, 2, barH, kMuted);
+    }
+}
+
 }  // namespace roro::widgets

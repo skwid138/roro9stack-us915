@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "dialog_model.h"
+#include "key_help.h"
 #include "key_event.h"
 #include "note_text.h"
 #include "services/clock_service.h"
@@ -33,6 +34,7 @@ class NoteEditor {
     const std::string& path() const { return path_; }  // "" for a new note nothing was typed in
 
     bool onKey(const KeyEvent& e);  // false: done, and saved
+    void help(std::vector<KeyHelp>& out) const;
     bool update(uint32_t nowMs);    // true: draw again
     void draw(Canvas& c);
 

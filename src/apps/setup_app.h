@@ -17,6 +17,8 @@ class SetupApp : public App {
         return wizard_.step() == SetupWizard::Step::LongName || wizard_.step() == SetupWizard::Step::ShortName;
     }
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
+    const char* helpTitle() const override { return "Setup"; }
 
    private:
     AppManager& apps_;

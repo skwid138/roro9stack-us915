@@ -80,11 +80,11 @@ void GnssApp::draw(Canvas& c) {
         return;
     }
     sky_ ? drawSky(c) : drawPosition(c);
-    c.setFont(&fonts::small);
-    c.setTextColor(theme::kMuted);
-    c.setTextDatum(top_right);
-    c.drawString(sky_ ? "Tab: position" : "Tab: sky", area.w - 3, area.y + area.h - 9);
-    c.setTextDatum(top_left);
+}
+
+void GnssApp::help(std::vector<KeyHelp>& out) const {
+    out.push_back({"Tab", sky_ ? "the position" : "the sky"});
+    out.push_back({"r", gnss_.tracking() ? "stop the Track" : "record a Track"});
 }
 
 void GnssApp::drawPosition(Canvas& c) {
@@ -139,15 +139,12 @@ void GnssApp::drawPosition(Canvas& c) {
     c.setFont(&fonts::small);
     if (gnss_.tracking()) {
         c.setTextColor(theme::kWarning);
-        std::snprintf(line, sizeof line, "REC %d point%s, %s  r: stop", gnss_.trackPoints(),
+        std::snprintf(line, sizeof line, "REC %d point%s, %s", gnss_.trackPoints(),
                       gnss_.trackPoints() == 1 ? "" : "s", duration(now - gnss_.trackStartMs()).c_str());
     } else if (!refusal_.empty() && now - refusalMs_ < 4000) {
         c.setTextColor(theme::kWarning);
         std::snprintf(line, sizeof line, "%s", refusal_.c_str());
-    } else {
-        c.setTextColor(theme::kMuted);
-        std::snprintf(line, sizeof line, "r: record a Track");
-    }
+    } else line[0] = 0;
     c.drawString(line, 4, area.y + area.h - 9);
 }
 

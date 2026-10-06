@@ -153,6 +153,31 @@ void WifiToolsApp::draw(Canvas& c) {
     }
 }
 
+void WifiToolsApp::help(std::vector<KeyHelp>& out) const {
+    switch (view_) {
+        case View::Menu: help::list(out); break;
+        case View::Networks:
+            help::list(out, "track its signal");
+            out.push_back({"s", "sort: signal, channel, name"});
+            out.push_back({"o", "open networks only"});
+            out.push_back({"h", "hide the hidden ones"});
+            out.push_back({"w", "strong ones only"});
+            out.push_back({"l", "log the scans to the card"});
+            break;
+        case View::Channels: break;
+        case View::Tracker: out.push_back({"m", "clicks on or off"}); break;
+    }
+}
+
+const char* WifiToolsApp::helpTitle() const {
+    switch (view_) {
+        case View::Networks: return "Networks nearby";
+        case View::Channels: return "Channel occupancy";
+        case View::Tracker: return "Signal tracker";
+        default: return nullptr;
+    }
+}
+
 void WifiToolsApp::drawNetworks(Canvas& c) {
     const auto& area = theme::kContent;
     const auto& scan = wifi_.listScan();
@@ -178,7 +203,7 @@ void WifiToolsApp::drawNetworks(Canvas& c) {
         widgets::textLines(c,
                            {wifi_.listScanDone() ? (any ? "Nothing matches the filter." : "No networks found yet.")
                                                  : "Scanning...",
-                            "", "s sort  o open  h hide-hidden  w strong  l log"},
+                            },
                            0, list);
         return;
     }
@@ -233,7 +258,7 @@ void WifiToolsApp::drawTracker(Canvas& c) {
     c.drawString(targetName_.c_str(), 4, area.y + 2);
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
-    std::string sub = targetBssid_ + "  ch" + std::to_string(targetChannel_) + "  m: clicks " + (clicks_ ? "on" : "off");
+    std::string sub = targetBssid_ + "  ch" + std::to_string(targetChannel_) + "  clicks " + (clicks_ ? "on" : "off");
     c.drawString(sub.c_str(), 4, area.y + 17);
 
     c.setFont(&fonts::bold);

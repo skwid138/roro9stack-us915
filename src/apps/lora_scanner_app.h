@@ -26,6 +26,8 @@ class LoraScannerApp : public App {
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
+    void help(std::vector<KeyHelp>& out) const override;
+    const char* helpTitle() const override;
 
    private:
     enum class View { Packets, Details, Presets, Sweep };

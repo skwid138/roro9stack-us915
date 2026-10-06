@@ -35,6 +35,11 @@ CleanupPlan MaintenancePage::planFor(int age) const {
     return CleanupPlan::make(listing_[categories_.selected()], cutoff, today);
 }
 
+void MaintenancePage::help(std::vector<KeyHelp>& out) const {
+    if (dialog_) return help::dialog(out);
+    help::list(out, view_ == View::Main ? "open" : view_ == View::Categories ? "choose what to clean" : "choose how old");
+}
+
 bool MaintenancePage::onKey(const KeyEvent& e) {
     if (dialog_) {
         dialog_->onKey(e);

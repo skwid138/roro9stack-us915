@@ -459,8 +459,7 @@ void GeminiService::openSaved(const std::string& path, GeminiPage& page) {
 
 // about:start (Q78, Q84): bookmarks, then Saved Pages by capsule, newest first, then defaults.
 void GeminiService::composeStart(GeminiPage& page) {
-    std::string doc = "# Gemini\nTab picks a link, Enter follows it, Back returns, g types an address. "
-                      "On a page: b bookmarks it, s saves it to read offline, S with the pages it links to.\n";
+    std::string doc = "# Gemini\nYour bookmarks and Saved Pages, then a few places to start.\n";
     std::string bookmarks;
     std::vector<SavedEntry> saved;
     bool card = storage_.runAndWait([&]() {

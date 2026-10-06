@@ -74,6 +74,13 @@ bool DebugConsolePage::onKey(const KeyEvent& e) {
     return true;
 }
 
+void DebugConsolePage::help(std::vector<KeyHelp>& out) const {
+    if (confirm_) return help::dialog(out);
+    if (typing_) return help::textEntry(out);
+    help::list(out, "switch, or open");
+    out.push_back({", /", "switch the console on or off"});
+}
+
 void DebugConsolePage::draw(Canvas& c) {
     const auto& area = theme::kContent;
     c.setTextDatum(top_left);
@@ -84,8 +91,6 @@ void DebugConsolePage::draw(Canvas& c) {
         widgets::lineEditor(c, editor_, {4, area.y + 22, area.w - 8, 0});
         c.setTextColor(refusal_.empty() ? theme::kMuted : theme::kWarning);
         c.drawString(refusal_.empty() ? "16 to 64 characters. Capitals or not, it's the same." : refusal_.c_str(), 4, area.y + 44);
-        c.setTextColor(theme::kMuted);
-        c.drawString("Enter: save   `: cancel", 4, area.y + 44 + theme::kLineHeight);
         return;
     }
 

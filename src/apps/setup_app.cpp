@@ -44,6 +44,24 @@ bool SetupApp::onKey(const KeyEvent& e) {
     return true;
 }
 
+void SetupApp::help(std::vector<KeyHelp>& out) const {
+    switch (wizard_.step()) {
+        case Step::LongName:
+        case Step::ShortName: help::textEntry(out, "next step"); break;
+        case Step::Region:
+        case Step::Timezone:
+            help::list(out, "choose it, next step");
+            out.push_back({"`", "the step before"});
+            break;
+        default:
+            out.push_back({"Enter", "continue"});
+            out.push_back({"`", "the step before"});
+            break;
+    }
+}
+
+// The one place that names keys on the screen (Q200): someone in their first minute doesn't know
+// the help key yet, and this is where they learn it.
 void SetupApp::draw(Canvas& c) {
     const auto& area = theme::kContent;
     auto heading = [&](const char* text) {
@@ -63,6 +81,7 @@ void SetupApp::draw(Canvas& c) {
             heading("Welcome to roro9stack");
             note("Let's set up this device: your names on the mesh, your radio region and your timezone.",
                  area.y + 22, theme::kText);
+            note("One key to know: Fn + h lists the keys of the screen you're on.", area.y + 22 + 4 * theme::kLineHeight, theme::kAccent);
             note("Enter: continue", area.y + area.h - 14);
             break;
         case Step::LongName:
@@ -88,8 +107,10 @@ void SetupApp::draw(Canvas& c) {
                           [this](int i) { return wizard_.choiceLabel(i); });
             break;
         case Step::Done:
-            heading("All set");
-            note("You can change all of this later in Settings.", area.y + 22, theme::kText);
+            heading("All set. One key to remember:");
+            note("Fn + h, on any screen, lists the keys that work there. No screen names its keys: that key does. Try it now.",
+                 area.y + 22, theme::kAccent);
+            note("The rest can be changed later in Settings.", area.y + 22 + 4 * theme::kLineHeight, theme::kText);
             note("Enter: start   `: go back", area.y + area.h - 14);
             break;
     }

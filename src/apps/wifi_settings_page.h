@@ -6,6 +6,7 @@
 #include "dialog_model.h"
 #include "event_bus.h"
 #include "key_event.h"
+#include "key_help.h"
 #include "line_editor.h"
 #include "list_model.h"
 #include "saved_networks.h"
@@ -30,6 +31,8 @@ class WifiSettingsPage {
     // Redraw periodically: the status, a scan, the connection details.
     bool live() const { return view_ == View::Main || view_ == View::Scan || view_ == View::Details; }
     void draw(Canvas& c);
+    void help(std::vector<KeyHelp>& out) const;
+    const char* helpTitle() const;
 
    private:
     enum class View { Main, Scan, Ssid, Password, Details, Servers, Network, Edit };
