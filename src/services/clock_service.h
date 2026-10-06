@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <sys/time.h>
 
 #include "clock_model.h"
 #include "event_bus.h"
@@ -20,7 +21,16 @@ class ClockService : public Service {
     const char* name() const override { return "clock"; }
     void start() override { applyTimezone(); }
 
-    bool set(int64_t utcSeconds, TimeSource source) { return model_.set(utcSeconds, source, millis()); }
+    bool set(int64_t utcSeconds, TimeSource source) {
+        if (!model_.set(utcSeconds, source, millis())) return false;
+        // The system's own clock too (F1, Q137): the card's files are dated from it, and NTP was
+        // the only thing setting it. NTP has just done so itself.
+        if (source != TimeSource::Ntp) {
+            timeval now = {static_cast<time_t>(utcSeconds), 0};
+            settimeofday(&now, nullptr);
+        }
+        return true;
+    }
     const ClockModel& model() const { return model_; }
 
     // UTC seconds, or -1 if the clock isn't set.

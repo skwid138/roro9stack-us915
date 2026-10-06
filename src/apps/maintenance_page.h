@@ -15,10 +15,10 @@
 
 namespace roro {
 
-// Settings → Storage: card usage, Storage Clean-up (category → age → confirm) and erasing the card.
-class StoragePage {
+// Storage → Maintenance: card usage, Storage Clean-up (category → age → confirm) and erasing the card.
+class MaintenancePage {
    public:
-    StoragePage(StorageService& storage, ClockService& clock, EventBus& bus)
+    MaintenancePage(StorageService& storage, ClockService& clock, EventBus& bus)
         : storage_(storage), clock_(clock), bus_(bus) {}
 
     void enter();

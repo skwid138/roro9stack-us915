@@ -53,6 +53,7 @@ class GnssService : public Service {
     std::string startTrack(uint32_t nowMs);
     void stopTrack();
     bool tracking() const { return !trackPath_.empty(); }
+    const std::string& trackPath() const { return trackPath_; }
     int trackPoints() const { return trackPoints_; }
     uint32_t trackStartMs() const { return trackStartMs_; }
 

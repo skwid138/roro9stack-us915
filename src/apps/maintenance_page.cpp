@@ -1,4 +1,4 @@
-#include "storage_page.h"
+#include "maintenance_page.h"
 
 #include "ui/widgets.h"
 
@@ -9,25 +9,25 @@ constexpr int kAges = sizeof(kCleanupAgeLabels) / sizeof(kCleanupAgeLabels[0]);
 constexpr int kCategories = sizeof(kCleanupCategories) / sizeof(kCleanupCategories[0]);
 }  // namespace
 
-void StoragePage::enter() {
+void MaintenancePage::enter() {
     view_ = View::Main;
     dialog_.reset();
     main_.setCount(kRows);
     main_.select(kCleanUp);
 }
 
-void StoragePage::warn(const char* text) {
+void MaintenancePage::warn(const char* text) {
     bus_.publish(Event::withText(EventType::Notification, text, static_cast<int32_t>(NotificationLevel::Warning)));
 }
 
-uint64_t StoragePage::categoryBytes(int category) const {
+uint64_t MaintenancePage::categoryBytes(int category) const {
     uint64_t sum = 0;
     if (category < static_cast<int>(listing_.size()))
         for (auto& f : listing_[category]) sum += f.bytes;
     return sum;
 }
 
-CleanupPlan StoragePage::planFor(int age) const {
+CleanupPlan MaintenancePage::planFor(int age) const {
     int today = clock_.today();
     auto cutoff = static_cast<CleanupAge>(age);
     // Without a clock only "Everything" can be judged.
@@ -35,7 +35,7 @@ CleanupPlan StoragePage::planFor(int age) const {
     return CleanupPlan::make(listing_[categories_.selected()], cutoff, today);
 }
 
-bool StoragePage::onKey(const KeyEvent& e) {
+bool MaintenancePage::onKey(const KeyEvent& e) {
     if (dialog_) {
         dialog_->onKey(e);
         int result = dialog_->result();
@@ -109,7 +109,7 @@ bool StoragePage::onKey(const KeyEvent& e) {
     return true;
 }
 
-void StoragePage::draw(Canvas& c) {
+void MaintenancePage::draw(Canvas& c) {
     const auto& area = theme::kContent;
     if (!haveListing_ && storage_.listingReady()) {
         listing_ = storage_.listing();
