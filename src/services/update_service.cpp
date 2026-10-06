@@ -217,7 +217,7 @@ std::string UpdateService::failedVersion() const {
 
 std::string UpdateService::requestInstall(const std::string& tag, bool force) {
     if (phase_ != Phase::Idle || giteaBusy()) return "Busy with something else";
-    if (!force && release::isDebugBuild(versionString())) return "A Debug Build keeps its console: update it from your PC";
+    if (!force && release::isDebugBuild(runningVersion())) return "A Debug Build keeps its console: update it from your PC";
     if (wifi_.state() != WifiController::State::Connected) return "No Wi-Fi";
     release::Release r;
     if (!gitea_.find(tag, r)) return "Look for releases first";
@@ -305,6 +305,9 @@ void UpdateService::serve() {
 #endif
         case Request::None: break;
     }
+    // A check or a list someone asked for that failed says so; the daily one stays quiet.
+    if ((r == Request::Check || r == Request::List) && gitea_.status() == GiteaReleases::Status::Failed)
+        notify("Releases: " + gitea_.error(), NotificationLevel::Warning);
     // IRC comes back, unless the device is about to restart into an update.
     if (held_ && phase_ != Phase::Installed && holdMemory) holdMemory(false);
     held_ = false;
