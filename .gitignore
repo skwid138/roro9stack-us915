@@ -9,3 +9,6 @@
 .dummy/
 managed_components/
 sdkconfig.*
+
+# The built site
+site/public/

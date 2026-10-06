@@ -1,0 +1,40 @@
+# Real screenshots (the Debug Console's `screenshot` command, 240 x 135 pixels, shown at twice that).
+[[screen]]
+file = "sweep.png"
+alt = "The LoRa Scanner's Sweep view: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -100, 863.2 MHz at -89 dBm"
+caption = "LoRa Scanner, Sweep"
+
+[[screen]]
+file = "sniffer.png"
+alt = "The LoRa Scanner's packet list on LongFast 869.525 MHz while a Capture is recording: three packets, each with its time, RSSI, SNR and Meshtastic sender and hops"
+caption = "LoRa Scanner, packets"
+
+[[screen]]
+file = "sky.png"
+alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, and a legend counting them: GPS 7 of 10, GLONASS 5 of 5, Galileo 1 of 1, BeiDou 4 of 5, 3D Fix"
+caption = "GNSS, sky"
+
+[[screen]]
+file = "gemini.png"
+alt = "The Gemini App on the page Project Gemini at geminiprotocol.net: a heading, then the start of the text, Gemini in 100 words"
+caption = "Gemini"
+
+[[screen]]
+file = "system.png"
+alt = "The System App's overview: Core 0 at 47 percent, Core 1 at 64 percent, memory 49 KB free, network, battery 97 percent, uptime, and a graph of both cores over two minutes"
+caption = "System"
+
+[[screen]]
+file = "notes.png"
+alt = "The Notes editor on shopping-list.txt, 66 bytes, saved: Shopping list, milk, and a longer line that wraps on the screen"
+caption = "Notes"
+
+[[screen]]
+file = "storage.png"
+alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, updates and wifi, and a Maintenance row, with 7.3 GB free"
+caption = "Storage"
+
+[[screen]]
+file = "update.png"
+alt = "The full-screen progress of a firmware update: Receiving v0.10.0, a bar at 28 percent"
+caption = "A firmware update"
