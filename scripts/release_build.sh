@@ -27,8 +27,10 @@ BUILD="$SRC/.pio/build/cardputer-adv"
 NAME="roro9stack-$VERSION"
 "$TOOLS/make_ota.py" "$BUILD/firmware.bin" "$VERSION" "$OUT/$NAME.ota"
 # A wrong key must stop the release here, not on a device: checked against the public key the
-# sources being built carry.
-"$TOOLS/ota_verify.py" "$OUT/$NAME.ota" "$SRC/keys/ota-public.pem"
+# sources being built carry (the tags from before Firmware Updates have none: today's, then).
+PUBLIC="$SRC/keys/ota-public.pem"
+[ -e "$PUBLIC" ] || PUBLIC="$TOOLS/../keys/ota-public.pem"
+"$TOOLS/ota_verify.py" "$OUT/$NAME.ota" "$PUBLIC"
 cp "$BUILD/firmware.factory.bin" "$OUT/$NAME-factory.bin"
 gzip -9 -c "$BUILD/firmware.elf" > "$OUT/$NAME.elf.gz"
 (cd "$OUT" && sha256sum "$NAME.ota" "$NAME-factory.bin" "$NAME.elf.gz" > SHA256SUMS)
