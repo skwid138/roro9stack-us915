@@ -1,3 +1,4 @@
+#include "app_keys.h"
 #include "wifi_tools_app.h"
 
 #include <M5Cardputer.h>
@@ -155,17 +156,10 @@ void WifiToolsApp::draw(Canvas& c) {
 
 void WifiToolsApp::help(std::vector<KeyHelp>& out) const {
     switch (view_) {
-        case View::Menu: help::list(out); break;
-        case View::Networks:
-            help::list(out, "track its signal");
-            out.push_back({"s", "sort: signal, channel, name"});
-            out.push_back({"o", "open networks only"});
-            out.push_back({"h", "hide the hidden ones"});
-            out.push_back({"w", "strong ones only"});
-            out.push_back({"l", "log the scans to the card"});
-            break;
-        case View::Channels: break;
-        case View::Tracker: out.push_back({"m", "clicks on or off"}); break;
+        case View::Menu: keys::add(out, keys::kWifiTools); break;
+        case View::Networks: keys::add(out, keys::kWifiNetworks); break;
+        case View::Channels: break;  // nothing but the keys that work everywhere
+        case View::Tracker: keys::add(out, keys::kWifiTracker); break;
     }
 }
 
