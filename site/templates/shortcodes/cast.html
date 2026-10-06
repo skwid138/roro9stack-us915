@@ -1,0 +1,9 @@
+{#- The post's cast of components, from [[extra.cast]] entries (name, role, text) in its front matter -#}
+<dl class="cast">
+  {%- for c in page.extra.cast %}
+  <div>
+    <dt>{{ c.name }}<span>{{ c.role }}</span></dt>
+    <dd>{{ c.text | markdown(inline=true) | safe }}</dd>
+  </div>
+  {%- endfor %}
+</dl>

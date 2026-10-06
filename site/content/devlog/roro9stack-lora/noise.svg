@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" role="img" aria-label="The noise floor at 125 kHz with nothing transmitting. With the antenna switched off, the chip hears only itself: -112 dBm at 250 kHz, about -115 at 125 kHz. At the desk, on USB with Wi-Fi on, the band sits at -101 dBm. Outside on battery with Wi-Fi off, -99.5; with Wi-Fi on, -97. Moving away from the desk didn't help and Wi-Fi accounts for 2 or 3 dB: most of the 15 dB above the chip's own floor comes from the Cardputer itself.">
+  <g font-family="JetBrains Mono, ui-monospace, monospace" fill="currentColor">
+    <line class="nf-grid" x1="250.0" y1="24" x2="250.0" y2="200"/>
+    <text x="250.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-120</text>
+    <line class="nf-grid" x1="330.0" y1="24" x2="330.0" y2="200"/>
+    <text x="330.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-115</text>
+    <line class="nf-grid" x1="410.0" y1="24" x2="410.0" y2="200"/>
+    <text x="410.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-110</text>
+    <line class="nf-grid" x1="490.0" y1="24" x2="490.0" y2="200"/>
+    <text x="490.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-105</text>
+    <line class="nf-grid" x1="570.0" y1="24" x2="570.0" y2="200"/>
+    <text x="570.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-100</text>
+    <line class="nf-grid" x1="650.0" y1="24" x2="650.0" y2="200"/>
+    <text x="650.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-95</text>
+    <line class="nf-grid" x1="730.0" y1="24" x2="730.0" y2="200"/>
+    <text x="730.0" y="216" font-size="10" class="nf-dim" text-anchor="middle">-90</text>
+    <text x="730" y="232" font-size="10" class="nf-dim" text-anchor="end">dBm at 125 kHz: longer is louder</text>
+    <text x="240" y="44" font-size="11" font-weight="600" text-anchor="end">Antenna switched off</text>
+    <text x="240" y="58" font-size="9" class="nf-dim" text-anchor="end">the chip alone: -112 at 250 kHz</text>
+    <rect class="f-green75" x="250" y="34" width="80.0" height="22" rx="3"/>
+    <text x="336.0" y="49" font-size="11">-115</text>
+    <text x="240" y="86" font-size="11" font-weight="600" text-anchor="end">Desk, USB, Wi-Fi on</text>
+    <text x="240" y="100" font-size="9" class="nf-dim" text-anchor="end">Sweep median, 863-870 MHz</text>
+    <rect class="f-accent75" x="250" y="76" width="304.0" height="22" rx="3"/>
+    <text x="560.0" y="91" font-size="11">-101</text>
+    <text x="240" y="128" font-size="11" font-weight="600" text-anchor="end">Outside, battery, Wi-Fi off</text>
+    <text x="240" y="142" font-size="9" class="nf-dim" text-anchor="end">read on the screen</text>
+    <rect class="f-accent75" x="250" y="118" width="328.0" height="22" rx="3"/>
+    <text x="584.0" y="133" font-size="11">-99.5</text>
+    <text x="240" y="170" font-size="11" font-weight="600" text-anchor="end">Outside, battery, Wi-Fi on</text>
+    <text x="240" y="184" font-size="9" class="nf-dim" text-anchor="end">Sweep median</text>
+    <rect class="f-accent75" x="250" y="160" width="368.0" height="22" rx="3"/>
+    <text x="624.0" y="175" font-size="11">-97</text>
+    <path class="s-red15" d="M330.0,196 L554.0,196" marker-end="none"/>
+    <text class="f-red" x="442.0" y="192" font-size="10" text-anchor="middle">about 15 dB of its own</text>
+  </g>
+</svg>
