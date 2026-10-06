@@ -60,7 +60,7 @@ jobs:
 
       # The README's badges are files on a branch of their own, replaced at each push to main.
       - name: Publish the badges
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/coverage')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
         run: |
