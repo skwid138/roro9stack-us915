@@ -190,7 +190,6 @@ void RadioService::store(RadioPacket& p) {
     lastPacketMs_ = p.ms;
 }
 
-#ifdef RORO_DEBUG
 void RadioService::debugAntenna(bool on) {
     auto& i2c = M5.In_I2C;
     uint8_t out = i2c.readRegister8(kExpander, kOutput, kI2cFreq);
@@ -208,7 +207,6 @@ void RadioService::inject(const uint8_t* data, size_t len, float rssi, float snr
     store(p);
     console.printf("lora inject: #%lu, %u B\n", (unsigned long)p.seq, p.len);
 }
-#endif
 
 // Continuous receive. Only RX done raises DIO1; preambles and headers are only recorded in the
 // IRQ status, which sampleNoise() reads.

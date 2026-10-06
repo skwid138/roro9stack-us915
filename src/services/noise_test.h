@@ -1,6 +1,5 @@
 #pragma once
 
-#ifdef RORO_DEBUG
 
 #include <Print.h>
 
@@ -56,4 +55,3 @@ class NoiseTest {
 
 }  // namespace roro
 
-#endif  // RORO_DEBUG

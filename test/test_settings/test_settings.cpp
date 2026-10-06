@@ -185,6 +185,41 @@ void test_dns_and_ntp_are_checked() {
     TEST_ASSERT_TRUE(s.setString(Setting::Ntp2, ""));
 }
 
+// ADR 0010: off, and no token, until the owner switches the console on. A stored value that isn't
+// valid counts as missing, so a damaged store can't switch it on or leave a weak token.
+void test_the_debug_console_is_off_and_has_no_token_by_default() {
+    MemoryStore store;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_FALSE(s.getBool(Setting::DebugConsole));
+    TEST_ASSERT_EQUAL_STRING("", s.getString(Setting::DebugToken).c_str());
+
+    MemoryStore damaged;
+    damaged.ints["debug_on"] = 7;            // not a bool
+    damaged.strings["debug_token"] = "1234";  // too short
+    Settings d(damaged, bus);
+    d.load();
+    TEST_ASSERT_FALSE(d.getBool(Setting::DebugConsole));
+    TEST_ASSERT_EQUAL_STRING("", d.getString(Setting::DebugToken).c_str());
+}
+
+void test_a_debug_token_must_be_valid_or_empty() {
+    MemoryStore store;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_FALSE(s.setString(Setting::DebugToken, "1234"));
+    TEST_ASSERT_FALSE(s.setString(Setting::DebugToken, "k7qf-3m2x-9wbd-ht4p-6rnc"));  // not tidied
+    TEST_ASSERT_TRUE(s.setString(Setting::DebugToken, "K7QF3M2X9WBDHT4P6RNC"));
+    TEST_ASSERT_TRUE(s.setBool(Setting::DebugConsole, true));
+    Settings again(store, bus);
+    again.load();
+    TEST_ASSERT_TRUE(again.getBool(Setting::DebugConsole));
+    TEST_ASSERT_EQUAL_STRING("K7QF3M2X9WBDHT4P6RNC", again.getString(Setting::DebugToken).c_str());
+    TEST_ASSERT_TRUE(again.setString(Setting::DebugToken, ""));  // forgotten
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_defaults_when_store_is_empty);
@@ -201,5 +236,7 @@ int main() {
     RUN_TEST(test_storage_keys_fit_nvs_limit);
     RUN_TEST(test_dns_and_ntp_defaults);
     RUN_TEST(test_dns_and_ntp_are_checked);
+    RUN_TEST(test_the_debug_console_is_off_and_has_no_token_by_default);
+    RUN_TEST(test_a_debug_token_must_be_valid_or_empty);
     return UNITY_END();
 }
