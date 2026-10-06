@@ -1,0 +1,75 @@
+# The App cards on the home page. Each says what the firmware does today (docs/milestones/W1.md, Q185):
+# what isn't built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg.
+
+[[app]]
+num = "01"
+tag = "LoRa Scanner"
+title = "See what is on the air"
+text = "Lists every packet it hears with time, RSSI, SNR, sender and hops, reading the Meshtastic header. A Sweep shows signal strength from 863 to 870 MHz. Capture to a pcap for Wireshark."
+fact = "Only listens, never transmits"
+icon = 1
+
+[[app]]
+num = "02"
+tag = "GNSS"
+title = "Find your place in the sky"
+text = "Position and Sky views show where you are and which satellites you can see. Tracks save to the SD card as GPX, and the clock follows the fix."
+fact = "Sky view and GPX Tracks"
+icon = 2
+
+[[app]]
+num = "03"
+tag = "Gemini"
+title = "Browse Geminispace"
+text = "Follow links with Tab and Enter, go Back to where you were, bookmark pages and save them to the SD card to read offline."
+fact = "Certificates trusted on first use"
+icon = 4
+
+[[app]]
+num = "04"
+tag = "IRC"
+title = "Chat from the keyboard"
+text = "Join channels and type commands as you would anywhere, with daily logs written to the SD card."
+fact = "Logs to SD"
+icon = 5
+
+[[app]]
+num = "05"
+tag = "Wi-Fi tools"
+title = "Scan the air for networks"
+text = "See the networks around you, sort and filter the list, and log scans to a CSV file on the SD card."
+fact = "Scans log to CSV"
+icon = 3
+
+[[app]]
+num = "06"
+tag = "Notes"
+title = "Write it down"
+text = "Keep plain text notes on the SD card. There is no save key: the editor writes five seconds after you stop typing, through a temporary file, so a power cut never costs the note."
+fact = "Plain .txt files in /notes"
+icon = 6
+
+[[app]]
+num = "07"
+tag = "Storage"
+title = "Manage the SD card"
+text = "Browse, copy, cut, rename and delete with a clipboard. Copies run in the background and Back cancels one. Opens text, hex, captures, tracks and update files."
+fact = "Checks every copy by size"
+icon = 8
+
+[[app]]
+num = "08"
+tag = "System"
+title = "Watch it think"
+text = "Per-core load, every task and its spare stack, free heap, network traffic, battery and chip temperature, live."
+fact = "Live and read-only"
+icon = 7
+
+[[app]]
+num = "09"
+tag = "Planned"
+title = "A mesh messenger"
+text = "Sending and reading messages on a Meshtastic-compatible mesh. The radio listens today, in the LoRa Scanner; transmitting is the next step and waits for a second node to test with."
+fact = "Milestones M4 and M5 · not built yet"
+icon = 0
+planned = true

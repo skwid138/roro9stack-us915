@@ -1,0 +1,26 @@
+# roro9stack.net (docs/milestones/W1.md). Build with `zola build`; the web server pulls main and does this.
+base_url = "https://roro9stack.net"
+title = "roro9stack"
+description = "Open firmware for the M5Stack Cardputer ADV with the Cap LoRa-1262: a LoRa scanner, GNSS, a Gemini browser, IRC, Wi-Fi tools, notes and more."
+default_language = "en"
+compile_sass = false
+build_search_index = false
+generate_feeds = false
+# The built site goes to public/ at the root of the repository (git ignores it), whether Zola is run
+# from site/ or from the root with `--root site`.
+output_dir = "../public"
+
+[markdown]
+smart_punctuation = false
+
+[markdown.highlighting]
+# Classes instead of inline colours; Zola 0.22 still wants a theme and writes giallo.css, which the
+# templates don't link.
+style = "class"
+theme = "nord"
+
+[extra]
+repo = "https://git.twis.la/twisla/roro9stack"
+api = "https://git.twis.la/api/v1/repos/twisla/roro9stack"
+blog = "https://experiments.twis.la"
+contact = "contact@roro9stack.net"
