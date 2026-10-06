@@ -3,7 +3,7 @@ on: [push]
 
 jobs:
   probe:
-    runs-on: ubuntu
+    runs-on: "ubuntu://docker:ubuntu:resolute"
     steps:
       - name: What the runner gives a job
         run: |
