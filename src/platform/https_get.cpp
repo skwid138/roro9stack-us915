@@ -28,7 +28,7 @@ std::string whyNotConnected(NetworkClientSecure& tls, const std::string& host) {
 
 std::string HttpsGet::open(const std::string& host, const std::string& path, const char* accept) {
     close();
-    if (time(nullptr) < kClockSetAfter) return "The clock isn't set yet: certificates can't be checked";
+    if (time(nullptr) < kClockSetAfter) return "The clock isn't set: can't check certificates";
     if (esp_get_free_heap_size() < kNeedFree) return "Not enough memory for a secure connection";
 
     tls_.setCACert(kTrustedRootsPem);
