@@ -23,7 +23,7 @@ Type a command and press <kbd>Enter</kbd>. `help` lists them all; the [command r
 | `update check` | Whether a newer release exists |
 | `lora status` | What the radio is set to and what it has heard |
 
-- <kbd>Tab</kbd> **completes** the command's name. If several fit, it lists them.
+- <kbd>Tab</kbd> **completes** what you are typing: the command's name first, then **a path on the SD card**. `ls /no` and Tab gives `ls /notes/`; Tab again goes on inside the folder. If several names fit, it completes as far as they agree and lists them. You can type the name in any case, and after a file command you can leave out the first slash: `cat no` and Tab gives `cat /notes/`. A name with a space in it isn't completed.
 - <kbd>Fn</kbd> with up and down brings back **lines you typed before**.
 - <kbd>Alt</kbd> with up and down **scrolls back** through what was printed.
 - `clear` empties the screen, and `quit` (or Back) leaves.

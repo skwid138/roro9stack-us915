@@ -27,9 +27,12 @@ class ShellApp : public App {
     // What `rm` is pointed at: it decides whether the Shell asks first.
     enum class Target { Missing, File, EmptyFolder, FullFolder };
     using Probe = std::function<Target(const std::string& path)>;
+    // A folder's entries that start with `prefix`, whatever their case, a folder's with a slash at its
+    // end: what Tab completes a path from. `more` when there were too many to give them all.
+    using List = std::function<std::vector<std::string>(const std::string& folder, const std::string& prefix, bool& more)>;
 
-    ShellApp(Run run, Probe probe, const char* helpText, AppManager& apps)
-        : run_(std::move(run)), probe_(std::move(probe)), helpText_(helpText), apps_(apps) {}
+    ShellApp(Run run, Probe probe, List list, const char* helpText, AppManager& apps)
+        : run_(std::move(run)), probe_(std::move(probe)), list_(std::move(list)), helpText_(helpText), apps_(apps) {}
 
     void onEnter() override;
     void onExit() override;
@@ -45,6 +48,7 @@ class ShellApp : public App {
 
     Run run_;
     Probe probe_;
+    List list_;
     const char* helpText_;
     AppManager& apps_;
     ShellLog log_;

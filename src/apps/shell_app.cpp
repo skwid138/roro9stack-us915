@@ -123,13 +123,16 @@ bool ShellApp::onKey(const KeyEvent& e) {
         case Key::Down:
             if (history_.down(recalled)) input_.setText(recalled);
             break;
-        case Key::Tab: {
+        case Key::Tab: {  // the command's name, or past it a path on the card
             std::vector<std::string> matches;
-            input_.setText(completeCommand(input_.text(), words_, matches));
+            PathToComplete path;
+            bool more = false;
+            if (splitForPath(input_.text(), path)) input_.setText(completePath(path, list_(path.folder, path.prefix, more), matches));
+            else input_.setText(completeCommand(input_.text(), words_, matches));
             if (matches.size() > 1) {
                 std::string all;
                 for (auto& m : matches) all += (all.empty() ? "" : "  ") + m;
-                log_.add(all);
+                log_.add(all + (more ? "  ..." : ""));
             }
             break;
         }

@@ -326,7 +326,7 @@ inline constexpr KeyHelp kNotesName[] = {
 // shell: Shell
 inline constexpr KeyHelp kShell[] = {
     {"Enter", "run the line"},
-    {"Tab", "complete the command"},
+    {"Tab", "complete: a command, a path"},
     {"Fn ; .", "lines you typed before"},
     {"Alt ; .", "scroll back, forward"},
     {"Ctrl b", "your replies only, or all"},
