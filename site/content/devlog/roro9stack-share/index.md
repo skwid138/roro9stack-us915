@@ -43,7 +43,7 @@ text = "Every byte in either direction goes through it, 8 KB at a time. It was t
 
 ## TL;DR
 
-- **Press `w` in the Storage App**, scan the QR code with a phone on the same Wi-Fi, and the SD card is a web page: list, download, upload, new folder, delete.
+- **Press `w` in the Storage App** (**v0.18.0**), scan the QR code with a phone on the same Wi-Fi, and the SD card is a web page: list, download, upload, new folder, delete.
 - **Nothing to install**, on the phone or anywhere else. That was the whole point.
 - **It runs only while that screen is open.** A six-digit code, new each time, keeps the rest of the network out.
 - **It is not encrypted,** and the screen says so. Fine at home; think first elsewhere.
@@ -178,7 +178,7 @@ The day didn't stop at the [last post](/devlog/roro9stack-shell/):
 
 10. ~~Pictures, and a screenshot key.~~ v0.16.0 and v0.17.0.
 
-11. ~~The card in a phone's browser.~~ This post. Not released yet: it's in a pull request as I write.
+11. ~~The card in a phone's browser.~~ v0.18.0, this post.
 
 12. Next: the WireGuard tunnel, once it has talked to a real server. And M4, the mesh, which still wants a second node.
 {% end %}
