@@ -358,6 +358,14 @@ rows = [
 ]
 
 [[scope]]
+id = "vpn"
+title = "Settings, VPN"
+rows = [
+    ["Enter", "switch, import, forget"],
+    ["; .", "up, down"],
+]
+
+[[scope]]
 id = "notes"
 title = "Notes, the list"
 rows = [
