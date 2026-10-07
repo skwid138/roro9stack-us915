@@ -4,6 +4,7 @@ description = "A WireGuard tunnel: reach your own network from any Wi-Fi, or sen
 weight = 12
 [extra]
 tag = "WireGuard"
+screens = ["vpn.png"]
 +++
 
 The Cardputer can join a **WireGuard** network over whatever Wi-Fi it is on. Two uses: reaching your own machines from anywhere (an IRC bouncer, the device's own [Debug Console](/dev/debug/)), and keeping its traffic private on a hotel or café network.
