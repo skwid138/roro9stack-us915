@@ -39,6 +39,10 @@ class App {
 
     virtual void draw(Canvas& canvas) = 0;
 
+    // True while the screen shows something a picture of it shouldn't hold: the screenshot key
+    // (Fn+p, issue #83) then refuses, and says so.
+    virtual bool showsSecret() const { return false; }
+
     // An App whose screen is costly to draw again (a picture decoded from the card, issue #45) can
     // keep what it drew: while this is true its part of the screen isn't cleared before draw(),
     // which then draws only what changed. contentLost() says that it was cleared after all, or

@@ -52,6 +52,7 @@ class SettingsApp : public App {
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
+    bool showsSecret() const override { return page_ == Page::Debug; }  // the Debug Console's token
 
    private:
     enum class Page { Menu, Text, Choice, About, Wifi, Firmware, Debug };
