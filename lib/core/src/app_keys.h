@@ -307,6 +307,12 @@ inline constexpr KeyHelp kViewerImage[] = {
     {"Tab", "the file as hex"},
 };
 
+// vpn: Settings, VPN
+inline constexpr KeyHelp kVpn[] = {
+    {"Enter", "switch, import, forget"},
+    {"; .", "up, down"},
+};
+
 // notes: Notes, the list
 inline constexpr KeyHelp kNotes[] = {
     {"; .", "up, down"},
