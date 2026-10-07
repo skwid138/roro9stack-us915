@@ -34,6 +34,8 @@ class StorageApp : public App {
     bool textEntryActive() const override { return view_ == View::Name || view_ == View::Editor; }
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
+    bool retainsContent() const override { return view_ == View::Viewer && viewer_.retains(); }
+    void contentLost() override { viewer_.lost(); }
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
 

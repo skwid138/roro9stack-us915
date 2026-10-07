@@ -339,6 +339,16 @@ rows = [
 ]
 
 [[scope]]
+id = "viewer-image"
+title = "A picture"
+rows = [
+    ["Enter", "its own size, or all of it"],
+    ["; . , /", "move around it"],
+    ["i", "its size"],
+    ["Tab", "the file as hex"],
+]
+
+[[scope]]
 id = "notes"
 title = "Notes, the list"
 rows = [
