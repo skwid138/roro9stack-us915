@@ -34,9 +34,17 @@ class Console : public Print {
     // The ring only, for output that already reaches the serial port another way.
     void toRing(const uint8_t* data, size_t len);
 
+    // A second ring of the same kind, for the Shell App (issue #67): open while the App is, so that
+    // it can show what the console prints. The two don't know of each other.
+    bool openShellRing();
+    void closeShellRing();
+    size_t readShellSince(uint32_t& pos, uint8_t* out, size_t max, uint32_t& skipped);
+
    private:
     uint8_t* ring_ = nullptr;
     uint32_t head_ = 0;  // total bytes written since the ring opened; it holds the last kRingBytes of them
+    uint8_t* shellRing_ = nullptr;
+    uint32_t shellHead_ = 0;
 };
 
 extern Console console;

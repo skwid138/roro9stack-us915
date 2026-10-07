@@ -323,6 +323,21 @@ inline constexpr KeyHelp kNotesName[] = {
     {"Fn , /", "move the cursor"},
 };
 
+// shell: Shell
+inline constexpr KeyHelp kShell[] = {
+    {"Enter", "run the line"},
+    {"Tab", "complete the command"},
+    {"Fn ; .", "lines you typed before"},
+    {"Alt ; .", "scroll back, forward"},
+    {"Ctrl b", "all output, or only yours"},
+    {"Fn , /", "move the cursor"},
+    {"Del", "delete backwards"},
+    {"help", "every command"},
+    {"clear", "an empty screen"},
+    {"rm -f", "delete without being asked"},
+    {"quit  `", "leave the Shell"},
+};
+
 // system: System, any view
 inline constexpr KeyHelp kSystem[] = {
     {"Tab", "the next view"},
