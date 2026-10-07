@@ -28,6 +28,7 @@ class PowerService : public Service {
 
     // Run before the device powers off: the last chance to put on the card what's only in memory.
     std::function<void()> beforePowerOff;
+    bool poweringOff() const { return poweringOff_; }  // from beforePowerOff on: no time for long work
 
    private:
     void applyScreen(ScreenState state);
@@ -38,6 +39,7 @@ class PowerService : public Service {
     PowerButton button_{2000};
     ScreenState applied_ = ScreenState::On;
     int appliedBrightness_ = -1;
+    bool poweringOff_ = false;
 };
 
 }  // namespace roro
