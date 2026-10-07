@@ -158,6 +158,7 @@ static const char* helpText();
 static void shellRun(const std::string& line);
 static ShellApp::Target shellProbe(const std::string& path);
 static std::vector<std::string> shellList(const std::string& folder, const std::string& prefix, bool& more);
+static int shellCount(const std::string& pattern, bool& more);
 
 void setup() {
     nvs.begin();
@@ -216,7 +217,7 @@ void setup() {
     apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService)});
     apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus)});
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power)});
-    apps->registerApp({"shell", "Shell", false, new ShellApp(shellRun, shellProbe, shellList, helpText(), *apps)});
+    apps->registerApp({"shell", "Shell", false, new ShellApp(shellRun, shellProbe, shellList, shellCount, helpText(), *apps)});
     // Leaving the foreground App makes it save: a note being typed, when the device is powered off.
     power->beforePowerOff = []() { apps->home(); };
     apps->registerApp({"system", "System", false,
@@ -433,6 +434,48 @@ static std::vector<std::string> filesInUse(const std::string& path, bool folder)
 // `cp`, `mv`, `rm`, `mkdir`, `du` run as the Storage App's operations do; the result prints here.
 static bool consoleFileOp = false;
 
+// A pattern in a path (issue #67): `rm /notes/*.txt` is one `rm` for each name it matches, run one
+// after the other, each when the one before is done. 64 at most: more is refused, not started.
+constexpr size_t kMaxGlob = 64;
+struct QueuedFileCommand {
+    std::string line;
+    Console::Origin from;
+};
+static std::deque<QueuedFileCommand> fileQueue;
+static void fileCommand(const String& line);
+
+// The paths a pattern matches, sorted. `more` when there were over kMaxGlob (or over 2000 entries to
+// look through); empty when the pattern isn't in the last part of the path alone.
+static std::vector<std::string> expandGlob(const std::string& path, bool& more) {
+    std::vector<std::string> out;
+    std::string folder, pattern;
+    more = false;
+    if (!files::splitGlob(path, folder, pattern) || !storageService->state().present) return out;
+    storageService->runAndWait([&]() {
+        File dir = SD.open(folder.c_str());
+        if (!dir || !dir.isDirectory()) return;
+        int seen = 0;
+        for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+            if (++seen > 2000 || out.size() > kMaxGlob) {
+                more = true;
+                break;
+            }
+            if (files::globMatch(pattern, f.name())) out.push_back(files::joinPath(folder, f.name()));
+        }
+    });
+    if (out.size() > kMaxGlob) more = true;
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+static void fileQueueStep() {
+    if (fileQueue.empty() || consoleFileOp) return;  // the one before is still running
+    QueuedFileCommand next = std::move(fileQueue.front());
+    fileQueue.pop_front();
+    Console::As as(next.from);
+    fileCommand(next.line.c_str());
+}
+
 static void fileOpsStep() {
     FileOps::Status s;
     if (!consoleFileOp || !fileOps->finished(s)) return;
@@ -531,7 +574,32 @@ static void fileCommand(const String& line) {
     std::string a = rest.substr(0, split), b = split == std::string::npos ? "" : rest.substr(split + 1);
     std::string why;
     bool exists = false, folder = false;
-    if (command == "cancel") return fileOps->cancel();
+    if (command == "cancel") {
+        fileQueue.clear();  // and what a pattern had lined up
+        return fileOps->cancel();
+    }
+    // A pattern: the same command for each name it matches.
+    files::RmArgs rmArgs = command == "rm" ? files::parseRm(everything) : files::RmArgs();
+    const std::string globbed = command == "rm" ? rmArgs.path : command == "du" ? rest : command == "cp" || command == "mv" ? a : "";
+    if (files::hasGlob(globbed) && storageService->state().present) {
+        bool more = false, intoExists = false;
+        std::string folder, pattern;
+        std::vector<std::string> paths = expandGlob(globbed, more);
+        if (!files::splitGlob(globbed, folder, pattern)) why = "a pattern goes in the last part of a path: /notes/*.txt";
+        else if (more) why = "more than 64 match: a narrower pattern, please";
+        else if (paths.empty()) why = "nothing matches";
+        else if ((command == "cp" || command == "mv") && (b.empty() || !fileOps->isFolder(b, intoExists) || !intoExists)) why = "several files go into a folder that exists";
+        if (!why.empty()) return (void)console.printf("%s: error %s\n", command.c_str(), why.c_str());
+        console.printf("%s: %u match %s\n", command.c_str(), (unsigned)paths.size(), globbed.c_str());
+        Console::Origin from = console.origin();
+        for (auto& p : paths) {
+            std::string one = command == "rm" ? std::string("rm ") + (rmArgs.recursive ? "-r " : "") + p
+                              : command == "du" ? "du " + p
+                              : command + (force ? " -f " : " ") + p + "\t" + b;  // a tab between two paths: either may hold a space
+            fileQueue.push_back({one, from});
+        }
+        return;
+    }
     if (!storageService->state().present) why = "no SD card";
     else if (command == "du") why = fileOps->count(rest);
     else if (command == "mkdir") why = fileOps->makeFolder(rest);
@@ -575,7 +643,7 @@ static const char* const kHelp =
     "reboot            restart\n"
     "boot other        restart into the other app slot (manual Rollback)\n"
     "log level <0-5>   ESP-IDF log level (0 none ... 5 verbose)\n"
-    "ls [folder] | du <path> | mkdir <path> | rm [-r] [-f] <path> | cp [-f] <from> <to> | mv [-f] <from> <to> | cancel   the SD card, with the Storage App's rules (rm -r for a folder; -f: the Shell doesn't ask)\n"
+    "ls [folder] | du <path> | mkdir <path> | rm [-r] [-f] <path> | cp [-f] <from> <to> | mv [-f] <from> <to> | cancel   the SD card, with the Storage App's rules (rm -r for a folder; -f: the Shell doesn't ask; * and ? in a name: /notes/*.txt)\n"
     "screenshot [seconds]   the screen as a PNG in /screenshots on the card, now or after a pause\n"
     "lora probe | lora status | lora rx on|off | lora preset <name>   the LoRa radio, receive only\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
@@ -784,16 +852,21 @@ static void runCommand(String line, bool fromSerial = false) {
         fileCommand(line);
     if (line == "ls" || line.startsWith("ls ")) {
         if (!storageService->state().present) return (void)console.println("sd: no card");
-        std::string path = line.length() > 3 ? line.substring(3).c_str() : "/";
+        std::string path = line.length() > 3 ? line.substring(3).c_str() : "/", pattern;
+        const std::string asked = path;
+        if (files::hasGlob(path) && !files::splitGlob(asked, path, pattern))  // /notes/*.txt: the folder, and what to show of it
+            return (void)console.println("ls: error a pattern goes in the last part of a path: /notes/*.txt");
         Console::Origin from = console.origin();
-        storageService->runJob([path, from]() {  // card access stays on the storage task
+        storageService->runJob([path, pattern, asked, from]() {  // card access stays on the storage task
             Console::As as(from);
             File dir = SD.open(path.c_str());
             if (!dir || !dir.isDirectory()) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
-            for (File f = dir.openNextFile(); f; f = dir.openNextFile())
+            for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+                if (!pattern.empty() && !files::globMatch(pattern, f.name())) continue;
                 console.printf("%10u  %-16s  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(),
                                files::formatStamp(static_cast<uint32_t>(f.getLastWrite())).c_str(), f.name(), f.isDirectory() ? "/" : "");
-            console.printf("ls: end of %s\n", path.c_str());
+            }
+            console.printf("ls: end of %s\n", asked.c_str());
         });
     }
     if (line.startsWith("install ")) update->installFromSd(line.substring(8).c_str());  // Update from SD
@@ -1191,6 +1264,8 @@ static std::vector<std::string> shellList(const std::string& folder, const std::
     return names;
 }
 
+static int shellCount(const std::string& pattern, bool& more) { return static_cast<int>(expandGlob(pattern, more).size()); }
+
 static void serialCommands() {
     if (upload.active()) return readUploadBytes();  // raw file bytes, not commands
     static String line;
@@ -1287,6 +1362,7 @@ static void loopPass() {
     noteStableOnce(now);
     updateStep();
     fileOpsStep();
+    fileQueueStep();
     uploadStep();
     printListingWhenReady();
     M5Cardputer.update();

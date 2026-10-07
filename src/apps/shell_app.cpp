@@ -25,14 +25,8 @@ void ShellApp::onEnter() {
     ringPos_ = 0;
     scroll_ = 0;
     confirm_.reset();
-    words_ = commandWords(helpText_);
-    for (auto* app : apps_.visibleApps()) {  // and the Apps, by their names with a capital
-        std::string name = AppManager::commandFor(app->id);
-        if (std::find(words_.begin(), words_.end(), name) == words_.end()) words_.push_back(name);
-    }
-    words_.push_back("help");
-    words_.push_back("clear");  // the Shell's own
-    words_.push_back("quit");
+    // What Tab completes besides the firmware's own commands, written as `help` writes them.
+    ownHelp_ = "help | clear | quit | exit\nkey up|down|left|right|select|back|home|del|tab|space|help\n";
     log_.clear();
     log_.add(open_ ? "The console's commands. `help` lists them." : "No memory for the Shell: leave an App, or stop IRC.");
 }
@@ -43,7 +37,7 @@ void ShellApp::onExit() {
     console.shellShowsAll(false);
     open_ = false;
     log_.clear();
-    std::vector<std::string>().swap(words_);
+    std::string().swap(ownHelp_);
     confirm_.reset();
 }
 
@@ -78,11 +72,20 @@ void ShellApp::enter(const std::string& line) {
     // to. An empty folder goes without a word; anything `rm` would refuse anyway, it refuses itself.
     if (startsWith(line, "rm ")) {
         files::RmArgs args = files::parseRm(line.substr(3));
-        Target target = args.force || args.path.empty() ? Target::Missing : probe_(args.path);
-        bool ask = target == Target::File || (target == Target::FullFolder && args.recursive);
+        bool ask = false;
+        if (args.force || args.path.empty()) {
+        } else if (files::hasGlob(args.path)) {  // a pattern: one question for all it matches
+            bool more = false;
+            int n = count_(args.path, more);
+            ask = n > 0 && !more;  // none, or too many: `rm` says so itself
+            question_ = "The " + std::to_string(n) + " that match " + args.path + (args.recursive ? ", folders and what's in them too" : "") + ". It can't be undone.";
+        } else {
+            Target target = probe_(args.path);
+            ask = target == Target::File || (target == Target::FullFolder && args.recursive);
+            question_ = target == Target::File ? args.path + ". It can't be undone." : args.path + " and everything in it. It can't be undone.";
+        }
         if (ask) {
             pending_ = line;
-            question_ = target == Target::File ? args.path + ". It can't be undone." : args.path + " and everything in it. It can't be undone.";
             confirm_.reset(new DialogModel({"Cancel", "Delete"}));
             return;
         }
@@ -123,12 +126,14 @@ bool ShellApp::onKey(const KeyEvent& e) {
         case Key::Down:
             if (history_.down(recalled)) input_.setText(recalled);
             break;
-        case Key::Tab: {  // the command's name, or past it a path on the card
+        case Key::Tab: {  // the command, every word of it; where its words end, a path on the card
             std::vector<std::string> matches;
             PathToComplete path;
             bool more = false;
-            if (splitForPath(input_.text(), path)) input_.setText(completePath(path, list_(path.folder, path.prefix, more), matches));
-            else input_.setText(completeCommand(input_.text(), words_, matches));
+            const std::string typed = input_.text();
+            std::string done = completeWords(typed, (std::string(helpText_) + ownHelp_).c_str(), matches);
+            if (done == typed && matches.empty() && splitForPath(typed, path)) done = completePath(path, list_(path.folder, path.prefix, more), matches);
+            input_.setText(done);
             if (matches.size() > 1) {
                 std::string all;
                 for (auto& m : matches) all += (all.empty() ? "" : "  ") + m;

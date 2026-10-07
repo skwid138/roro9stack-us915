@@ -30,9 +30,11 @@ class ShellApp : public App {
     // A folder's entries that start with `prefix`, whatever their case, a folder's with a slash at its
     // end: what Tab completes a path from. `more` when there were too many to give them all.
     using List = std::function<std::vector<std::string>(const std::string& folder, const std::string& prefix, bool& more)>;
+    // How many names a pattern matches (/notes/*.txt), for the question `rm` asks; `more` past the limit.
+    using Count = std::function<int(const std::string& pattern, bool& more)>;
 
-    ShellApp(Run run, Probe probe, List list, const char* helpText, AppManager& apps)
-        : run_(std::move(run)), probe_(std::move(probe)), list_(std::move(list)), helpText_(helpText), apps_(apps) {}
+    ShellApp(Run run, Probe probe, List list, Count count, const char* helpText, AppManager& apps)
+        : run_(std::move(run)), probe_(std::move(probe)), list_(std::move(list)), count_(std::move(count)), helpText_(helpText), apps_(apps) {}
 
     void onEnter() override;
     void onExit() override;
@@ -49,10 +51,11 @@ class ShellApp : public App {
     Run run_;
     Probe probe_;
     List list_;
+    Count count_;
     const char* helpText_;
     AppManager& apps_;
     ShellLog log_;
-    std::vector<std::string> words_;  // the commands Tab completes: built on entering, from `help`
+    std::string ownHelp_;  // the Shell's own commands and the keys `key` takes, in the form of `help`'s text
     LineEditor input_{240};
     InputHistory history_{16};
     std::unique_ptr<DialogModel> confirm_;

@@ -34,14 +34,17 @@ class ShellLog {
     uint32_t revision_ = 0;
 };
 
-// The commands `help` lists: the first word of each (`ls [folder] | du <path>` gives ls and du),
-// each once, in the order they appear.
-std::vector<std::string> commandWords(const char* helpText);
-
-// Tab: `typed` with its first word completed as far as the commands agree. Unchanged when the cursor
-// is past the first word, or when nothing starts with it. `matches` gets what it could become, when
-// there is more than one.
-std::string completeCommand(const std::string& typed, const std::vector<std::string>& words, std::vector<std::string>& matches);
+// Tab on a command (issue #67): every word of it, read from the firmware's `help` text each time it
+// is asked, so nothing is kept in memory for it. A line of that text is commands, three spaces, then
+// what they do; commands are separated by " | ", a word like on|off is either of them, and a command
+// stops being words at its first <argument>, [option] or "...":
+//     lora rx on|off | lora preset <name>   the radio
+// gives "lora rx on", "lora rx off" and "lora preset". An App's name starts with a capital.
+//
+// The line with its last word completed as far as the commands that fit agree; a word completed
+// whole gets a space after it. `matches` gets the candidates when there are several. Unchanged, with
+// no matches, when no command goes on that way: then it may be a path (below).
+std::string completeWords(const std::string& typed, const char* helpText, std::vector<std::string>& matches);
 
 // Tab on a later word: a path on the SD card (issue #67). What is being completed, taken apart:
 // `rm -r /notes/sh` is head "rm -r ", folder "/notes/", prefix "sh". False when the cursor is still
