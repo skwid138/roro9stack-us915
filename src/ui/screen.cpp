@@ -13,10 +13,23 @@ bool Screen::begin() {
 }
 
 void Screen::render(AppManager& apps, const StatusInfo& status, const Toast* toast) {
-    canvas_.fillSprite(theme::kBackground);
     const auto& area = theme::kContent;
+    App& app = apps.foreground();
+    // An App that keeps what it drew: only the Status Bar is cleared, unless the App has changed
+    // or a Toast or the help panel, drawn over it, has just gone.
+    bool overlay = apps.help().isOpen() || toast, retains = app.retainsContent();
+    if (overlayWas_ && !overlay) lost_ = true;
+    if (retains && &app == lastApp_ && !lost_) {
+        canvas_.fillRect(0, 0, theme::kWidth, area.y, theme::kBackground);
+    } else {
+        canvas_.fillSprite(theme::kBackground);
+        if (retains) app.contentLost();
+    }
+    lastApp_ = &app;
+    lost_ = false;
+    overlayWas_ = overlay && retains;
     canvas_.setClipRect(area.x, area.y, area.w, area.h);
-    apps.foreground().draw(canvas_);
+    app.draw(canvas_);
     if (apps.help().isOpen()) widgets::help(canvas_, apps.help());  // over the App, under the Status Bar
     canvas_.clearClipRect();
     widgets::statusBar(canvas_, status);
@@ -25,6 +38,7 @@ void Screen::render(AppManager& apps, const StatusInfo& status, const Toast* toa
 }
 
 void Screen::renderUpdate(const std::string& title, const std::string& detail, int percent) {
+    lost_ = true;
     canvas_.fillSprite(theme::kBackground);
     canvas_.setTextDatum(top_center);
     canvas_.setFont(&fonts::bold);

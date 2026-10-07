@@ -17,6 +17,8 @@ class Screen {
 
    private:
     Canvas canvas_;
+    const App* lastApp_ = nullptr;  // for an App that keeps what it drew (App::retainsContent)
+    bool lost_ = true, overlayWas_ = false;
 };
 
 }  // namespace roro
