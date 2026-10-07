@@ -383,12 +383,13 @@ rows = [
     ["Tab", "complete the command"],
     ["Fn ; .", "lines you typed before"],
     ["Alt ; .", "scroll back, forward"],
-    ["Ctrl b", "all output, or only yours"],
+    ["Ctrl b", "your replies only, or all"],
     ["Fn , /", "move the cursor"],
     ["Del", "delete backwards"],
     ["help", "every command"],
     ["clear", "an empty screen"],
-    ["rm -f", "delete without being asked"],
+    ["Notes", "an App, by its name"],
+    ["rm -rf", "delete without being asked"],
     ["quit  `", "leave the Shell"],
 ]
 
