@@ -12,7 +12,9 @@
 #include "apps/demo_app.h"
 #include "apps/note_editor.h"
 #include "apps/shell_app.h"
+#include "apps/ssh_app.h"
 #include "services/net_tools.h"
+#include "services/ssh_service.h"
 #include "services/vpn_service.h"
 #include "services/web_share.h"
 #include "apps/gemini_app.h"
@@ -91,6 +93,8 @@ static UpdateService* update;
 static DebugConsole* debugConsole;
 static VpnService* vpnService;  // not in Safe Mode
 static NetTools netTools;       // ping, nslookup and the rest (issue #90)
+static SshService* sshService;  // not in Safe Mode (issue #2)
+static SshApp* sshApp;
 static Notifier* notifier;
 static LauncherApp launcher;
 static AppManager* apps;
@@ -139,6 +143,7 @@ static StatusInfo currentStatus() {
     s.capturing = loraCapture && loraCapture->capturing();
     if (vpnService && vpnService->wanted())
         s.vpn = vpnService->state() == VpnService::State::Up ? StatusInfo::Vpn::Up : StatusInfo::Vpn::Trying;
+    s.ssh = sshService && sshService->active();
     s.debug = !debugConsole->on() ? StatusInfo::Debug::Off : debugConsole->clientConnected() ? StatusInfo::Debug::Client : StatusInfo::Debug::On;
     using WifiState = WifiController::State;
     switch (wifi->state()) {
@@ -228,6 +233,9 @@ void setup() {
     apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService)});
     apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *new WebShare(*storageService, *fileOps, *wifi))});
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power)});
+    sshService = new SshService(settings);
+    sshApp = new SshApp(*sshService, settings, *storageService);
+    apps->registerApp({"ssh", "SSH", false, sshApp});
     apps->registerApp({"shell", "Shell", false, new ShellApp(shellRun, shellProbe, shellList, shellCount, helpText(), *apps)});
     // Leaving the foreground App makes it save: a note being typed, when the device is powered off.
     power->beforePowerOff = []() { apps->home(); };
@@ -680,6 +688,7 @@ static const char* const kHelp =
     "ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time\n"
     "tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one\n"
     "ifconfig | arp | netstat   the interfaces (Wi-Fi and the VPN), their addresses, the default route and the DNS servers; the neighbours heard; what listens and what is connected\n"
+    "ssh user@host[:port] | ssh status | ssh stop   a terminal on another machine, in the SSH App; the password is asked there, never here\n"
     "vpn status | vpn up [seconds] | vpn down | vpn import [path] | vpn forget | vpn auto on|off   the WireGuard tunnel (Settings > VPN); import reads /vpn/wg0.conf; with seconds, it goes down by itself\n"
     "debug status | debug off [seconds]   the Debug Console over Wi-Fi (Settings > Debug Console); with seconds, it comes back\n"
     "debug on | debug token <16 to 64 characters> | debug token new   (USB serial only) switch it on, set its token\n"
@@ -738,6 +747,28 @@ static void saveScreenshot() {
         console.printf("screenshot: saved %s (%u bytes)\n", path.c_str(), (unsigned)png::Rgb332Writer::fileSize(w, h));
         shotSaved = true;  // the main loop says so on the screen, after the picture is taken
     });
+}
+
+// `ssh ...` (issue #2, Q265): the session is the SSH App's; this opens it there.
+static void sshCommand(const String& arg) {
+    if (!sshService) return (void)console.println("ssh: not available in Safe Mode");
+    SshService& s = *sshService;
+    if (arg == "status") {
+        bool live = s.state() != SshService::State::Idle && s.state() != SshService::State::Ended;
+        if (s.state() == SshService::State::Idle) console.println("ssh: no session");
+        else console.printf("ssh: %s%s%s\n", s.target().text().c_str(), live ? ", " : ": ", s.state() == SshService::State::Open ? "open" : s.status().c_str());
+        console.printf("ssh: this device's key: %s\n", s.hasKey() ? s.publicKey().c_str() : "none (the SSH App makes one)");
+    } else if (arg == "stop") {
+        s.disconnect();
+        console.println("ssh: stopped");
+    } else if (arg.indexOf('@') > 0) {
+        std::string why = sshApp->connectTo(arg.c_str());
+        if (!why.empty()) return (void)console.printf("ssh: error %s\n", why.c_str());
+        if (!apps->open("ssh")) return (void)console.println("ssh: connecting, but Setup is running");
+        console.printf("ssh: connecting to %s, in the SSH App\n", s.target().text().c_str());
+    } else {
+        console.println("ssh: user@host[:port] | status | stop");
+    }
 }
 
 // `vpn ...` (issue #8). Nothing here prints a key.
@@ -874,6 +905,7 @@ static void runCommand(String line, bool fromSerial = false) {
     }
     if (netTools.command(line.c_str())) return;
     if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
+    if (line == "ssh" || line.startsWith("ssh ")) return sshCommand(line.length() > 4 ? line.substring(4) : String("status"));
     if (line == "vpn" || line.startsWith("vpn ")) return vpnCommand(line.length() > 4 ? line.substring(4) : String("status"));
     if (line.startsWith("debug ")) return debugCommand(line.substring(6), fromSerial);
     if (line == "screenshot" || line.startsWith("screenshot ")) {

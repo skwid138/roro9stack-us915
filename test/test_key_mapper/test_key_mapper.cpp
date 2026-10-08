@@ -231,6 +231,35 @@ void test_fn_h_is_help_in_both_modes() {
     }
 }
 
+// Issue #2: a key that isn't a character says what was held with it. A terminal sends Page Up for
+// Shift with the up arrow, and a note jumps to its start for Ctrl with it.
+void test_arrows_enter_and_tab_carry_what_was_held() {
+    KeyMapper m;
+    m.setTextEntry(true);
+    RawKeys r = withFn({';'});
+    r.shift = true;
+    auto ev = press(m, r);
+    TEST_ASSERT_EQUAL(static_cast<int>(Key::Up), static_cast<int>(ev[0].key));
+    TEST_ASSERT_TRUE(ev[0].shift);
+    TEST_ASSERT_FALSE(ev[0].ctrl);
+
+    KeyMapper m2;
+    RawKeys tab;
+    tab.tab = true;
+    tab.shift = true;
+    ev = press(m2, tab);
+    TEST_ASSERT_EQUAL(static_cast<int>(Key::Tab), static_cast<int>(ev[0].key));
+    TEST_ASSERT_TRUE(ev[0].shift);
+
+    KeyMapper m3;
+    m3.setTextEntry(true);
+    RawKeys back = chars({'`'});
+    back.alt = true;
+    ev = press(m3, back);
+    TEST_ASSERT_EQUAL(static_cast<int>(Key::Back), static_cast<int>(ev[0].key));
+    TEST_ASSERT_TRUE(ev[0].alt);
+}
+
 // Issue #83: Fn+p everywhere.
 void test_fn_p_is_a_screenshot_in_both_modes() {
     for (bool typing : {true, false}) {
@@ -294,6 +323,7 @@ int main() {
     RUN_TEST(test_other_characters_still_type_when_not_typing);
     RUN_TEST(test_shifted_arrow_keys_type_their_symbols_when_not_typing);
     RUN_TEST(test_fn_h_is_help_in_both_modes);
+    RUN_TEST(test_arrows_enter_and_tab_carry_what_was_held);
     RUN_TEST(test_fn_p_is_a_screenshot_in_both_modes);
     RUN_TEST(test_plain_h_still_types);
     RUN_TEST(test_question_mark_is_help_only_when_not_typing);
