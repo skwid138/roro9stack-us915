@@ -1,7 +1,7 @@
 +++
 title = "Updates"
 description = "How the device updates itself from the project's releases, from the SD card or from a PC, and how it protects itself when an update goes wrong."
-weight = 13
+weight = 14
 [extra]
 tag = "Firmware"
 screens = ["update.png"]

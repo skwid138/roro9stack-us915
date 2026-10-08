@@ -8,7 +8,7 @@ tag = "Memory"
 
 ## What you see
 
-Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or an update check or install makes IRC disconnect for a moment.
+Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or SSH says *Not enough memory: close IRC or a Gemini page*, or IRC says *not enough memory: close the SSH session*. Or an update check or install makes IRC disconnect for a moment.
 
 ## What to do
 
@@ -26,6 +26,7 @@ Small next to a secure connection, but they add up when memory is already short:
 
 | | While it is in use |
 |---|---|
+| An [SSH](/guide/ssh/) session, from login until it ends | 50 KB: IRC waits while it is open, and it doesn't start under 75 KB free |
 | A note open in the editor, whatever its size | 17 KB |
 | Sharing the card with a browser | 13 KB |
 | The Shell | 7 KB |

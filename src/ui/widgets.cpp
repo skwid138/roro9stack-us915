@@ -53,6 +53,7 @@ void statusBar(Canvas& c, const StatusInfo& info) {
         case StatusInfo::Vpn::Up: right("VPN", kAccent); break;
         case StatusInfo::Vpn::Off: break;
     }
+    if (info.ssh) right("SSH", kAccent);  // Q260: a session goes on, whatever App is in front
     switch (info.debug) {  // Q190: there while the console listens, bright with someone connected
         case StatusInfo::Debug::On: right("DBG", kMuted); break;
         case StatusInfo::Debug::Client: right("DBG", kAccent); break;
