@@ -60,6 +60,8 @@ vpn auto on|off     start with Wi-Fi
 
 `vpn up` with a number of seconds is for trying a new configuration from a distance: if it cuts you off, it comes back by itself.
 
+To see it work: `ifconfig` shows the tunnel and whether it is the default route, and `ping`, `nslookup`, `port` and `traceroute` go the way real traffic goes. See [When the network doesn't work](/howto/network-check/).
+
 ## Limits
 
 One tunnel, to one server. IPv4 only: IPv6 addresses in the file are left out. The server can be an address or a name.
