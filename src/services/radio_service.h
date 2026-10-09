@@ -10,7 +10,7 @@
 #include <memory>
 
 #include "loratap.h"
-#include "meshtastic_presets.h"
+#include "scan_presets.h"
 #include "service.h"
 
 class SX1262;
@@ -74,7 +74,7 @@ class RadioService : public Service {
     bool listening() const { return listening_; }
     void listen(Client client, bool on);
     Config config() const;
-    void setPreset(const meshtastic::Preset& preset);
+    void setPreset(const lora::ScanPreset& preset);
     void setConfig(const Config& config);  // custom settings (Q95), named "Custom"
 
     uint32_t received() const { return seq_; }  // seq of the newest packet

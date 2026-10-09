@@ -39,9 +39,8 @@ constexpr float kDeafBelow = -108.0f;
 RadioService* RadioService::instance_ = nullptr;
 
 RadioService::RadioService() : lock_(xSemaphoreCreateMutex()) {
-    const meshtastic::Preset& p = meshtastic::kEu868Presets[0];  // LongFast (Q95)
-    config_ = {meshtastic::eu868FrequencyHz(p), p.bwKHz, p.sf, p.cr, meshtastic::kSyncWord, meshtastic::kPreambleLength,
-               p.name};
+    lora::ScanPreset p = lora::scanPreset(0);  // LongFast (Q95)
+    config_ = {p.frequencyHz, p.bwKHz, p.sf, p.cr, p.syncWord, p.preamble, p.name};
 }
 
 void RadioService::start() {
@@ -334,10 +333,9 @@ RadioService::Config RadioService::config() const {
     return c;
 }
 
-void RadioService::setPreset(const meshtastic::Preset& p) {
+void RadioService::setPreset(const lora::ScanPreset& p) {
     xSemaphoreTake(lock_, portMAX_DELAY);
-    config_ = {meshtastic::eu868FrequencyHz(p), p.bwKHz, p.sf, p.cr, meshtastic::kSyncWord, meshtastic::kPreambleLength,
-               p.name};
+    config_ = {p.frequencyHz, p.bwKHz, p.sf, p.cr, p.syncWord, p.preamble, p.name};
     xSemaphoreGive(lock_);
     configChanged_ = true;
     wake(kRequest);
@@ -374,7 +372,14 @@ void RadioService::tick(uint32_t nowMs) {
         console.printf("lora: #%lu %u B %.1f dBm SNR %.1f dB%s", (unsigned long)p.seq, p.len, p.rx.rssi, p.rx.snr,
                        p.crcOk ? "" : " (bad CRC)");
         meshtastic::PacketHeader h;
-        if (meshtastic::parseHeader(p.data, p.len, h))
+        lora::Protocol protocol = lora::protocolOf(p.rx.syncWord);
+        if (protocol == lora::Protocol::MeshCore && p.crcOk) {  // what the Scanner's details show, on one line
+            const char* sep = " | ";
+            for (auto& l : lora::headerLines(p.data, p.len, protocol)) {
+                console.printf("%s%s", sep, l.c_str());
+                sep = "; ";
+            }
+        } else if (protocol == lora::Protocol::Meshtastic && meshtastic::parseHeader(p.data, p.len, h))
             console.printf(" | %s > %s, ch 0x%02X, hops %d/%u%s", meshtastic::nodeId(h.from).c_str(),
                            meshtastic::nodeId(h.to).c_str(), h.channelHash, h.hopsAway(), h.hopStart(),
                            h.viaMqtt() ? ", via MQTT" : "");
@@ -400,7 +405,7 @@ void RadioService::printStatus(Print& out) const {
     Counters n = counters();
     out.printf("radio: %s, %s, antenna switch %s\n", present_ ? "SX1262" : "no radio",
                tcxo_ > 0 ? "TCXO 1.8 V" : "crystal", expander_ ? "on (expander 0x43 P0)" : "expander missing");
-    out.printf("radio: %s, %s %.3f MHz, BW %.0f kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n",
+    out.printf("radio: %s, %s %.3f MHz, BW %g kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n",
                sweeping_ ? "sweeping" : listening_ ? "listening" : "asleep", c.name, c.frequencyHz / 1e6, c.bandwidthKHz, c.spreadingFactor,
                c.codingRate, c.syncWord, c.preamble);
     out.printf("radio: clients%s%s%s%s\n", clients_ ? "" : " none", clients_ & App ? " App" : "",

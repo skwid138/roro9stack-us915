@@ -188,7 +188,7 @@ inline constexpr KeyHelp kGeminiAnswer[] = {
 inline constexpr KeyHelp kLora[] = {
     {"; .", "up, down"},
     {"Enter", "the packet's details"},
-    {"p", "pick a Meshtastic preset"},
+    {"p", "pick a preset"},
     {"c", "start a Capture, or stop it"},
     {"Tab", "the Sweep"},
 };
