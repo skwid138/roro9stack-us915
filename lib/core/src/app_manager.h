@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include <string>
 #include <vector>
 
@@ -12,6 +14,7 @@ struct AppInfo {
     const char* title;
     bool hidden;  // not listed in the Launcher, but can still be opened
     App* app;
+    const uint8_t* icon = nullptr;  // the Launcher's picture of it (ui/icons.h); none: its first letter
 };
 
 // Owns which App is in the foreground and routes keys. Home always returns to the Launcher;

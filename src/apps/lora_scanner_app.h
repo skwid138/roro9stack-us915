@@ -28,6 +28,7 @@ class LoraScannerApp : public App {
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
+    bool badge() const override { return capture_.capturing(); }
 
    private:
     enum class View { Packets, Details, Presets, Sweep };

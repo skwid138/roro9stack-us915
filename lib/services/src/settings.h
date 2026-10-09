@@ -41,6 +41,7 @@ enum class Setting : uint8_t {
     SshKey,           // string: this device's own SSH private key, as OpenSSH writes one: never shown
     SshPublic,        // string: its public half, the line to put in a server's authorized_keys
     SshFont,          // int: the terminal's font, 0 (smallest) to 4
+    LauncherList,     // bool: the Launcher is a list of names instead of a grid of icons (issue #9)
     Count
 };
 

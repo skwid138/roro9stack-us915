@@ -53,6 +53,7 @@ const Definition kDefinitions[] = {
     {"ssh_key", Kind::String, 0, "", 0, 800},
     {"ssh_public", Kind::String, 0, "", 0, 200},
     {"ssh_font", Kind::Int, 1, nullptr, 0, 4},
+    {"launcher_list", Kind::Bool, 0, nullptr, 0, 1},  // off: the grid
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");

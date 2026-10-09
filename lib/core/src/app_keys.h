@@ -48,7 +48,7 @@ inline constexpr KeyHelp kText[] = {
 
 // launcher: The Launcher
 inline constexpr KeyHelp kLauncher[] = {
-    {"; .", "up, down"},
+    {"; . , /", "move"},
     {"Enter", "open the App"},
 };
 

@@ -46,6 +46,15 @@ void test_toggle_rows_flip_on_select() {
     TEST_ASSERT_FALSE(f.settings.getBool(Setting::Sound));
 }
 
+void test_the_launcher_is_a_grid_or_a_list() {
+    Fixture f;
+    int launcher = f.row(SettingsMenu::Row::Launcher);
+    TEST_ASSERT_EQUAL_STRING("Grid", f.menu.value(launcher).c_str());
+    f.menu.toggle(launcher);
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::LauncherList));
+    TEST_ASSERT_EQUAL_STRING("List", f.menu.value(launcher).c_str());
+}
+
 void test_choice_rows_list_options_and_mark_the_current_one() {
     Fixture f;
     int tz = f.row(SettingsMenu::Row::Timezone);
@@ -161,6 +170,7 @@ int main() {
     RUN_TEST(test_every_row_has_a_label);
     RUN_TEST(test_values_are_human_readable);
     RUN_TEST(test_toggle_rows_flip_on_select);
+    RUN_TEST(test_the_launcher_is_a_grid_or_a_list);
     RUN_TEST(test_choice_rows_list_options_and_mark_the_current_one);
     RUN_TEST(test_choosing_applies_the_setting);
     RUN_TEST(test_choice_that_breaks_a_rule_is_refused_with_a_reason);

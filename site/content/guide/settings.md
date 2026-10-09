@@ -15,6 +15,7 @@ Move with the arrows. On a toggle, a choice or a slider, left and right change t
 | **Timezone** | For the clock and the dates in file names |
 | **Brightness** | A slider |
 | **Dim after**, **Screen off after** | Screen timeouts. Dimming must come before the screen turns off |
+| **Launcher** | The home screen as a **Grid** of icons or a **List** of names (see [The basics](/guide/basics/#the-launcher)) |
 | **Sound & LED** | The beep and the flash on a [Toast](/guide/basics/) |
 | **GNSS** | Switches the receiver on and off (see [GNSS](/guide/gnss/)) |
 | **Pause GNSS for LoRa** | Puts the receiver on standby while the radio listens (see [LoRa Scanner](/guide/lora-scanner/)) |

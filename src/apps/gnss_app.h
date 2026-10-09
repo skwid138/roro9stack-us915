@@ -18,6 +18,7 @@ class GnssApp : public App {
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
+    bool badge() const override { return gnss_.tracking(); }
 
    private:
     void drawPosition(Canvas& c);

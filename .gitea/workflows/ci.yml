@@ -83,6 +83,9 @@ jobs:
           git checkout -q --detach "${{ github.sha }}"
           git describe --tags --always
 
+      - name: The icons are what their pictures give
+        run: python3 scripts/make_icons.py --check
+
       - name: Host tests, and their coverage of lib/
         if: github.event_name != 'workflow_dispatch'
         run: |
