@@ -58,6 +58,18 @@ struct Advert {
 };
 bool parseAdvert(const Packet& p, Advert& out);
 
+// Control packets that look for nodes nearby, and the answers: sent in clear, to neighbours only.
+struct Discover {
+    bool response = false;
+    uint8_t kinds = 0;     // a request: one bit per kind of node wanted (bit 2: repeaters)
+    uint8_t kind = 0;      // a response: what answers, as in an advert
+    float snr = 0;         // a response: how well it heard the request, dB
+    uint32_t tag = 0;      // random in the request, repeated in its responses
+    const uint8_t* id = nullptr;  // a response: the node's key, or its first 8 bytes
+    size_t idLen = 0;
+};
+bool parseDiscover(const Packet& p, Discover& out);
+
 const char* routeName(Route r);      // "flood", "direct", ...
 const char* payloadName(Payload t);  // "advert", "text", ...
 const char* payloadShort(Payload t); // for a list row: "adv", "txt", ...
