@@ -424,7 +424,7 @@ void SshApp::drawTerminal(Canvas& c) {
             c.setFont(&fonts::small);
             c.setTextDatum(top_right);
             c.fillRect(area.x + area.w - 5 * static_cast<int>(where.size()) - 3, area.y, 5 * static_cast<int>(where.size()) + 3, 9, theme::kAccent);
-            c.setTextColor(0x0000);
+            c.setTextColor(theme::kOnAccent);
             c.drawString(where.c_str(), area.x + area.w - 1, area.y + 1);
             c.setTextDatum(top_left);
         }

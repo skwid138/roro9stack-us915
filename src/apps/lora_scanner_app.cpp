@@ -327,7 +327,7 @@ void LoraScannerApp::drawSweep(Canvas& c) {
     uint32_t hz = radio_.config().frequencyHz;
     if (hz >= f.fromHz && hz <= f.fromHz + (f.steps - 1) * f.stepHz) {
         int x = x0 + static_cast<int>((hz - f.fromHz) / f.stepHz) * cell + cell / 2;
-        for (int y = barTop; y < barBottom; y += 3) c.drawPixel(x, y, theme::kMessage);
+        for (int y = barTop; y < barBottom; y += 3) c.drawPixel(x, y, theme::kGood);
     }
 
     // The waterfall.

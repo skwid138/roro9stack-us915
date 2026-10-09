@@ -32,43 +32,43 @@ void statusBar(Canvas& c, const StatusInfo& info) {
     if (info.unread > 0) right("[" + std::to_string(info.unread) + "]", kMessage);
     if (info.batteryPercent >= 0)
         right(std::to_string(info.batteryPercent) + "%", info.batteryPercent <= 15 ? kWarning : kText);
-    if (info.sdPresent) right("SD", info.sdLevel >= 80 ? kWarning : kMuted);
+    if (info.sdPresent) right("SD", info.sdLevel >= 80 ? kWarning : kBarMuted);
     switch (info.wifi) {
         case StatusInfo::Wifi::Connected: {
             // Three signal bars, then the label.
             for (int i = 0; i < 3; i++) {
                 int h = 2 + 2 * i;
-                c.fillRect(x - 10 + 4 * i, 9 - h, 3, h, i < info.wifiBars ? kText : kMuted);
+                c.fillRect(x - 10 + 4 * i, 9 - h, 3, h, i < info.wifiBars ? kText : kBackground);
             }
             x -= 14;
             right("W", kText);
             break;
         }
-        case StatusInfo::Wifi::Searching: right("W?", kMuted); break;
+        case StatusInfo::Wifi::Searching: right("W?", kBarMuted); break;
         case StatusInfo::Wifi::Monitoring: right("MON", kAccent); break;
         case StatusInfo::Wifi::None: break;
     }
     switch (info.vpn) {  // Q252: there while the tunnel is wanted, bright once the peer has answered
-        case StatusInfo::Vpn::Trying: right("VPN", kMuted); break;
+        case StatusInfo::Vpn::Trying: right("VPN", kBarMuted); break;
         case StatusInfo::Vpn::Up: right("VPN", kAccent); break;
         case StatusInfo::Vpn::Off: break;
     }
     if (info.ssh) right("SSH", kAccent);  // Q260: a session goes on, whatever App is in front
     switch (info.debug) {  // Q190: there while the console listens, bright with someone connected
-        case StatusInfo::Debug::On: right("DBG", kMuted); break;
+        case StatusInfo::Debug::On: right("DBG", kBarMuted); break;
         case StatusInfo::Debug::Client: right("DBG", kAccent); break;
         case StatusInfo::Debug::Off: break;
     }
     if (info.tracking) right("REC", kWarning);
     if (info.capturing) right("CAP", kWarning);
     switch (info.radio) {  // Q101: muted while listening, bright for a moment on each packet
-        case StatusInfo::Radio::Listening: right("L", kMuted); break;
+        case StatusInfo::Radio::Listening: right("L", kBarMuted); break;
         case StatusInfo::Radio::Packet: right("L", kAccent); break;
-        case StatusInfo::Radio::Sweep: right("SW", kMuted); break;  // the Sniffer is paused
+        case StatusInfo::Radio::Sweep: right("SW", kBarMuted); break;  // the Sniffer is paused
         case StatusInfo::Radio::None: break;
     }
     switch (info.gnss) {  // Q61: muted while searching, normal with a Fix, the count with a 3D Fix
-        case StatusInfo::Gnss::Searching: right("G", kMuted); break;
+        case StatusInfo::Gnss::Searching: right("G", kBarMuted); break;
         case StatusInfo::Gnss::TwoD: right("G", kText); break;
         case StatusInfo::Gnss::ThreeD: right("G" + std::to_string(info.gnssSatellites), kText); break;
         case StatusInfo::Gnss::None: break;
@@ -88,10 +88,10 @@ void list(Canvas& c, const ListModel& model, Rect area, const std::function<std:
         int y = area.y + row * kLineHeight;
         bool selected = i == model.selected();
         if (selected) c.fillRect(area.x, y, area.w - 4, kLineHeight, kSelection);
-        c.setTextColor(kText);
+        c.setTextColor(selected ? kOnAccent : kText);
         c.drawString(label(i).c_str(), area.x + 4, y + 1);
         if (value) {
-            c.setTextColor(selected ? kText : kMuted);
+            c.setTextColor(selected ? kOnAccent : kMuted);
             c.setTextDatum(top_right);
             c.drawString(value(i).c_str(), area.x + area.w - 8, y + 1);
             c.setTextDatum(top_left);
@@ -159,7 +159,7 @@ void dialog(Canvas& c, const std::string& title, const std::string& message, con
         bool selected = i == model.selected();
         if (selected) c.fillRect(x, box.y + box.h - 19, w, 15, kAccent);
         else c.drawRect(x, box.y + box.h - 19, w, 15, kMuted);
-        c.setTextColor(selected ? kBackground : kText);
+        c.setTextColor(selected ? kOnAccent : kText);
         c.drawString(buttons[i].c_str(), x + 6, box.y + box.h - 17);
         x -= 6;
     }
@@ -174,7 +174,7 @@ void toast(Canvas& c, const Toast& t) {
     if (w > kWidth - 8) w = kWidth - 8;
     int x = (kWidth - w) / 2, y = kHeight - 22;
     c.fillRect(x, y, w, 18, color);
-    c.setTextColor(kBackground);
+    c.setTextColor(kOnAccent);
     c.setTextDatum(top_left);
     c.setClipRect(x + 4, y, w - 8, 18);
     c.drawString(t.text.c_str(), x + 8, y + 3);

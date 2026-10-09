@@ -534,7 +534,7 @@ void GeminiApp::drawLine(Canvas& c, size_t i, int firstRow, int y, int rowsLeft)
     for (int r = firstRow; r < static_cast<int>(rows.size()) && r - firstRow < rowsLeft; r++) {
         int ry = y + (r - firstRow) * theme::kLineHeight;
         if (isSelected) c.fillRect(0, ry, theme::kWidth - 3, theme::kLineHeight, theme::kSelection);
-        c.setTextColor(isSelected ? theme::kText : st.color);
+        c.setTextColor(isSelected ? theme::kOnAccent : st.color);
         std::string text = rows[r];
         if (g.type == LineType::Preformatted) text = hscroll_ < static_cast<int>(text.size()) ? text.substr(hscroll_) : "";
         c.drawString(text.c_str(), kMargin, ry + 1);

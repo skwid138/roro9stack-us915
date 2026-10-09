@@ -22,7 +22,7 @@ uint16_t colorOf(Constellation c) {
     switch (c) {
         case Constellation::Gps: return theme::kAccent;
         case Constellation::Glonass: return 0xF8C8;  // red
-        case Constellation::Galileo: return theme::kMessage;
+        case Constellation::Galileo: return theme::kGood;
         case Constellation::BeiDou: return 0xFEA0;   // yellow
         case Constellation::Qzss: return 0xC99F;     // violet
         default: return theme::kText;
@@ -96,7 +96,7 @@ void GnssApp::drawPosition(Canvas& c) {
     char line[64];
 
     c.setFont(&fonts::bold);
-    c.setTextColor(s.fix == FixType::None ? theme::kWarning : theme::kMessage);
+    c.setTextColor(s.fix == FixType::None ? theme::kWarning : theme::kGood);
     if (!gnss_.receiving(now)) std::snprintf(line, sizeof line, "No data from the receiver");
     else if (s.fix == FixType::None)
         std::snprintf(line, sizeof line, "Searching: %u in view, %s", (unsigned)s.satellites.size(),
@@ -155,10 +155,10 @@ void GnssApp::drawSky(Canvas& c) {
 
     // The sky from above: horizon, 30° and 60° elevation rings, north up.
     c.drawCircle(cx, cy, radius, theme::kMuted);
-    c.drawCircle(cx, cy, radius * 2 / 3, 0x4208);
-    c.drawCircle(cx, cy, radius / 3, 0x4208);
-    c.drawFastHLine(cx - radius, cy, 2 * radius, 0x4208);
-    c.drawFastVLine(cx, cy - radius, 2 * radius, 0x4208);
+    c.drawCircle(cx, cy, radius * 2 / 3, theme::kFaint);
+    c.drawCircle(cx, cy, radius / 3, theme::kFaint);
+    c.drawFastHLine(cx - radius, cy, 2 * radius, theme::kFaint);
+    c.drawFastVLine(cx, cy - radius, 2 * radius, theme::kFaint);
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
     c.setTextDatum(middle_center);
@@ -201,7 +201,7 @@ void GnssApp::drawSky(Canvas& c) {
         c.drawString("No satellites", x, y);
         y += theme::kLineHeight;
     }
-    c.setTextColor(s.fix == FixType::None ? theme::kWarning : theme::kMessage);
+    c.setTextColor(s.fix == FixType::None ? theme::kWarning : theme::kGood);
     c.drawString(fixLabel(s.fix), x, y + 4);
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
