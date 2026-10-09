@@ -36,6 +36,12 @@ class ShellApp : public App {
     ShellApp(Run run, Probe probe, List list, Count count, const char* helpText, AppManager& apps)
         : run_(std::move(run)), probe_(std::move(probe)), list_(std::move(list)), count_(std::move(count)), helpText_(helpText), apps_(apps) {}
 
+    // `scp` asking for a password: while asking() is true, the next line typed is masked and goes to
+    // answer() instead of the console; leaving the Shell calls abort().
+    std::function<bool()> asking;
+    std::function<void(const std::string&)> answer;
+    std::function<void()> abort;
+
     void onEnter() override;
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
@@ -63,6 +69,7 @@ class ShellApp : public App {
     uint32_t ringPos_ = 0, seenRevision_ = 0;
     int scroll_ = 0;  // wrapped lines scrolled back from the bottom
     bool open_ = false;
+    bool password_ = false;  // the line being typed is a password
 };
 
 }  // namespace roro

@@ -33,6 +33,9 @@ void ShellApp::onEnter() {
 
 // Nothing is kept once it's left: the ring, the lines and the list of commands all go (Q207).
 void ShellApp::onExit() {
+    if (password_ && abort) abort();
+    password_ = false;
+    input_.setText("");
     console.closeShellRing();
     console.shellShowsAll(false);
     open_ = false;
@@ -48,6 +51,11 @@ void ShellApp::update(uint32_t) {
     while ((n = console.readShellSince(ringPos_, buf, sizeof buf, skipped)) > 0) {
         if (skipped) log_.add("[... " + std::to_string(skipped) + " bytes lost: more was printed than fits]");
         log_.feed(reinterpret_cast<const char*>(buf), n);
+    }
+    if (!password_ && asking && asking()) {  // after the question has been printed above
+        password_ = true;
+        input_.setText("");
+        requestRedraw();
     }
     if (log_.revision() != seenRevision_) {
         seenRevision_ = log_.revision();
@@ -112,6 +120,23 @@ bool ShellApp::onKey(const KeyEvent& e) {
     if (e.key == Key::Char && e.ctrl && (e.ch == 'b' || e.ch == 'B')) {  // Q206
         console.shellShowsAll(!console.shellShowsAll());
         log_.add(console.shellShowsAll() ? "Showing everything the console prints." : "Showing only the replies to your commands.");
+        return true;
+    }
+    if (password_) {  // masked, kept nowhere: not in the history, not in the log
+        switch (e.key) {
+            case Key::Char: input_.insert(e.ch); break;
+            case Key::Delete: input_.backspace(); break;
+            case Key::Select: {
+                std::string typed = input_.text();
+                input_.setText("");
+                password_ = false;
+                log_.add("> " + std::string(typed.size(), '*'));
+                if (answer) answer(typed);
+                typed.assign(typed.size(), '\0');
+                break;
+            }
+            default: return false;  // Back leaves the Shell, which cancels the copy
+        }
         return true;
     }
     std::string recalled;
@@ -197,7 +222,13 @@ void ShellApp::draw(Canvas& c) {
     }
     c.setTextDatum(top_left);
 
-    widgets::lineEditor(c, input_, {2, area.y + area.h - inputH, area.w - 4, 0});
+    if (password_) {
+        LineEditor stars(240);
+        stars.setText(std::string(input_.text().size(), '*'));
+        widgets::lineEditor(c, stars, {2, area.y + area.h - inputH, area.w - 4, 0});
+    } else {
+        widgets::lineEditor(c, input_, {2, area.y + area.h - inputH, area.w - 4, 0});
+    }
     if (confirm_) widgets::dialog(c, "Delete?", question_, *confirm_);
 }
 

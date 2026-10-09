@@ -17,7 +17,7 @@ Typing a password on a small keyboard, every time, gets old. With a key, the ser
    chmod 600 ~/.ssh/authorized_keys
    ```
 
-4. On the Cardputer, connect: **SSH → New connection**, `user@host`. It logs in without asking for anything.
+4. On the Cardputer, connect: **SSH → New connection**, `user@host`. It logs in without asking for anything. The same key is what [`scp`](/howto/scp/) uses.
 
 ## If it still asks for a password
 

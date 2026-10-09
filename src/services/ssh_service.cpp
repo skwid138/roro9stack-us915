@@ -5,6 +5,8 @@
 #include <libssh_esp32.h>
 #include <libssh/libssh.h>
 
+#include "platform/libssh_util.h"
+
 namespace roro {
 
 namespace {
@@ -17,27 +19,6 @@ struct Locked {
     SemaphoreHandle_t lock_;
 };
 
-std::string fingerprintOf(ssh_session s) {
-    ssh_key key = nullptr;
-    unsigned char* hash = nullptr;
-    size_t len = 0;
-    std::string out;
-    if (ssh_get_server_publickey(s, &key) == SSH_OK && ssh_get_publickey_hash(key, SSH_PUBLICKEY_HASH_SHA256, &hash, &len) == SSH_OK) {
-        if (char* text = ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256, hash, len)) {
-            out = text;  // "SHA256:..."
-            ssh_string_free_char(text);
-        }
-        ssh_clean_pubkey_hash(&hash);
-    }
-    if (key) ssh_key_free(key);
-    return out;
-}
-
-void startLibrary() {
-    static bool started = false;
-    if (!started) libssh_begin();
-    started = true;
-}
 }  // namespace
 
 struct SshService::Run {
@@ -170,7 +151,7 @@ void SshService::task(void* arg) {
 }
 
 void SshService::session(Run& run) {
-    startLibrary();
+    sshutil::startLibrary();
     ssh_session s = ssh_new();
     if (!s) return end("Not enough memory for the session");
     int verbosity = SSH_LOG_NOLOG;
@@ -204,7 +185,7 @@ void SshService::session(Run& run) {
     if (stop_) return fail("Stopped");
 
     // Is it the server it was last time? The first time, and when it has changed, the user decides.
-    std::string seen = fingerprintOf(s);
+    std::string seen = sshutil::fingerprintOf(s);
     if (seen.empty()) return fail("The server showed no key");
     if (seen != run.known) {
         {
@@ -333,7 +314,7 @@ std::string SshService::makeKey() {
     auto work = [](void* p) {
         std::shared_ptr<Made> m = *static_cast<std::shared_ptr<Made>*>(p);
         delete static_cast<std::shared_ptr<Made>*>(p);
-        startLibrary();
+        sshutil::startLibrary();
         ssh_key key = nullptr, pub = nullptr;
         char *b64 = nullptr, *pub64 = nullptr;
         if (ssh_pki_generate(SSH_KEYTYPE_ED25519, 0, &key) != SSH_OK) m->why = "The key couldn't be made";
