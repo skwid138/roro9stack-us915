@@ -39,7 +39,7 @@ constexpr float kDeafBelow = -108.0f;
 RadioService* RadioService::instance_ = nullptr;
 
 RadioService::RadioService() : lock_(xSemaphoreCreateMutex()) {
-    lora::ScanPreset p = lora::scanPreset(0);  // LongFast (Q95)
+    lora::ScanPreset p = lora::scanPreset(lora::kDefaultScanPreset);
     config_ = {p.frequencyHz, p.bwKHz, p.sf, p.cr, p.syncWord, p.preamble, p.name};
 }
 

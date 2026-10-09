@@ -4,8 +4,9 @@
 #include <cstdint>
 #include <string>
 
-// MeshCore's packets as they are on air (its docs/packet_format.md and docs/payloads.md). Only
-// what is sent in clear is read: the header, the path, and a node's advertisement.
+// MeshCore's packets as they are on air (its docs/packet_format.md and docs/payloads.md): what is
+// sent in clear, which is the header, the path, and a node's advertisement. meshcore_channel.h
+// reads the public channel's messages.
 namespace roro::meshcore {
 
 // Radio settings: RadioLib's "private" sync word, and the preset its EU/UK networks use.

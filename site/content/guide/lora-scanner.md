@@ -19,7 +19,8 @@ For a **MeshCore** packet it shows what the packet is, who it concerns and how m
 |---|---|
 | `adv Brussels-R1 2h` | A node saying who it is, by its name, heard through 2 repeaters |
 | `txt a3>7f` | A private message from the node whose key starts with `a3` to the one starting with `7f` (`req`, `rsp` and `path` look the same) |
-| `chan #11 1h` | A message on a channel; `#11` is the channel's byte, and `11` is the public channel's |
+| `Alice: hello 1h` | A message on the **public channel**, read: who says they sent it, and the start of what it says |
+| `chan #5c 1h` | A message on another channel, still encrypted; `#5c` is the channel's byte |
 | `who's there?` | Someone nearby searching for nodes (repeaters, usually) |
 | `here 18a6` | A node answering that search; `18a6` starts its key |
 | `ack`, `anon`, `trace`, `ctl` | An acknowledgement, a login, a trace, other control packets |
@@ -27,11 +28,11 @@ For a **MeshCore** packet it shows what the packet is, who it concerns and how m
 | Key | Does |
 |---|---|
 | <kbd>Enter</kbd> | The details of a packet: what is never encrypted (below), and a hex dump |
-| <kbd>p</kbd> | Picks what to listen to: one of the 7 Meshtastic presets allowed in EU868 (LongFast by default), or **MeshCore** |
+| <kbd>p</kbd> | Picks what to listen to: **MeshCore** (the default), or one of the 7 Meshtastic presets allowed in EU868 |
 | <kbd>c</kbd> | Starts or stops a **capture** |
 | <kbd>Tab</kbd> | Switches to the Sweep |
 
-The Scanner shows the header and the bytes; it does not decrypt the message itself, which Meshtastic and MeshCore both encrypt.
+The Scanner shows the header and the bytes. Meshtastic and MeshCore both encrypt the message itself, and the Scanner reads only one kind: what is said on MeshCore's public channel, whose key is published.
 
 **One network at a time.** The radio listens on one frequency with one setting, and the two networks share neither: on a Meshtastic preset no MeshCore packet is heard, and the other way round.
 
@@ -45,7 +46,10 @@ The **MeshCore** preset is the setting its networks use in Europe, "EU/UK (Narro
 - the path, one repeater a hop, each named by the first byte of its key;
 - for an **advert**, which is signed and never encrypted: the node's name, its kind (chat node, repeater, room server, sensor), the start of its key, and its position if it gives one;
 - for a **search** and its **answers**, also in clear: what kind of node is wanted; and in an answer the node's kind, the start of its key, and how well it heard the search;
-- for a message: the first byte of the sender's and the receiver's keys, or the channel's byte, and how many bytes are encrypted.
+- for a message on the **public channel**: the name the sender gives, when the sender's clock says it was sent (UTC), and the text;
+- for any other message: the first byte of the sender's and the receiver's keys, or the channel's byte, and how many bytes are encrypted.
+
+The public channel is the one every MeshCore node starts with, and its key is the same everywhere, so anyone listening can read it. Private messages and other channels stay encrypted. The sender's name is part of the message and is not signed: anyone can write any name. Letters outside plain ASCII (accents, emoji) show as `?`.
 
 A byte is all a packet says about who it is from: two nodes can share it. The name comes only with a node's advert, which a node sends now and then, so a quiet network can take a while to show its names.
 

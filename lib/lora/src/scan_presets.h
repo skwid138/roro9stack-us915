@@ -8,7 +8,7 @@
 namespace roro::lora {
 
 // What the LoRa Scanner can be told to listen to by name: the Meshtastic presets allowed in
-// EU_868, LongFast (the default) first, then MeshCore's EU/UK (Narrow). The order is kept: the
+// EU_868, LongFast first, then MeshCore's EU/UK (Narrow), the default. The order is kept: the
 // chosen one is stored by its number.
 struct ScanPreset {
     const char* name;
@@ -19,6 +19,7 @@ struct ScanPreset {
     Protocol protocol;
 };
 
+constexpr size_t kDefaultScanPreset = 7;  // MeshCore: the Settings' default says the same
 size_t scanPresetCount();
 ScanPreset scanPreset(size_t i);  // i < scanPresetCount()
 // By name, whatever its case. False when there is none.
