@@ -17,14 +17,14 @@ using namespace gnss;
 
 namespace {
 
-// One colour per constellation, readable in the 8-bit frame buffer.
+// One colour per constellation, from the theme: readable on its background.
 uint16_t colorOf(Constellation c) {
     switch (c) {
         case Constellation::Gps: return theme::kAccent;
-        case Constellation::Glonass: return 0xF8C8;  // red
+        case Constellation::Glonass: return theme::kRed;
         case Constellation::Galileo: return theme::kGood;
-        case Constellation::BeiDou: return 0xFEA0;   // yellow
-        case Constellation::Qzss: return 0xC99F;     // violet
+        case Constellation::BeiDou: return theme::kYellow;
+        case Constellation::Qzss: return theme::kViolet;
         default: return theme::kText;
     }
 }

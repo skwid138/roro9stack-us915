@@ -46,6 +46,21 @@ void test_toggle_rows_flip_on_select() {
     TEST_ASSERT_FALSE(f.settings.getBool(Setting::Sound));
 }
 
+void test_the_theme_and_its_side() {
+    Fixture f;
+    int theme = f.row(SettingsMenu::Row::Theme), side = f.row(SettingsMenu::Row::ThemeLight);
+    TEST_ASSERT_EQUAL_STRING("roro9stack", f.menu.value(theme).c_str());
+    TEST_ASSERT_EQUAL(7, static_cast<int>(f.menu.choices(theme).size()));
+    TEST_ASSERT_EQUAL(0, f.menu.currentChoice(theme));
+    TEST_ASSERT_EQUAL_STRING("", f.menu.choose(theme, 2).c_str());
+    TEST_ASSERT_EQUAL_INT32(2, f.settings.getInt(Setting::Theme));
+    TEST_ASSERT_EQUAL_STRING("Dracula", f.menu.value(theme).c_str());
+    TEST_ASSERT_EQUAL_STRING("Dark", f.menu.value(side).c_str());
+    f.menu.toggle(side);
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::ThemeLight));
+    TEST_ASSERT_EQUAL_STRING("Light", f.menu.value(side).c_str());
+}
+
 void test_the_launcher_is_a_grid_or_a_list() {
     Fixture f;
     int launcher = f.row(SettingsMenu::Row::Launcher);
@@ -171,6 +186,7 @@ int main() {
     RUN_TEST(test_values_are_human_readable);
     RUN_TEST(test_toggle_rows_flip_on_select);
     RUN_TEST(test_the_launcher_is_a_grid_or_a_list);
+    RUN_TEST(test_the_theme_and_its_side);
     RUN_TEST(test_choice_rows_list_options_and_mark_the_current_one);
     RUN_TEST(test_choosing_applies_the_setting);
     RUN_TEST(test_choice_that_breaks_a_rule_is_refused_with_a_reason);

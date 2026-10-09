@@ -42,6 +42,8 @@ enum class Setting : uint8_t {
     SshPublic,        // string: its public half, the line to put in a server's authorized_keys
     SshFont,          // int: the terminal's font, 0 (smallest) to 4
     LauncherList,     // bool: the Launcher is a list of names instead of a grid of icons (issue #9)
+    Theme,            // int: the colour theme, an index into ui::palette (issue #10)
+    ThemeLight,       // bool: its light side instead of its dark one
     Count
 };
 

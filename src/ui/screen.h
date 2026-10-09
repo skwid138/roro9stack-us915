@@ -14,6 +14,8 @@ class Screen {
     // Takes over the screen while a Firmware Update is received or about to restart.
     void renderUpdate(const std::string& title, const std::string& detail, int percent);
     Canvas& canvas() { return canvas_; }
+    // The colours changed: an App that keeps what it drew has to draw it all again.
+    void invalidate() { lost_ = true; }
 
    private:
     Canvas canvas_;
