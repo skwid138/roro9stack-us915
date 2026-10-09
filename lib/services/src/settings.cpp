@@ -35,7 +35,7 @@ const Definition kDefinitions[] = {
     {"wifi_on", Kind::Bool, 1, nullptr, 0, 1},
     {"gnss_on", Kind::Bool, 1, nullptr, 0, 1},
     {"coord_dms", Kind::Bool, 0, nullptr, 0, 1},
-    {"lora_preset", Kind::Int, 0, nullptr, 0, 6},  // LongFast first
+    {"lora_preset", Kind::Int, 7, nullptr, 0, 7},  // MeshCore, after the 7 Meshtastic ones
     {"dns1", Kind::String, 0, "9.9.9.9", 7, 15},  // Quad9
     {"dns2", Kind::String, 0, "1.1.1.1", 0, 15},  // Cloudflare
     {"dns_always", Kind::Bool, 0, nullptr, 0, 1},

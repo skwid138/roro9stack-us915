@@ -14,7 +14,7 @@
 namespace roro {
 
 // The LoRa Scanner (docs/milestones/M3.md). Sniffer: the packets the radio hears, newest first,
-// with the Meshtastic header read (Q96) and a hex dump on Enter; p picks the preset (Q95), c starts
+// with the Meshtastic or MeshCore header read (Q96) and a hex dump on Enter; p picks the preset (Q95), c starts
 // or stops a Capture (Q97). The radio listens while the App is open (Q100). Tab: Sweep, the band's
 // RSSI as bars with peak hold and a waterfall (Q98); it pauses the Sniffer while shown (Q99).
 class LoraScannerApp : public App {
@@ -40,7 +40,7 @@ class LoraScannerApp : public App {
     void showSweep(bool on);
     void openDetails();
     std::string timeOf(const RadioPacket& p) const;
-    bool meshtasticSettings() const;
+    lora::Protocol protocol() const;  // whose packets the radio is set for
     void say(const std::string& text);  // a line in the footer for a few seconds
 
     RadioService& radio_;
