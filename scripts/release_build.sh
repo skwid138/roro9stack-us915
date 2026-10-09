@@ -47,7 +47,7 @@ PREVIOUS="$(git -C "$SRC" describe --tags --abbrev=0 "$VERSION^" 2>/dev/null || 
     echo
     echo "## Files"
     echo
-    echo "- \`$NAME.ota\`: the signed Update File. Copy it to \`/updates\` on the SD card and install it from Settings > Firmware or the Storage App, or push it over Wi-Fi with \`scripts/ota_push.py\`."
+    echo "- \`$NAME.ota\`: the signed Update File. Copy it to \`/updates\` on the SD card and install it from Settings > System > Firmware or the Storage App, or push it over Wi-Fi with \`scripts/ota_push.py\`."
     echo "- \`$NAME-factory.bin\`: the whole flash image, for a first install over USB at offset 0."
     echo "- \`$NAME.elf.gz\`: the symbols, to decode a crash report from this build."
     echo "- \`SHA256SUMS\`: checksums of the three."

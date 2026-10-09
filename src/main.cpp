@@ -62,6 +62,7 @@
 #include "safe_mode.h"
 #include "settings.h"
 #include "storage_paths.h"
+#include "ui/icons.h"
 #include "ui/notifier.h"
 #include "ui/screen.h"
 #include "scp_args.h"
@@ -192,6 +193,7 @@ void setup() {
     Serial.begin(115200);
 
     settings.load();
+    theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
 
     battery = new BatteryService(bus);
@@ -230,19 +232,20 @@ void setup() {
 
     apps = new AppManager(launcher);
     launcher.setManager(*apps);
-    apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus)});
-    apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService)});
-    apps->registerApp({"gnss", "GNSS", false, new GnssApp(*gnssService, settings)});
-    apps->registerApp({"gemini", "Gemini", false, new GeminiApp(*geminiService)});
-    apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService)});
-    apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *new WebShare(*storageService, *fileOps, *wifi))});
-    apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power)});
+    launcher.setSettings(settings);
+    apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus), icons::irc});
+    apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools});
+    apps->registerApp({"gnss", "GNSS", false, new GnssApp(*gnssService, settings), icons::gnss});
+    apps->registerApp({"gemini", "Gemini", false, new GeminiApp(*geminiService), icons::gemini});
+    apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService), icons::lora});
+    apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *new WebShare(*storageService, *fileOps, *wifi)), icons::storage});
+    apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes});
     sshService = new SshService(settings);
     sshApp = new SshApp(*sshService, settings, *storageService);
     scpService = new ScpService(settings, *storageService, *fileOps);
-    apps->registerApp({"ssh", "SSH", false, sshApp});
+    apps->registerApp({"ssh", "SSH", false, sshApp, icons::ssh});
     shellApp = new ShellApp(shellRun, shellProbe, shellList, shellCount, helpText(), *apps);
-    apps->registerApp({"shell", "Shell", false, shellApp});
+    apps->registerApp({"shell", "Shell", false, shellApp, icons::shell});
     shellApp->asking = [] { return scpService->asking(); };
     shellApp->answer = [](const std::string& password) { scpService->answer(password); };
     shellApp->abort = [] { scpService->cancel(); };
@@ -252,9 +255,9 @@ void setup() {
     // A long note being rewritten (issue #47): the editor waits for the card, so it draws from there.
     NoteEditor::onProgress = [](const std::string& name, int percent) { screen.renderUpdate("Saving", name, percent); };
     apps->registerApp({"system", "System", false,
-                       new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs)});
+                       new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs), icons::system});
     apps->registerApp({"settings", "Settings", false,
-                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService})});
+                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService}), icons::settings});
     apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
     apps->registerApp({"setup", "Setup", true, new SetupApp(settings, *apps)});
 
@@ -692,7 +695,7 @@ static const char* const kHelp =
     "irc start | irc stop | irc dump | irc say <buffer> <text>\n"
     "install <path.ota>   Update from SD\n"
     "update check | update list | update status | update install <tag>   the project's releases on Gitea\n"
-    "sd card | sd list | cat <path> | log <text> | burst | sound on|off | short | normal\n"
+    "sd card | sd list | cat <path> | log <text> | burst | sound on|off | theme [0-6] [light|dark] | short | normal\n"
     "Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command\n"
     "ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time\n"
     "tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one\n"
@@ -700,8 +703,8 @@ static const char* const kHelp =
     "uname   the firmware, its version and the chip it is built for\n"
     "scp [-f] [-P port] <file on the card> user@host:path | scp [-f] [-P port] user@host:path <file on the card>   one file over SSH, with this device's key or, in the Shell, a password, to a server the SSH App already trusts; -f replaces a file on the card; `cancel` stops it\n"
     "ssh user@host[:port] | ssh status | ssh stop   a terminal on another machine, in the SSH App; the password is asked there, never here\n"
-    "vpn status | vpn up [seconds] | vpn down | vpn import [path] | vpn forget | vpn auto on|off   the WireGuard tunnel (Settings > VPN); import reads /vpn/wg0.conf; with seconds, it goes down by itself\n"
-    "debug status | debug off [seconds]   the Debug Console over Wi-Fi (Settings > Debug Console); with seconds, it comes back\n"
+    "vpn status | vpn up [seconds] | vpn down | vpn import [path] | vpn forget | vpn auto on|off   the WireGuard tunnel (Settings > Network > VPN); import reads /vpn/wg0.conf; with seconds, it goes down by itself\n"
+    "debug status | debug off [seconds]   the Debug Console over Wi-Fi (Settings > System > Debug Console); with seconds, it comes back\n"
     "debug on | debug token <16 to 64 characters> | debug token new   (USB serial only) switch it on, set its token\n"
     "crash abort|wdt   crash on purpose (to test crash reports and Safe Mode)\n"
     "wifi ip ... try <seconds> | wifi ip keep   a trial IP setting: back to the previous one unless kept\n"
@@ -894,13 +897,13 @@ static void debugCommand(const String& args, bool fromSerial) {
         debugResumes = true;
         console.printf("debug: off for %lu s\n", (unsigned long)seconds);
     } else if (!fromSerial) {
-        console.println("debug: over USB serial only (or Settings > Debug Console)");
+        console.println("debug: over USB serial only (or Settings > System > Debug Console)");
     } else if (args == "on") {
         DebugConsole::switchOn(settings);
-        console.println("debug: on (the token is in Settings > Debug Console)");
+        console.println("debug: on (the token is in Settings > System > Debug Console)");
     } else if (args == "token new") {
         settings.setString(Setting::DebugToken, DebugConsole::freshToken());
-        console.println("debug: a new token (it is in Settings > Debug Console)");
+        console.println("debug: a new token (it is in Settings > System > Debug Console)");
     } else if (args.startsWith("token ")) {
         std::string token = debug::tidyToken(args.substring(6).c_str());
         bool ok = debug::validToken(token) && settings.setString(Setting::DebugToken, token);
@@ -1138,7 +1141,7 @@ static void runCommand(String line, bool fromSerial = false) {
         if (found) radioService->setPreset(p);
         console.printf("lora preset: %s\n", found ? p.name : "unknown (LongFast LongSlow MediumSlow MediumFast ShortSlow ShortFast LongMod MeshCore)");
     }
-    if (line == "gnss quiet on" || line == "gnss quiet off") {  // Settings > Pause GNSS for LoRa (issue #20)
+    if (line == "gnss quiet on" || line == "gnss quiet off") {  // Settings > GNSS and radio > Pause GNSS for LoRa (issue #20)
         settings.setBool(Setting::GnssQuietForLora, line.endsWith("on"));
         console.printf("gnss quiet: %s\n", line.endsWith("on") ? "GNSS pauses while the LoRa radio listens" : "GNSS stays on");
     }
@@ -1325,6 +1328,14 @@ static void runCommand(String line, bool fromSerial = false) {
     if (line == "wifi dns always on" || line == "wifi dns always off") {
         settings.setBool(Setting::DnsAlways, line.endsWith("on"));
         wifi->serversChanged();
+    }
+    if (line == "theme" || line.startsWith("theme ")) {  // theme [0-6] [light|dark]
+        std::string rest = line.length() > 6 ? line.substring(6).c_str() : "";
+        if (!rest.empty() && isdigit(static_cast<unsigned char>(rest[0]))) settings.setInt(Setting::Theme, rest[0] - '0');
+        if (rest.find("light") != std::string::npos) settings.setBool(Setting::ThemeLight, true);
+        if (rest.find("dark") != std::string::npos) settings.setBool(Setting::ThemeLight, false);
+        for (int t = 0; t < ui::kThemeCount; ++t)
+            console.printf("theme: %d %s%s\n", t, ui::themeName(t), t == settings.getInt(Setting::Theme) ? (settings.getBool(Setting::ThemeLight) ? " (light)" : " (dark)") : "");
     }
     if (line == "sound off") settings.setBool(Setting::Sound, false);
     if (line == "sound on") settings.setBool(Setting::Sound, true);
@@ -1565,6 +1576,15 @@ static void loopPass() {
     StatusInfo status = currentStatus();
     const Toast* toast = notifier->toasts().current(now);
     bool toastChanged = notifier->toasts().takeChanged();
+    // The theme, when the Settings (or the `theme` command) changed it: every colour is drawn again.
+    static int shownTheme = settings.getInt(Setting::Theme) * 2 + settings.getBool(Setting::ThemeLight);
+    int wantedTheme = settings.getInt(Setting::Theme) * 2 + settings.getBool(Setting::ThemeLight);
+    if (wantedTheme != shownTheme) {
+        shownTheme = wantedTheme;
+        theme::apply(ui::palette(wantedTheme / 2, wantedTheme % 2));
+        screen.invalidate();
+        redrawAfterUpdate = true;
+    }
     if (apps->takeRedraw() || toastChanged || status != lastStatus || redrawAfterUpdate) {
         lastStatus = status;
         redrawAfterUpdate = false;

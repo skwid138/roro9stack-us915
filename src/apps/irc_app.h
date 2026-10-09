@@ -26,6 +26,7 @@ class IrcApp : public App {
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
+    bool badge() const override { return irc_.totalUnread() > 0; }
 
    private:
     enum class Page { Chat, Settings };

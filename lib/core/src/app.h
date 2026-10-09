@@ -50,6 +50,10 @@ class App {
     virtual bool retainsContent() const { return false; }
     virtual void contentLost() {}
 
+    // True while something goes on in the App that is worth a look, whether it is in front or
+    // not (unread messages, a recording running): the Launcher marks its tile (issue #9).
+    virtual bool badge() const { return false; }
+
     void requestRedraw() { redraw_ = true; }
 
     bool consumeRedraw() {

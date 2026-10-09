@@ -28,6 +28,7 @@ class SshApp : public App {
     bool textEntryActive() const override { return view_ == View::Entry || (view_ == View::Session && !dialog_); }
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
+    bool badge() const override { return ssh_.active(); }
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
 

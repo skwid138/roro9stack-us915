@@ -311,7 +311,9 @@ bool SshApp::onKey(const KeyEvent& e) {
 }
 
 void SshApp::update(uint32_t nowMs) {
-    if (!message_.empty() && nowMs - messageMs_ >= kMessageMs) {
+    // nowMs was read before this pass handled its keys: a message a key just set is "later" than it,
+    // and an unsigned difference would call that 49 days old, and clear it at once.
+    if (!message_.empty() && static_cast<int32_t>(nowMs - messageMs_) >= static_cast<int32_t>(kMessageMs)) {
         message_.clear();
         requestRedraw();
     }
@@ -422,7 +424,7 @@ void SshApp::drawTerminal(Canvas& c) {
             c.setFont(&fonts::small);
             c.setTextDatum(top_right);
             c.fillRect(area.x + area.w - 5 * static_cast<int>(where.size()) - 3, area.y, 5 * static_cast<int>(where.size()) + 3, 9, theme::kAccent);
-            c.setTextColor(0x0000);
+            c.setTextColor(theme::kOnAccent);
             c.drawString(where.c_str(), area.x + area.w - 1, area.y + 1);
             c.setTextDatum(top_left);
         }

@@ -232,9 +232,9 @@ void WifiToolsApp::drawChannels(Canvas& c) {
     for (int ch = 1; ch <= 13; ch++) {
         int x = x0 + (ch - 1) * slot;
         int h = static_cast<int>(load[ch] / maxLoad * barMaxH);
-        uint16_t color = ch == best ? theme::kMessage : (ch == 1 || ch == 6 || ch == 11) ? theme::kAccent : theme::kMuted;
+        uint16_t color = ch == best ? theme::kGood : (ch == 1 || ch == 6 || ch == 11) ? theme::kAccent : theme::kMuted;
         if (h > 0) c.fillRect(x, baseY - h, slot - 4, h, color);
-        c.setTextColor(ch == best ? theme::kMessage : theme::kText);
+        c.setTextColor(ch == best ? theme::kGood : theme::kText);
         c.setTextDatum(top_center);
         c.drawString(std::to_string(ch).c_str(), x + (slot - 4) / 2, baseY + 3);
         c.setTextDatum(top_left);
@@ -265,7 +265,7 @@ void WifiToolsApp::drawTracker(Canvas& c) {
     int strength = lost ? 0 : std::min(100, std::max(0, (tracker_.latest() + 95) * 100 / 60));
     int barW = area.w - 8;
     c.drawRect(4, area.y + 60, barW, 8, theme::kMuted);
-    c.fillRect(5, area.y + 61, (barW - 2) * strength / 100, 6, theme::kMessage);
+    c.fillRect(5, area.y + 61, (barW - 2) * strength / 100, 6, theme::kGood);
 
     const int gy = area.y + 74, gh = area.h - 76;
     const auto& h = tracker_.history();

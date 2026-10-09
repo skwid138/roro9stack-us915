@@ -48,7 +48,7 @@ inline constexpr KeyHelp kText[] = {
 
 // launcher: The Launcher
 inline constexpr KeyHelp kLauncher[] = {
-    {"; .", "up, down"},
+    {"; . , /", "move"},
     {"Enter", "open the App"},
 };
 
@@ -414,8 +414,9 @@ inline constexpr KeyHelp kSystemSystem[] = {
 // settings: Settings
 inline constexpr KeyHelp kSettings[] = {
     {"; .", "up, down"},
-    {"Enter", "edit, or open the page"},
+    {"Enter", "open the group or the page, or edit"},
     {", /", "change a switch or a slider"},
+    {"`", "back to the groups"},
 };
 
 // settings-choice: Settings, a choice

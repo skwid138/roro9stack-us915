@@ -232,7 +232,7 @@ void SystemApp::drawOverview(Canvas& c) {
             const auto& h = loadHistory_[core];
             for (size_t i = 1; i < h.size(); i++) {
                 int x0 = gx + 1 + static_cast<int>((i - 1) * gw / kHistory), x1 = gx + 1 + static_cast<int>(i * gw / kHistory);
-                c.drawLine(x0, gy + gh - h.at(i - 1) * gh / 100, x1, gy + gh - h.at(i) * gh / 100, core ? theme::kMessage : theme::kAccent);
+                c.drawLine(x0, gy + gh - h.at(i - 1) * gh / 100, x1, gy + gh - h.at(i) * gh / 100, core ? theme::kGood : theme::kAccent);
             }
         }
     }
@@ -290,7 +290,7 @@ void SystemApp::drawMemory(Canvas& c) {
     struct {
         size_t bytes;
         uint16_t color;
-    } floors[] = {{GeminiService::kStartFloor, theme::kMuted}, {GeminiService::kSteadyFloor, theme::kWarning}, {GeminiService::kTransientFloor, theme::kMessage}};
+    } floors[] = {{GeminiService::kStartFloor, theme::kMuted}, {GeminiService::kSteadyFloor, theme::kWarning}, {GeminiService::kTransientFloor, theme::kGood}};
     for (auto& f : floors) {
         int kb = static_cast<int>(f.bytes / 1024), y = yOf(kb);
         for (int x = gx + 1; x < gx + gw - 1; x += 4) c.drawPixel(x, y, f.color);
@@ -335,13 +335,13 @@ void SystemApp::drawNetwork(Canvas& c) {
     for (size_t i = 0; i < kUsers; i++) {
         bool active = rateIn_[i] || rateOut_[i];
         c.setTextDatum(top_left);
-        c.setTextColor(active ? theme::kMessage : theme::kText);
+        c.setTextColor(active ? theme::kGood : theme::kText);
         c.drawString(net::userName(static_cast<net::User>(i)), 4, y);
         c.setTextDatum(top_right);
         c.setTextColor(theme::kText);
         c.drawString(net::formatTraffic(traffic_[i].in).c_str(), 124, y);
         c.drawString(net::formatTraffic(traffic_[i].out).c_str(), 168, y);
-        c.setTextColor(active ? theme::kMessage : theme::kMuted);
+        c.setTextColor(active ? theme::kGood : theme::kMuted);
         c.drawString(active ? net::formatTraffic(rateIn_[i] + rateOut_[i]).c_str() : "-", area.w - 4, y);
         y += theme::kLineHeight;
     }

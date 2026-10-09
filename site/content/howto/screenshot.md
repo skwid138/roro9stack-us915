@@ -14,5 +14,5 @@ tag = "Screen"
 
 - It needs an SD card.
 - The files are PNGs of 240 by 135 pixels, named by date and time.
-- **It refuses on Settings → Debug Console**, the page that shows the console's token: a picture of it would be a copy of the token.
+- **It refuses on Settings → System → Debug Console**, the page that shows the console's token: a picture of it would be a copy of the token.
 - From the [Shell](/guide/shell/), `screenshot 5` takes the picture five seconds later, for a screen you can't press keys on.
