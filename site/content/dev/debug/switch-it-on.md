@@ -16,7 +16,7 @@ Before version 0.12 this was a separate *Debug Build* with a token compiled in f
 
 ## On the device
 
-**Settings → Debug Console:**
+**Settings → System → Debug Console:**
 
 | Row | Does |
 |---|---|

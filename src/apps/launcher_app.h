@@ -11,7 +11,7 @@
 namespace roro {
 
 // Home screen: the visible Apps as a grid of icons, with the selected one's name under it, or as
-// a list of names (Settings > Launcher). Select opens one. An App with something going on has a
+// a list of names (Settings > Display > Launcher). Select opens one. An App with something going on has a
 // dot on its tile (App::badge, issue #9).
 class LauncherApp : public App {
    public:
