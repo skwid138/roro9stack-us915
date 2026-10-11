@@ -134,8 +134,24 @@ inline constexpr KeyHelp kWifiTracker[] = {
 
 // gnss: GNSS
 inline constexpr KeyHelp kGnss[] = {
-    {"Tab", "the position, or the sky"},
+    {"Tab", "position, sky, compass"},
     {"r", "record a Track, or stop it"},
+};
+
+// gnss-compass: GNSS, the compass
+inline constexpr KeyHelp kGnssCompass[] = {
+    {"Tab", "position, sky, compass"},
+    {"m", "mark this place"},
+    {"t", "the target: a place"},
+    {"s", "aimed at the sun: north"},
+    {"r", "record a Track, or stop it"},
+};
+
+// gnss-places: GNSS, the places
+inline constexpr KeyHelp kGnssPlaces[] = {
+    {"; .", "up, down"},
+    {"Enter", "the target"},
+    {"d  Del", "remove the place"},
 };
 
 // gemini: Gemini, a page
