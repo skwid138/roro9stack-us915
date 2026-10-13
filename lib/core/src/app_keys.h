@@ -329,6 +329,42 @@ inline constexpr KeyHelp kVpn[] = {
     {"; .", "up, down"},
 };
 
+// games: Games, the three games
+inline constexpr KeyHelp kGames[] = {
+    {"Enter", "this game"},
+    {", /", "the game before, the next"},
+};
+
+// games-pong: Games, Pong
+inline constexpr KeyHelp kGamesPong[] = {
+    {"; .", "the paddle, while held"},
+    {"Enter", "start, or start again"},
+    {"p", "pause; any key carries on"},
+    {"`", "the other games; this one waits"},
+};
+
+// games-snake: Games, Snake
+inline constexpr KeyHelp kGamesSnake[] = {
+    {"; . , /", "turn"},
+    {"Enter", "start, or start again"},
+    {"p", "pause; any key carries on"},
+    {"`", "the other games; this one waits"},
+};
+
+// games-tetris: Games, Tetris
+inline constexpr KeyHelp kGamesTetris[] = {
+    {", /", "left, right; held, it repeats"},
+    {";", "turn"},
+    {"z", "turn the other way"},
+    {".", "fall faster, while held"},
+    {"1", "drop"},
+    {"0", "the music, on or off"},
+    {"8 9", "the music, quieter, louder"},
+    {"Enter", "start, or start again"},
+    {"p", "pause; any key carries on"},
+    {"`", "the other games; this one waits"},
+};
+
 // ssh: SSH, the hosts
 inline constexpr KeyHelp kSsh[] = {
     {"Enter", "connect, open"},

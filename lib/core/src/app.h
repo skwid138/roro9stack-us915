@@ -50,6 +50,10 @@ class App {
     virtual bool retainsContent() const { return false; }
     virtual void contentLost() {}
 
+    // True while the App is in use with no key being pressed (a Game being played, issue #101):
+    // it counts as activity, so the screen neither dims nor goes off.
+    virtual bool keepsScreenOn() const { return false; }
+
     // True while something goes on in the App that is worth a look, whether it is in front or
     // not (unread messages, a recording running): the Launcher marks its tile (issue #9).
     virtual bool badge() const { return false; }
