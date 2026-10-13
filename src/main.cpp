@@ -18,6 +18,7 @@
 #include "services/ssh_service.h"
 #include "services/vpn_service.h"
 #include "services/web_share.h"
+#include "apps/games_app.h"
 #include "apps/gemini_app.h"
 #include "apps/gnss_app.h"
 #include "auto_update.h"
@@ -261,6 +262,7 @@ void setup() {
     netTools.ntpServer = []() { return settings.getString(Setting::Ntp1); };
     // A long note being rewritten (issue #47): the editor waits for the card, so it draws from there.
     NoteEditor::onProgress = [](const std::string& name, int percent) { screen.renderUpdate("Saving", name, percent); };
+    apps->registerApp({"games", "Games", false, new GamesApp(keyMapper, settings, nvs), icons::games});
     apps->registerApp({"system", "System", false,
                        new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs), icons::system});
     apps->registerApp({"settings", "Settings", false,
@@ -1611,6 +1613,14 @@ static void loopPass() {
     bus.dispatch();
     notifier->update(now);
     apps->update(now);
+    // An App in use with no key pressed (a Game being played): the screen stays lit, and it is
+    // not the quiet moment an update waits for.
+    static uint32_t keptOnMs = 0;
+    if (apps->foreground().keepsScreenOn() && now - keptOnMs >= 1000) {
+        keptOnMs = now;
+        lastKeyMs = now;
+        power->onKey(now);
+    }
     autoUpdateStep(now);
 
     if (now - lastLog > 10000) {

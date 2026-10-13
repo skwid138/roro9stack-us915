@@ -386,6 +386,50 @@ rows = [
 ]
 
 [[scope]]
+id = "games"
+title = "Games, the three games"
+rows = [
+    ["Enter", "this game"],
+    [", /", "the game before, the next"],
+]
+
+[[scope]]
+id = "games-pong"
+title = "Games, Pong"
+rows = [
+    ["; .", "the paddle, while held"],
+    ["Enter", "start, or start again"],
+    ["p", "pause; any key carries on"],
+    ["`", "the other games; this one waits"],
+]
+
+[[scope]]
+id = "games-snake"
+title = "Games, Snake"
+rows = [
+    ["; . , /", "turn"],
+    ["Enter", "start, or start again"],
+    ["p", "pause; any key carries on"],
+    ["`", "the other games; this one waits"],
+]
+
+[[scope]]
+id = "games-tetris"
+title = "Games, Tetris"
+rows = [
+    [", /", "left, right; held, it repeats"],
+    [";", "turn"],
+    ["z", "turn the other way"],
+    [".", "fall faster, while held"],
+    ["1", "drop"],
+    ["0", "the music, on or off"],
+    ["8 9", "the music, quieter, louder"],
+    ["Enter", "start, or start again"],
+    ["p", "pause; any key carries on"],
+    ["`", "the other games; this one waits"],
+]
+
+[[scope]]
 id = "ssh"
 title = "SSH, the hosts"
 rows = [
