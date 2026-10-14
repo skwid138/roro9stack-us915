@@ -21,8 +21,10 @@ namespace {
 constexpr uint32_t kFrameMs = 33;  // 30 pictures a second while a Game runs
 constexpr uint32_t kTapMs = 70;    // how long a tap moves Pong's paddle
 constexpr int kCell = 6;           // Snake's and Tetris's cells, in pixels
-const char* const kNames[3] = {"Pong", "Snake", "Tetris"};
-const char* const kBestKeys[3] = {"best_pong", "best_snake", "best_tetris"};
+const char* const kNames[5] = {"Pong", "Snake", "Tetris", "Minesweeper", "2048"};
+const char* const kBestKeys[5] = {"best_pong", "best_snake", "best_tetris", "best_mines", "best_2048"};
+constexpr int kMineCell = 12;                               // Minesweeper's cells, in pixels: a digit in each reads
+constexpr uint32_t kRunAfterMs = 220, kRunEveryMs = 60;     // a held arrow runs the cursor along
 
 // The seven pieces in the theme's seven accents: they follow the theme chosen.
 uint16_t pieceColor(uint8_t kind) {
@@ -112,7 +114,7 @@ void GamesApp::onEnter() {
 }
 
 void GamesApp::pause() {
-    if (which_ != Menu && state_[which_] == State::Playing) state_[which_] = State::Paused;
+    if (which_ != Menu && which_ != Twenty48 && state_[which_] == State::Playing) state_[which_] = State::Paused;
     quiet();
 }
 
@@ -123,6 +125,12 @@ void GamesApp::begin() {
     if (which_ == Pong) pong_.reset(new games::Pong(seed));
     else if (which_ == Snake) snake_.reset(new games::Snake(seed));
     else if (which_ == Tetris) tetris_.reset(new games::Tetris(seed));
+    else if (which_ == Mines) {
+        mines_.reset(new games::Mines(seed));
+        cursorCol_ = games::Mines::kCols / 2;
+        cursorRow_ = games::Mines::kRows / 2;
+        runDir_ = -1;
+    } else if (which_ == Twenty48) twenty48_.reset(new games::Twenty48(seed));
     state_[which_] = State::Playing;
     tune_.restart();
     newBest_ = false;
@@ -131,10 +139,12 @@ void GamesApp::begin() {
     lastMs_ = millis();
 }
 
+// `score`: what is kept as the best if it beats it. For Minesweeper it is the seconds a cleared
+// field took, where less is better, and 0 says the field was not cleared.
 void GamesApp::ended(int score) {
     state_[which_] = State::Over;
     quiet();
-    newBest_ = score > best(which_);
+    newBest_ = which_ == Mines ? score > 0 && (best(Mines) == 0 || score < best(Mines)) : score > best(which_);
     if (newBest_) {
         best_[which_] = score;
         store_.putInt(kBestKeys[which_], score);
@@ -146,8 +156,8 @@ bool GamesApp::onKey(const KeyEvent& e) {
     requestRedraw();
     if (which_ == Menu) {
         switch (e.key) {
-            case Key::Left: chosen_ = (chosen_ + 2) % 3; return true;
-            case Key::Right: chosen_ = (chosen_ + 1) % 3; return true;
+            case Key::Left: chosen_ = (chosen_ + kGames - 1) % kGames; return true;
+            case Key::Right: chosen_ = (chosen_ + 1) % kGames; return true;
             case Key::Select:
                 which_ = static_cast<Which>(chosen_);
                 lastMs_ = millis();
@@ -166,10 +176,14 @@ bool GamesApp::onKey(const KeyEvent& e) {
         setVolume(volume() + (e.ch == '9' ? 1 : -1));
         return true;
     }
-    if (e.key == Key::Back) {  // to the list; the Game waits, paused
+    if (e.key == Key::Back) {  // to the other games; this one waits
         pause();
         which_ = Menu;
         return true;
+    }
+    if (which_ == Twenty48 && state != State::Ready && state != State::Over) {  // no clock: nothing to pause or carry on
+        state = State::Playing;
+        return twenty48Key(e);
     }
     if (state == State::Ready || state == State::Over) {
         if (e.key == Key::Select) begin();
@@ -184,7 +198,48 @@ bool GamesApp::onKey(const KeyEvent& e) {
         pause();
         return true;
     }
-    return which_ == Pong ? pongKey(e) : which_ == Snake ? snakeKey(e) : tetrisKey(e);
+    return which_ == Pong ? pongKey(e) : which_ == Snake ? snakeKey(e) : which_ == Tetris ? tetrisKey(e) : minesKey(e);
+}
+
+void GamesApp::moveCursor(int dc, int dr) {
+    cursorCol_ = std::clamp(cursorCol_ + dc, 0, games::Mines::kCols - 1);
+    cursorRow_ = std::clamp(cursorRow_ + dr, 0, games::Mines::kRows - 1);
+}
+
+bool GamesApp::minesKey(const KeyEvent& e) {
+    uint8_t events = 0;
+    switch (e.key) {
+        case Key::Up: moveCursor(0, -1); break;
+        case Key::Down: moveCursor(0, 1); break;
+        case Key::Left: moveCursor(-1, 0); break;
+        case Key::Right: moveCursor(1, 0); break;
+        case Key::Select: events = mines_->dig(cursorCol_, cursorRow_); break;
+        case Key::Char:
+            if (e.ch == 'f' || e.ch == 'F') events = mines_->flag(cursorCol_, cursorRow_);
+            break;
+        default: break;
+    }
+    if (events & games::Mines::Boom) ended(0);
+    else if (events & games::Mines::Won) ended(std::max<int>(1, static_cast<int>(mines_->seconds())));
+    else if (events & games::Mines::Flagged) beep(660, 10);
+    else if (events & games::Mines::Opened) beep(880, 8);
+    return true;
+}
+
+bool GamesApp::twenty48Key(const KeyEvent& e) {
+    using Dir = games::Twenty48::Dir;
+    uint8_t events = 0;
+    switch (e.key) {
+        case Key::Up: events = twenty48_->slide(Dir::Up); break;
+        case Key::Down: events = twenty48_->slide(Dir::Down); break;
+        case Key::Left: events = twenty48_->slide(Dir::Left); break;
+        case Key::Right: events = twenty48_->slide(Dir::Right); break;
+        default: break;
+    }
+    if (events & games::Twenty48::Over) ended(static_cast<int>(twenty48_->score()));
+    else if (events & games::Twenty48::Reached) beep(1320, 250);
+    else if (events & games::Twenty48::Merged) beep(880, 10);
+    return true;
 }
 
 bool GamesApp::pongKey(const KeyEvent& e) {
@@ -241,6 +296,34 @@ void GamesApp::update(uint32_t nowMs) {
         uint8_t events = snake_->step(ms);
         if (events & Snake::Died) ended(snake_->score());
         else if (events & Snake::Ate) beep(990, 25);
+    } else if (which_ == Mines) {
+        mines_->tick(ms);
+        // An arrow held runs the cursor along, after a moment: the field is thirty cells wide.
+        static const Key kArrows[4] = {Key::Up, Key::Right, Key::Down, Key::Left};
+        int dir = -1;
+        for (int i = 0; i < 4; i++)
+            if (keys_.held(kArrows[i])) dir = i;
+        if (dir != runDir_) {
+            runDir_ = dir;
+            runMs_ = 0;
+            running_ = false;
+        } else if (dir >= 0) {
+            runMs_ += ms;
+            uint32_t wait = running_ ? kRunEveryMs : kRunAfterMs;
+            if (runMs_ >= wait) {
+                runMs_ -= wait;
+                running_ = true;
+                moveCursor(dir == 1 ? 1 : dir == 3 ? -1 : 0, dir == 0 ? -1 : dir == 2 ? 1 : 0);
+                requestRedraw();
+            }
+        }
+        if (mines_->seconds() != shownSeconds_) {
+            shownSeconds_ = mines_->seconds();
+            requestRedraw();
+        }
+        return;
+    } else if (which_ == Twenty48) {
+        return;  // it only moves when a key says so
     } else {
         TetrisInput in = tapped_;
         tapped_ = TetrisInput();
@@ -271,12 +354,15 @@ void GamesApp::help(std::vector<KeyHelp>& out) const {
         case Pong: return keys::add(out, keys::kGamesPong);
         case Snake: return keys::add(out, keys::kGamesSnake);
         case Tetris: return keys::add(out, keys::kGamesTetris);
+        case Mines: return keys::add(out, keys::kGamesMines);
+        case Twenty48: return keys::add(out, keys::kGames2048);
         default: return keys::add(out, keys::kGames);
     }
 }
 
 const char* GamesApp::helpTitle() const {
-    return which_ == Pong ? "Games: Pong" : which_ == Snake ? "Games: Snake" : which_ == Tetris ? "Games: Tetris" : nullptr;
+    static const char* const kTitles[kGames] = {"Games: Pong", "Games: Snake", "Games: Tetris", "Games: Minesweeper", "Games: 2048"};
+    return which_ == Menu ? nullptr : kTitles[which_];
 }
 
 // A box in the middle of the field: where the Game stands when it is not running.
@@ -297,13 +383,13 @@ void GamesApp::drawBanner(Canvas& c, const std::string& title, const std::string
     c.setTextDatum(top_left);
 }
 
-// The three Games as the Launcher shows Apps: an icon each, the chosen one on a cyan tile, its
+// The Games as the Launcher shows Apps: an icon each, the chosen one on a cyan tile, its
 // name under the row. A Game waiting paused has the Launcher's orange dot.
 void GamesApp::drawMenu(Canvas& c) {
     using namespace theme;
-    static const uint8_t* const kIcons[3] = {icons::pong, icons::snake, icons::tetris};
-    const int tileW = 60, tileH = 36, x0 = (kContent.w - 3 * tileW) / 2, y = kContent.y + 24;
-    for (int i = 0; i < 3; i++) {
+    static const uint8_t* const kIcons[kGames] = {icons::pong, icons::snake, icons::tetris, icons::mines, icons::twenty48};
+    const int tileW = 46, tileH = 36, x0 = (kContent.w - kGames * tileW) / 2, y = kContent.y + 24;  // five fit the width
+    for (int i = 0; i < kGames; i++) {
         int x = x0 + i * tileW, ix = x + (tileW - icons::kSize) / 2, iy = y + (tileH - icons::kSize) / 2;
         bool chosen = i == chosen_;
         if (chosen) {
@@ -313,7 +399,7 @@ void GamesApp::drawMenu(Canvas& c) {
             c.fillRect(tx, y + 4, tw, tileH - 8, kAccent);
         }
         c.drawBitmap(ix, iy, kIcons[i], icons::kSize, icons::kSize, chosen ? kFaint : kAccent);
-        if (state_[i] == State::Paused) {
+        if (state_[i] == State::Paused || (i == Twenty48 && state_[i] == State::Playing)) {  // a game is waiting
             c.fillRect(ix + icons::kSize - 6, iy - 1, 10, 10, chosen ? kAccent : kBackground);
             c.fillRect(ix + icons::kSize - 4, iy + 1, 6, 6, kWarning);
         }
@@ -324,8 +410,9 @@ void GamesApp::drawMenu(Canvas& c) {
     c.setTextColor(kText);
     c.drawString(kNames[chosen_], kContent.w / 2, y + tileH + 8);
     int b = best(w);
-    std::string under = state_[chosen_] == State::Paused ? "paused" : "";
-    if (b > 0) under += (under.empty() ? "" : ", ") + std::string(w == Pong ? "longest rally " : "best ") + std::to_string(b);
+    std::string under = state_[chosen_] == State::Paused ? "paused" : w == Twenty48 && state_[chosen_] == State::Playing ? "waiting" : "";
+    if (b > 0)
+        under += (under.empty() ? "" : ", ") + std::string(w == Pong ? "longest rally " : w == Mines ? "cleared in " : "best ") + std::to_string(b) + (w == Mines ? " s" : "");
     c.setFont(&fonts::body);
     c.setTextColor(kMuted);
     c.drawString(under.c_str(), kContent.w / 2, y + tileH + 8 + kLineHeight + 2);
@@ -437,6 +524,112 @@ void GamesApp::drawTetris(Canvas& c) {
         drawBanner(c, "Game over", newBest_ ? "a new best: " + std::to_string(tetris_->score()) : std::to_string(tetris_->lines()) + " lines");
 }
 
+// Minesweeper: the field under a line that says how it stands. No box is drawn over the field when
+// the game ends: where the mines were is what one wants to see.
+void GamesApp::drawMines(Canvas& c) {
+    using games::Mines;
+    const auto& area = theme::kContent;
+    State state = state_[GamesApp::Mines];
+    const int x0 = 0, y0 = area.y + area.h - Mines::kRows * kMineCell;
+    static const uint16_t* const kDigit[8] = {&theme::kAccent, &theme::kGood, &theme::kRed, &theme::kViolet,
+                                              &theme::kWarning, &theme::kMessage, &theme::kYellow, &theme::kText};
+    char line[40];
+    c.setFont(&fonts::body);
+    c.setTextColor(theme::kMuted);
+    int b = best(GamesApp::Mines);
+    bool lost = mines_ && mines_->phase() == Mines::Phase::Lost, won = mines_ && mines_->phase() == Mines::Phase::Won;
+    if (lost) {
+        c.setTextColor(theme::kWarning);
+        std::snprintf(line, sizeof line, "A mine. %lu s", (unsigned long)mines_->seconds());
+    } else if (won) {
+        c.setTextColor(theme::kGood);
+        if (newBest_) std::snprintf(line, sizeof line, "Cleared in %lu s: a new best", (unsigned long)mines_->seconds());
+        else std::snprintf(line, sizeof line, "Cleared in %lu s", (unsigned long)mines_->seconds());
+    } else std::snprintf(line, sizeof line, "%d mines", mines_ ? mines_->minesLeft() : Mines::kMines);
+    c.drawString(line, 2, area.y + 1);
+    c.setTextColor(theme::kMuted);
+    c.setTextDatum(top_right);
+    if (b > 0) std::snprintf(line, sizeof line, "%lu s   best %d", (unsigned long)(mines_ ? mines_->seconds() : 0), b);
+    else std::snprintf(line, sizeof line, "%lu s", (unsigned long)(mines_ ? mines_->seconds() : 0));
+    c.drawString(line, area.w - 2, area.y + 1);
+    c.setTextDatum(top_left);
+
+    c.setFont(&fonts::bold);
+    c.setTextDatum(middle_center);
+    for (int row = 0; row < Mines::kRows; row++)
+        for (int col = 0; col < Mines::kCols; col++) {
+            int x = x0 + col * kMineCell, y = y0 + row * kMineCell;
+            bool open = mines_ && mines_->open(col, row), flagged = mines_ && mines_->flagged(col, row);
+            bool mine = mines_ && mines_->mine(col, row);
+            if (lost && mine && !flagged) {  // where they were; the one dug is the bright one
+                c.fillRect(x, y, kMineCell - 1, kMineCell - 1, open ? theme::kRed : theme::kFaint);
+                c.fillCircle(x + kMineCell / 2 - 1, y + kMineCell / 2 - 1, 3, open ? theme::kText : theme::kRed);
+            } else if (!open) {
+                c.fillRect(x, y, kMineCell - 1, kMineCell - 1, theme::kFaint);
+                if (flagged) {  // a little flag on a pole; a wrong one goes pale when the game is lost
+                    uint16_t colour = lost && !mine ? theme::kMuted : theme::kWarning;
+                    c.fillTriangle(x + 4, y + 2, x + 4, y + 6, x + 8, y + 4, colour);
+                    c.drawFastVLine(x + 4, y + 2, 7, colour);
+                }
+            } else if (int n = mines_->around(col, row)) {
+                c.setTextColor(*kDigit[n - 1]);
+                c.drawString(std::to_string(n).c_str(), x + kMineCell / 2, y + kMineCell / 2);
+            }
+        }
+    c.setTextDatum(top_left);
+    if (state == State::Playing)
+        c.drawRect(x0 + cursorCol_ * kMineCell - 1, y0 + cursorRow_ * kMineCell - 1, kMineCell + 1, kMineCell + 1, theme::kText);
+    if (state == State::Ready) drawBanner(c, "Minesweeper", b > 0 ? "cleared in " + std::to_string(b) + " s" : std::to_string(Mines::kMines) + " mines");
+    else if (state == State::Paused) drawBanner(c, "Paused", "");
+}
+
+// 2048: the board in the middle, the score beside it.
+void GamesApp::drawTwenty48(Canvas& c) {
+    using games::Twenty48;
+    const auto& area = theme::kContent;
+    State state = state_[GamesApp::Twenty48];
+    const int tile = 27, gap = 3, size = 4 * tile + 5 * gap, x0 = (area.w - size) / 2, y0 = area.y;
+    c.fillRect(x0, y0, size, size, theme::kBar);
+    // A colour a power of two, round the theme's accents; the low ones are quiet.
+    static const uint16_t* const kTile[] = {&theme::kFaint, &theme::kMuted, &theme::kAccent, &theme::kGood, &theme::kYellow, &theme::kWarning,
+                                            &theme::kRed, &theme::kMessage, &theme::kViolet, &theme::kAccent, &theme::kText};
+    c.setTextDatum(middle_center);
+    for (int row = 0; row < 4; row++)
+        for (int col = 0; col < 4; col++) {
+            int x = x0 + gap + col * (tile + gap), y = y0 + gap + row * (tile + gap);
+            uint8_t p = twenty48_ ? twenty48_->power(col, row) : 0;
+            if (!p) {
+                c.fillRect(x, y, tile, tile, theme::kBackground);
+                continue;
+            }
+            c.fillRect(x, y, tile, tile, *kTile[std::min<int>(p, 11) - 1]);
+            uint32_t v = twenty48_->value(col, row);
+            c.setFont(v < 100 ? &fonts::bold : v < 10000 ? &fonts::medium : &fonts::small);
+            c.setTextColor(p == 1 ? theme::kText : theme::kBackground);
+            c.drawString(std::to_string(v).c_str(), x + tile / 2 + 1, y + tile / 2 + 1);
+        }
+    c.setTextDatum(top_left);
+    c.setFont(&fonts::body);
+    auto readout = [&](int x, int y, const char* label, uint32_t value) {
+        c.setTextColor(theme::kMuted);
+        c.drawString(label, x, y);
+        c.setTextColor(theme::kText);
+        c.drawString(std::to_string(value).c_str(), x, y + theme::kLineHeight);
+    };
+    readout(6, area.y + 4, "Score", twenty48_ ? twenty48_->score() : 0);
+    readout(x0 + size + 8, area.y + 4, "Best", static_cast<uint32_t>(best(GamesApp::Twenty48)));
+    c.setFont(&fonts::small);
+    if (state == State::Over) {
+        c.setTextColor(theme::kWarning);
+        c.drawString("No move", 6, area.y + area.h - 20);
+        c.drawString(newBest_ ? "left: a best" : "left", 6, area.y + area.h - 10);
+    } else if (twenty48_ && twenty48_->reached()) {
+        c.setTextColor(theme::kGood);
+        c.drawString("2048!", 6, area.y + area.h - 10);
+    }
+    if (state == State::Ready) drawBanner(c, "2048", best(GamesApp::Twenty48) > 0 ? "best " + std::to_string(best(GamesApp::Twenty48)) : "");
+}
+
 void GamesApp::draw(Canvas& c) {
     c.setTextDatum(top_left);
     lastDrawMs_ = millis();
@@ -444,6 +637,8 @@ void GamesApp::draw(Canvas& c) {
         case Pong: drawPong(c); break;
         case Snake: drawSnake(c); break;
         case Tetris: drawTetris(c); break;
+        case Mines: drawMines(c); break;
+        case Twenty48: drawTwenty48(c); break;
         default: drawMenu(c); break;
     }
 }

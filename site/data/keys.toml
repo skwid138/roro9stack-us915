@@ -387,7 +387,7 @@ rows = [
 
 [[scope]]
 id = "games"
-title = "Games, the three games"
+title = "Games, the games"
 rows = [
     ["Enter", "this game"],
     [", /", "the game before, the next"],
@@ -426,6 +426,26 @@ rows = [
     ["8 9", "the music, quieter, louder"],
     ["Enter", "start, or start again"],
     ["p", "pause; any key carries on"],
+    ["`", "the other games; this one waits"],
+]
+
+[[scope]]
+id = "games-mines"
+title = "Games, Minesweeper"
+rows = [
+    ["; . , /", "move; held, it runs"],
+    ["Enter", "dig; on a number, the rest"],
+    ["f", "a flag, on or off"],
+    ["p", "pause; any key carries on"],
+    ["`", "the other games; this one waits"],
+]
+
+[[scope]]
+id = "games-2048"
+title = "Games, 2048"
+rows = [
+    ["; . , /", "slide every tile that way"],
+    ["Enter", "start, or start again"],
     ["`", "the other games; this one waits"],
 ]
 
