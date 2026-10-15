@@ -329,7 +329,7 @@ inline constexpr KeyHelp kVpn[] = {
     {"; .", "up, down"},
 };
 
-// games: Games, the three games
+// games: Games, the games
 inline constexpr KeyHelp kGames[] = {
     {"Enter", "this game"},
     {", /", "the game before, the next"},
@@ -338,6 +338,8 @@ inline constexpr KeyHelp kGames[] = {
 // games-pong: Games, Pong
 inline constexpr KeyHelp kGamesPong[] = {
     {"; .", "the paddle, while held"},
+    {"0", "steer with the keys, or by tilting"},
+    {"9", "tilting the other way up"},
     {"Enter", "start, or start again"},
     {"p", "pause; any key carries on"},
     {"`", "the other games; this one waits"},
@@ -360,6 +362,33 @@ inline constexpr KeyHelp kGamesTetris[] = {
     {"1", "drop"},
     {"0", "the music, on or off"},
     {"8 9", "the music, quieter, louder"},
+    {"Enter", "start, or start again"},
+    {"p", "pause; any key carries on"},
+    {"`", "the other games; this one waits"},
+};
+
+// games-mines: Games, Minesweeper
+inline constexpr KeyHelp kGamesMines[] = {
+    {"; . , /", "move; held, it runs"},
+    {"Enter", "dig; on a number, the rest"},
+    {"f", "a flag, on or off"},
+    {"p", "pause; any key carries on"},
+    {"`", "the other games; this one waits"},
+};
+
+// games-2048: Games, 2048
+inline constexpr KeyHelp kGames2048[] = {
+    {"; . , /", "slide every tile that way"},
+    {"Enter", "start, or start again"},
+    {"`", "the other games; this one waits"},
+};
+
+// games-asteroids: Games, Asteroids
+inline constexpr KeyHelp kGamesAsteroids[] = {
+    {"lean", "turn: left or right"},
+    {", /", "turn, while held"},
+    {";", "thrust, while held"},
+    {".", "fire"},
     {"Enter", "start, or start again"},
     {"p", "pause; any key carries on"},
     {"`", "the other games; this one waits"},
