@@ -12,7 +12,7 @@
       <h1 id="hero-title">Open firmware for a <span class="accent">pocket computer.</span></h1>
     </div>
     <div>
-      <p class="lead">roro9stack is firmware for the M5Stack Cardputer ADV with the Cap LoRa-1262: a LoRa scanner that reads Meshtastic traffic, GNSS, IRC, a Gemini browser, Wi-Fi tools, notes and more.</p>
+      <p class="lead">roro9stack is firmware for the M5Stack Cardputer ADV with the Cap LoRa-1262: a LoRa scanner that reads Meshtastic and MeshCore traffic, GNSS with a compass, an SSH client, a Gemini browser, IRC, Wi-Fi tools, notes, games and more.</p>
       <div class="actions">
         <a class="btn btn-primary n-md" href="/install/">Install{% if latest %} {{ latest.tag_name }}{% endif %}</a>
         <a class="btn btn-secondary n-md" href="{{ config.extra.repo }}">Read the source</a>
@@ -55,20 +55,21 @@
 <section class="wrap" id="apps" aria-labelledby="apps-title">
   <div class="section-head">
     <span class="eyebrow">What's inside</span>
-    <h2 id="apps-title">Apps for the radio, the web and the card.</h2>
+    <h2 id="apps-title">Apps for the radio, the network, the card and the evening.</h2>
   </div>
   <div class="cards">
-    {% for a in apps.app %}
-    <article class="card n-lg{% if a.planned %} planned{% endif %}">
+    {% for a in apps.app %}{% if a.featured %}
+    <article class="card n-lg">
       <div class="ic i{{ a.icon }}" aria-hidden="true"></div>
-      <div class="card-top"><span class="tag">{{ a.tag }}</span><span class="num">{{ a.num }}</span></div>
-      <h3>{{ a.title }}</h3>
+      <div class="card-top"><span class="tag">{{ a.tag }}</span></div>
+      <h3><a class="card-link" href="/apps/#{{ a.tag | slugify }}">{{ a.title }}</a></h3>
       <p>{{ a.text }}</p>
       <span class="fact">{{ a.fact }}</span>
     </article>
-    {% endfor %}
+    {% endif %}{% endfor %}
   </div>
-  <p class="cards-note">Plus a <a class="accent-link" href="/guide/shell/">Shell</a> that runs the firmware's commands on the device, an <a class="accent-link" href="/guide/ssh/">SSH client</a> with a real terminal, a <a class="accent-link" href="/guide/vpn/">WireGuard VPN</a>, a screenshot key that works on every screen, and Settings, with its Wi-Fi and Firmware pages. Every App has a page in the <a class="accent-link" href="/guide/">user guide</a>.</p>
+  <p class="cards-more"><a class="btn btn-secondary n-md" href="/apps/">All {{ apps.app | length - 1 }} Apps, with their screens</a></p>
+  <p class="cards-note">Also on every screen: a key that lists the keys, and a key that takes a screenshot. Every App has a page in the <a class="accent-link" href="/guide/">user guide</a>.</p>
 </section>
 
 <section class="wrap" id="screens" aria-labelledby="screens-title">
