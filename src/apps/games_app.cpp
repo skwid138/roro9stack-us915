@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <M5Cardputer.h>
+#include <M5Unified.h>
 #include <esp_random.h>
 
 #include <algorithm>
@@ -21,8 +22,13 @@ namespace {
 constexpr uint32_t kFrameMs = 33;  // 30 pictures a second while a Game runs
 constexpr uint32_t kTapMs = 70;    // how long a tap moves Pong's paddle
 constexpr int kCell = 6;           // Snake's and Tetris's cells, in pixels
-const char* const kNames[5] = {"Pong", "Snake", "Tetris", "Minesweeper", "2048"};
-const char* const kBestKeys[5] = {"best_pong", "best_snake", "best_tetris", "best_mines", "best_2048"};
+const char* const kNames[6] = {"Pong", "Snake", "Tetris", "Minesweeper", "2048", "Asteroids"};
+const char* const kBestKeys[6] = {"best_pong", "best_snake", "best_tetris", "best_mines", "best_2048", "best_asteroids"};
+// Which way a lean turns the ship. The sensor's x runs to the device's right (the Compass's level
+// found that): leaning right brings it down, and that is a clockwise turn.
+constexpr float kLeanSign = -1.0f;
+constexpr float kLeanSeconds = 0.06f;  // how fast the reading follows the hand
+constexpr float kImuEvery = 0.01f;     // seconds between two readings: the sensor gives 100 a second
 constexpr int kMineCell = 12;                               // Minesweeper's cells, in pixels: a digit in each reads
 constexpr uint32_t kRunAfterMs = 220, kRunEveryMs = 60;     // a held arrow runs the cursor along
 
@@ -122,7 +128,10 @@ void GamesApp::onExit() { pause(); }
 
 void GamesApp::begin() {
     uint32_t seed = esp_random();
-    if (which_ == Pong) pong_.reset(new games::Pong(seed));
+    if (which_ == Pong) {
+        pong_.reset(new games::Pong(seed));
+        levelTilt();
+    }
     else if (which_ == Snake) snake_.reset(new games::Snake(seed));
     else if (which_ == Tetris) tetris_.reset(new games::Tetris(seed));
     else if (which_ == Mines) {
@@ -131,6 +140,11 @@ void GamesApp::begin() {
         cursorRow_ = games::Mines::kRows / 2;
         runDir_ = -1;
     } else if (which_ == Twenty48) twenty48_.reset(new games::Twenty48(seed));
+    else if (which_ == Asteroids) {
+        asteroids_.reset(new games::Asteroids(seed));
+        levelTilt();
+        fired_ = false;
+    }
     state_[which_] = State::Playing;
     tune_.restart();
     newBest_ = false;
@@ -176,6 +190,17 @@ bool GamesApp::onKey(const KeyEvent& e) {
         setVolume(volume() + (e.ch == '9' ? 1 : -1));
         return true;
     }
+    if (which_ == Pong && e.key == Key::Char && e.ch == '0') {  // the keys, or tilting: at any moment
+        pongTilt_ = pongTilt() ? 0 : 1;
+        store_.putInt("pong_tilt", pongTilt_);
+        levelTilt();  // however it is held when switched is the middle
+        return true;
+    }
+    if (which_ == Pong && e.key == Key::Char && e.ch == '9') {  // tilting the other way up
+        pongInverted_ = pongInverted() ? 0 : 1;
+        store_.putInt("pong_invert", pongInverted_);
+        return true;
+    }
     if (e.key == Key::Back) {  // to the other games; this one waits
         pause();
         which_ = Menu;
@@ -198,7 +223,7 @@ bool GamesApp::onKey(const KeyEvent& e) {
         pause();
         return true;
     }
-    return which_ == Pong ? pongKey(e) : which_ == Snake ? snakeKey(e) : which_ == Tetris ? tetrisKey(e) : minesKey(e);
+    return which_ == Pong ? pongKey(e) : which_ == Snake ? snakeKey(e) : which_ == Tetris ? tetrisKey(e) : which_ == Asteroids ? asteroidsKey(e) : minesKey(e);
 }
 
 void GamesApp::moveCursor(int dc, int dr) {
@@ -224,6 +249,45 @@ bool GamesApp::minesKey(const KeyEvent& e) {
     else if (events & games::Mines::Flagged) beep(660, 10);
     else if (events & games::Mines::Opened) beep(880, 8);
     return true;
+}
+
+bool GamesApp::asteroidsKey(const KeyEvent& e) {
+    if (e.key == Key::Down) fired_ = true;  // . fires; ; held is thrust, read in update()
+    return true;
+}
+
+void GamesApp::readTilt() {
+    if (!M5.Imu.update()) return;
+    auto data = M5.Imu.getImuData();
+    float g = std::sqrt(data.accel.x * data.accel.x + data.accel.y * data.accel.y + data.accel.z * data.accel.z);
+    if (g < 0.5f || g > 1.5f) return;  // a shake, not a lean
+    float k = std::min(1.0f, kImuEvery / kLeanSeconds);
+    lean_ += k * (data.accel.x / g - lean_);
+    pitch_ += k * (data.accel.y / g - pitch_);
+}
+
+void GamesApp::levelTilt() {
+    for (int i = 0; i < 20 && !M5.Imu.update(); i++) delay(2);  // a fresh reading
+    auto data = M5.Imu.getImuData();
+    float g = std::sqrt(data.accel.x * data.accel.x + data.accel.y * data.accel.y + data.accel.z * data.accel.z);
+    lean_ = level_ = g > 0.5f ? data.accel.x / g : 0;
+    pitch_ = pitchLevel_ = g > 0.5f ? data.accel.y / g : 0;
+}
+
+bool GamesApp::pongInverted() {
+    if (pongInverted_ < 0) {
+        int32_t stored = 0;
+        pongInverted_ = store_.getInt("pong_invert", stored) && stored == 1 ? 1 : 0;
+    }
+    return pongInverted_ == 1;
+}
+
+bool GamesApp::pongTilt() {
+    if (pongTilt_ < 0) {
+        int32_t stored = 0;
+        pongTilt_ = store_.getInt("pong_tilt", stored) && stored == 1 ? 1 : 0;  // the keys, until switched
+    }
+    return pongTilt_ == 1;
 }
 
 bool GamesApp::twenty48Key(const KeyEvent& e) {
@@ -285,8 +349,13 @@ void GamesApp::update(uint32_t nowMs) {
     lastMs_ = nowMs;
 
     if (which_ == Pong) {
-        int move = keys_.held(Key::Up) ? -1 : keys_.held(Key::Down) ? 1 : 0;
+        float move = keys_.held(Key::Up) ? -1 : keys_.held(Key::Down) ? 1 : 0;
         if (!move && static_cast<int32_t>(tapUntilMs_ - nowMs) > 0) move = tapMove_;
+        if (pongTilt()) {  // tilted: the paddle rolls to the low side, the keys still win
+            readTilt();
+            float pitch = pongInverted() ? 2 * pitchLevel_ - pitch_ : pitch_;  // the other way up: mirrored round the middle
+            if (!move) move = games::moveToward(pong_->playerY(), games::tiltTarget(pitch, pitchLevel_));
+        }
         uint8_t events = pong_->step(ms / 1000.0f, move);
         if (events & Pong::Over) ended(pong_->longestRally());
         else if (events & Pong::Point) beep(330, 120);
@@ -324,6 +393,21 @@ void GamesApp::update(uint32_t nowMs) {
         return;
     } else if (which_ == Twenty48) {
         return;  // it only moves when a key says so
+    } else if (which_ == Asteroids) {
+        games::AsteroidsInput in;
+        readTilt();
+        in.turn = kLeanSign * games::tiltTurn(lean_, level_);
+        if (keys_.held(Key::Left)) in.turn = -1;  // the arrows too, for a device on a table
+        if (keys_.held(Key::Right)) in.turn = 1;
+        in.thrust = keys_.held(Key::Up);
+        in.fire = fired_;
+        fired_ = false;
+        uint8_t events = asteroids_->step(ms / 1000.0f, in);
+        if (events & games::Asteroids::Over) ended(asteroids_->score());
+        else if (events & games::Asteroids::Died) beep(150, 300);
+        else if (events & games::Asteroids::Wave) beep(990, 120);
+        else if (events & games::Asteroids::Hit) beep(300, 30);
+        else if (events & games::Asteroids::Shot) beep(1400, 8);
     } else {
         TetrisInput in = tapped_;
         tapped_ = TetrisInput();
@@ -356,12 +440,13 @@ void GamesApp::help(std::vector<KeyHelp>& out) const {
         case Tetris: return keys::add(out, keys::kGamesTetris);
         case Mines: return keys::add(out, keys::kGamesMines);
         case Twenty48: return keys::add(out, keys::kGames2048);
+        case Asteroids: return keys::add(out, keys::kGamesAsteroids);
         default: return keys::add(out, keys::kGames);
     }
 }
 
 const char* GamesApp::helpTitle() const {
-    static const char* const kTitles[kGames] = {"Games: Pong", "Games: Snake", "Games: Tetris", "Games: Minesweeper", "Games: 2048"};
+    static const char* const kTitles[kGames] = {"Games: Pong", "Games: Snake", "Games: Tetris", "Games: Minesweeper", "Games: 2048", "Games: Asteroids"};
     return which_ == Menu ? nullptr : kTitles[which_];
 }
 
@@ -387,13 +472,13 @@ void GamesApp::drawBanner(Canvas& c, const std::string& title, const std::string
 // name under the row. A Game waiting paused has the Launcher's orange dot.
 void GamesApp::drawMenu(Canvas& c) {
     using namespace theme;
-    static const uint8_t* const kIcons[kGames] = {icons::pong, icons::snake, icons::tetris, icons::mines, icons::twenty48};
-    const int tileW = 46, tileH = 36, x0 = (kContent.w - kGames * tileW) / 2, y = kContent.y + 24;  // five fit the width
+    static const uint8_t* const kIcons[kGames] = {icons::pong, icons::snake, icons::tetris, icons::mines, icons::twenty48, icons::asteroids};
+    const int tileW = 40, tileH = 36, x0 = (kContent.w - kGames * tileW) / 2, y = kContent.y + 24;  // six fill the width
     for (int i = 0; i < kGames; i++) {
         int x = x0 + i * tileW, ix = x + (tileW - icons::kSize) / 2, iy = y + (tileH - icons::kSize) / 2;
         bool chosen = i == chosen_;
         if (chosen) {
-            int tx = ix - 6, tw = icons::kSize + 12;
+            int tw = std::min(icons::kSize + 12, tileW), tx = ix - (tw - icons::kSize) / 2;
             c.fillRect(tx + 4, y, tw - 8, tileH, kAccent);
             c.fillRect(tx + 2, y + 2, tw - 4, tileH - 4, kAccent);
             c.fillRect(tx, y + 4, tw, tileH - 8, kAccent);
@@ -440,6 +525,9 @@ void GamesApp::drawPong(Canvas& c) {
         const int b = static_cast<int>(Pong::kBall);
         c.fillRect(static_cast<int>(pong_->ballX()) - b / 2, top + static_cast<int>(pong_->ballY()) - b / 2, b, b, theme::kText);
     }
+    c.setFont(&fonts::small);
+    c.setTextColor(theme::kMuted);
+    c.drawString(!pongTilt() ? "keys" : pongInverted() ? "tilt, inverted" : "tilt", 2, top + 2);
     int b = best(Pong);
     std::string bestLine = b > 0 ? "longest rally " + std::to_string(b) : "first to 7";
     if (state == State::Ready) drawBanner(c, "Pong", bestLine);
@@ -630,6 +718,69 @@ void GamesApp::drawTwenty48(Canvas& c) {
     if (state == State::Ready) drawBanner(c, "2048", best(GamesApp::Twenty48) > 0 ? "best " + std::to_string(best(GamesApp::Twenty48)) : "");
 }
 
+// Asteroids, in outlines: the rocks, the ship, the bullets, and a line of figures along the top.
+void GamesApp::drawAsteroids(Canvas& c) {
+    using games::Asteroids;
+    const auto& area = theme::kContent;
+    State state = state_[GamesApp::Asteroids];
+    const int top = area.y;
+    if (asteroids_) {
+        for (auto& r : asteroids_->rocks()) {
+            float radius = r.radius();
+            // A rock across an edge is drawn on both sides of it, as the field wraps round.
+            for (float ox : {-Asteroids::kWidth, 0.0f, Asteroids::kWidth})
+                for (float oy : {-Asteroids::kHeight, 0.0f, Asteroids::kHeight}) {
+                    float x = r.x + ox, y = r.y + oy;
+                    if (x < -radius || x > Asteroids::kWidth + radius || y < -radius || y > Asteroids::kHeight + radius) continue;
+                    int px[8], py[8];
+                    for (int k = 0; k < 8; k++) {
+                        float a = k * 0.785398f, d = radius * r.look[k] / 255.0f;
+                        px[k] = static_cast<int>(std::lround(x + std::sin(a) * d));
+                        py[k] = top + static_cast<int>(std::lround(y - std::cos(a) * d));
+                    }
+                    for (int k = 0; k < 8; k++) c.drawLine(px[k], py[k], px[(k + 1) % 8], py[(k + 1) % 8], theme::kText);
+                }
+        }
+        for (auto& b : asteroids_->bullets()) c.fillRect(static_cast<int>(b.x), top + static_cast<int>(b.y), 2, 2, theme::kYellow);
+        // The ship: a dart pointing where it goes. Shielded, it blinks.
+        if (asteroids_->shipShown() && (!asteroids_->shielded() || (millis() / 120) % 2)) {
+            float a = asteroids_->shipAngle(), s = std::sin(a), co = std::cos(a);
+            auto at = [&](float dx, float dy, int& x, int& y) {
+                x = static_cast<int>(std::lround(asteroids_->shipX() + dx * co - dy * s));
+                y = top + static_cast<int>(std::lround(asteroids_->shipY() + dx * s + dy * co));
+            };
+            int nx, ny, lx, ly, rx, ry, bx, by;
+            at(0, -6, nx, ny);
+            at(-4, 4, lx, ly);
+            at(4, 4, rx, ry);
+            at(0, 2, bx, by);
+            c.drawLine(nx, ny, lx, ly, theme::kAccent);
+            c.drawLine(nx, ny, rx, ry, theme::kAccent);
+            c.drawLine(lx, ly, bx, by, theme::kAccent);
+            c.drawLine(rx, ry, bx, by, theme::kAccent);
+            if (asteroids_->thrusting() && (millis() / 60) % 2) {
+                int fx, fy;
+                at(0, 7, fx, fy);
+                c.drawLine(bx, by, fx, fy, theme::kWarning);
+            }
+        }
+    }
+    c.setFont(&fonts::small);
+    c.setTextColor(theme::kMuted);
+    char line[32];
+    std::snprintf(line, sizeof line, "%d", asteroids_ ? asteroids_->score() : 0);
+    c.drawString(line, 2, top + 1);
+    c.setTextDatum(top_right);
+    std::snprintf(line, sizeof line, "wave %d  ships %d", asteroids_ ? asteroids_->wave() : 1, asteroids_ ? asteroids_->lives() : Asteroids::kLives);
+    c.drawString(line, area.w - 2, top + 1);
+    c.setTextDatum(top_left);
+    int b = best(GamesApp::Asteroids);
+    if (state == State::Ready) drawBanner(c, "Asteroids", b > 0 ? "best " + std::to_string(b) : "lean to turn");
+    else if (state == State::Paused) drawBanner(c, "Paused", "");
+    else if (state == State::Over)
+        drawBanner(c, "Game over", newBest_ ? "a new best: " + std::to_string(asteroids_->score()) : std::to_string(asteroids_->score()) + ", best " + std::to_string(b));
+}
+
 void GamesApp::draw(Canvas& c) {
     c.setTextDatum(top_left);
     lastDrawMs_ = millis();
@@ -639,6 +790,7 @@ void GamesApp::draw(Canvas& c) {
         case Tetris: drawTetris(c); break;
         case Mines: drawMines(c); break;
         case Twenty48: drawTwenty48(c); break;
+        case Asteroids: drawAsteroids(c); break;
         default: drawMenu(c); break;
     }
 }

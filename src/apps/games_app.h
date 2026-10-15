@@ -5,6 +5,7 @@
 
 #include "app.h"
 #include "key_mapper.h"
+#include "asteroids.h"
 #include "key_value_store.h"
 #include "mines.h"
 #include "pong.h"
@@ -32,11 +33,11 @@ class GamesApp : public App {
     const char* helpTitle() const override;
     // A Game being played is the device in use, key or no key: the screen stays lit.
     // Not for the two that wait for a move: there a key is pressed, or nobody is playing.
-    bool keepsScreenOn() const override { return which_ <= Tetris && state_[which_] == State::Playing; }
+    bool keepsScreenOn() const override { return which_ != Menu && which_ != Mines && which_ != Twenty48 && state_[which_] == State::Playing; }
 
    private:
-    enum Which { Pong, Snake, Tetris, Mines, Twenty48, Menu };  // all but the last index the arrays
-    static constexpr int kGames = 5;
+    enum Which { Pong, Snake, Tetris, Mines, Twenty48, Asteroids, Menu };  // all but the last index the arrays
+    static constexpr int kGames = 6;
     enum class State : uint8_t { Ready, Playing, Paused, Over };
 
     void begin();  // a new game of the one chosen
@@ -54,6 +55,12 @@ class GamesApp : public App {
     bool tetrisKey(const KeyEvent& e);
     bool minesKey(const KeyEvent& e);
     bool twenty48Key(const KeyEvent& e);
+    bool asteroidsKey(const KeyEvent& e);
+    void readTilt();   // the device's lean, both ways, from the accelerometer, smoothed
+    void levelTilt();  // however it is held now is "straight on"
+    bool pongTilt();   // Pong steered by tilting (0 switches, remembered)
+    bool pongInverted();  // and the other way up (9 switches, remembered)
+    void drawAsteroids(Canvas& c);
     void moveCursor(int dc, int dr);
     void drawMines(Canvas& c);
     void drawTwenty48(Canvas& c);
@@ -68,14 +75,20 @@ class GamesApp : public App {
     KeyValueStore& store_;
     int chosen_ = 0;  // in the row of games
     Which which_ = Menu;
-    State state_[kGames] = {State::Ready, State::Ready, State::Ready, State::Ready, State::Ready};
-    int best_[kGames] = {-1, -1, -1, -1, -1};  // -1: not read from the store yet
+    State state_[kGames] = {State::Ready, State::Ready, State::Ready, State::Ready, State::Ready, State::Ready};
+    int best_[kGames] = {-1, -1, -1, -1, -1, -1};  // -1: not read from the store yet
     bool newBest_ = false;
     std::unique_ptr<games::Pong> pong_;
     std::unique_ptr<games::Snake> snake_;
     std::unique_ptr<games::Tetris> tetris_;
     std::unique_ptr<games::Mines> mines_;
     std::unique_ptr<games::Twenty48> twenty48_;
+    std::unique_ptr<games::Asteroids> asteroids_;
+    // Asteroids is steered by leaning the device left and right, Pong if asked by tilting it up and
+    // down: "level" is how it was held when the game began.
+    float lean_ = 0, level_ = 0, pitch_ = 0, pitchLevel_ = 0;
+    int pongTilt_ = -1, pongInverted_ = -1;  // -1: not read from the store yet
+    bool fired_ = false;
     // Minesweeper's cursor, and the arrow held to run it along.
     int cursorCol_ = 0, cursorRow_ = 0, runDir_ = -1;
     uint32_t runMs_ = 0, shownSeconds_ = 0;
