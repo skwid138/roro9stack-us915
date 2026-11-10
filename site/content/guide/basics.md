@@ -60,7 +60,7 @@ A strip at the top of every screen: the name of the App on the left, and on the 
 | `DBG` | The Debug Console is switched on (Settings → System → Debug Console); brighter while a PC is connected to it |
 | `REC` | A GNSS Track is being recorded |
 | `CAP` | A LoRa capture is being recorded |
-| `L` | The radio is listening; it lights up for a moment on each packet. `SW` while a Sweep runs |
+| `L` | The radio is listening, for the [mesh](/guide/mesh/) or the LoRa Scanner; it lights up for a moment on each packet. A dot after it: a mesh channel has new messages. `SW` while a Sweep runs |
 | `G` or `G12` | The GNSS receiver is searching (`G`, dim), has a 2D fix (`G`), or has a 3D fix with that many satellites (`G12`) |
 
 ## Toasts

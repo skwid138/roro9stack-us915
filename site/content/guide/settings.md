@@ -35,6 +35,8 @@ Inside a group, move with the arrows. On a toggle, a choice or a slider, left an
 |---|---|
 | **GNSS** | Switches the receiver on and off (see [GNSS](/guide/gnss/)) |
 | **Pause GNSS for LoRa** | Puts the receiver on standby while the radio listens (see [LoRa Scanner](/guide/lora-scanner/)) |
+| **Mesh** | **Listening** (the default) or **Off**: the mesh listens in the background (see [Mesh](/guide/mesh/)) |
+| **Mesh sound** | **Silent** (the default): a mesh message shows as a Notification without the tone or the LED. **On**: like any other |
 | **Coordinates** | Decimal degrees, or degrees, minutes and seconds |
 | **Probe MACs** | Whether the Wi-Fi Tools' logs of probe requests keep the addresses as they are (**Raw**) or **Pseudonymised** |
 
