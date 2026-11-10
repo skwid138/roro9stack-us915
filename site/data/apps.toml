@@ -55,6 +55,15 @@ alt = "The LoRa Scanner's Sweep: bars of signal strength from 863.0 to 870.0 MHz
 featured = true
 
 [[app]]
+tag = "Mesh"
+title = "Read the MeshCore mesh"
+text = "MeshCore heard in the background, whatever is on screen: the Public channel, hashtag channels and private ones you follow, with their unread messages, and the nodes around with how far they are. Signatures are checked; everything heard is kept on the SD card. It only listens for now."
+fact = "Receive only, for now"
+icon = 1
+screen = "mesh-channels.png"
+alt = "The Mesh App's channels: Public, and #test with one new message"
+guide = "/guide/mesh/"
+[[app]]
 tag = "Storage"
 title = "Manage the SD card"
 text = "Browse, copy, cut, rename and delete with a clipboard. Opens text, pictures, hex, captures, tracks and update files. Press w and the card is a web page in your phone's browser: upload and download with nothing to install."
@@ -129,8 +138,8 @@ alt = "Settings, in five groups: This device, Display, GNSS and radio, Network a
 
 [[app]]
 tag = "Planned"
-title = "A mesh messenger"
-text = "Sending and reading messages on a Meshtastic-compatible mesh. The radio listens today, in the LoRa Scanner; transmitting is the next step and waits for a second node to test with."
-fact = "Milestones M4 and M5 · not built yet"
+title = "Sending on the mesh"
+text = "Posting on MeshCore channels and private messages to a node, with the device's own key and within the airtime the band allows. The Mesh App reads the mesh today."
+fact = "Milestone M5 · not built yet"
 icon = 0
 planned = true

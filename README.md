@@ -6,7 +6,8 @@ A multi-app firmware for the **M5Stack Cardputer ADV** with the **Cap LoRa-1262*
 
 What it does today:
 
-- **LoRa Scanner:** every packet it hears, with the Meshtastic or MeshCore header read; a spectrum Sweep; captures for Wireshark. It listens and never transmits: the mesh messenger is the next milestone.
+- **LoRa Scanner:** every packet it hears, with the Meshtastic or MeshCore header read; a spectrum Sweep; captures for Wireshark.
+- **Mesh:** MeshCore heard in the background: Public, hashtag and private channels, the nodes around with their distance, kept on the card. Receive only: sending is the next milestone.
 - **GNSS:** position, sky view, a compass that leads back to a marked place, tracks as GPX.
 - **Gemini:** a browser, with bookmarks and pages saved for offline.
 - **IRC:** over TLS, with logs on the card.
