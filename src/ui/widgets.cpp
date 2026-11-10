@@ -61,6 +61,11 @@ void statusBar(Canvas& c, const StatusInfo& info) {
     }
     if (info.tracking) right("REC", kWarning);
     if (info.capturing) right("CAP", kWarning);
+    if (info.meshUnread && info.radio != StatusInfo::Radio::None) {  // M4, Q301: a dot after the mark
+        x -= 4;
+        c.fillRect(x, 3, 3, 3, kMessage);
+        x -= 1;
+    }
     switch (info.radio) {  // Q101: muted while listening, bright for a moment on each packet
         case StatusInfo::Radio::Listening: right("L", kBarMuted); break;
         case StatusInfo::Radio::Packet: right("L", kAccent); break;
@@ -167,7 +172,7 @@ void dialog(Canvas& c, const std::string& title, const std::string& message, con
 
 void toast(Canvas& c, const Toast& t) {
     uint16_t color = t.level == NotificationLevel::Warning   ? kWarning
-                     : t.level == NotificationLevel::Message ? kMessage
+                     : t.level == NotificationLevel::Message || t.level == NotificationLevel::Quiet ? kMessage
                                                              : kAccent;
     c.setFont(&fonts::body);
     int w = c.textWidth(t.text.c_str()) + 16;

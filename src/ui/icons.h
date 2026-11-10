@@ -14,6 +14,7 @@ extern const uint8_t gemini[128];  // gemini.png
 extern const uint8_t gnss[128];  // gnss.png
 extern const uint8_t irc[128];  // irc.png
 extern const uint8_t lora[128];  // lora.png
+extern const uint8_t mesh[128];  // mesh.png
 extern const uint8_t mines[128];  // mines.png
 extern const uint8_t notes[128];  // notes.png
 extern const uint8_t pong[128];  // pong.png

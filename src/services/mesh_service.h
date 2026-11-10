@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "event_bus.h"
 #include "mesh_log.h"
 #include "mesh_node.h"
 #include "service.h"
@@ -27,8 +28,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     static constexpr size_t kPerChannel = 50;  // Q299
     static constexpr size_t kHistoryBytes = 12 * 1024;  // all channels together, the oldest anywhere going first
 
-    MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings)
-        : radio_(radio), storage_(storage), clock_(clock), settings_(settings) {}
+    MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings, EventBus& bus)
+        : radio_(radio), storage_(storage), clock_(clock), settings_(settings), bus_(bus) {}
     const char* name() const override { return "mesh"; }
     uint32_t tickIntervalMs() const override { return 100; }
     void start() override;
@@ -38,6 +39,15 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     const mesh::MessageHistory& history() const { return history_; }
     std::vector<mesh::ChannelSpec> channels() const;
     std::vector<mesh::NodeRecord> nodes() const;
+    bool paused() const { return node_ && radio_.meshPaused(); }  // the Scanner has the radio
+    bool saving() const;  // the history goes to the card
+
+    // Unread messages (Q301): per channel, and in all. A channel being looked at has none, and its
+    // messages raise no Notification.
+    int unread(size_t channel) const { return channel < unread_.size() ? unread_[channel] : 0; }
+    int totalUnread() const;
+    void viewing(int channel);  // -1: none
+    uint32_t revision() const { return revision_; }  // changes with each message and node heard
 
     // Debug aids (Q302).
     void printStatus(Print& out) const;
@@ -67,7 +77,11 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     StorageService& storage_;
     ClockService& clock_;
     Settings& settings_;
+    EventBus& bus_;
     std::unique_ptr<mesh::MeshNode> node_;
+    std::vector<int> unread_;
+    int viewing_ = -1;
+    uint32_t revision_ = 0;
     mesh::MessageHistory history_{1, kPerChannel, kHistoryBytes};
     std::string channelText_;  // the setting last applied
     std::string channelError_;  // why it couldn't be, or ""
