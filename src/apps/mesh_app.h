@@ -63,7 +63,8 @@ class MeshApp : public App {
     std::vector<mesh::NodeRecord> nodeList_;  // as listed when the Nodes view was drawn
     mesh::NodeRecord node_;  // the one whose page is open
     LineEditor input_{80};
-    std::unique_ptr<DialogModel> dialog_;  // removing a channel
+    std::unique_ptr<DialogModel> dialog_;  // removing a channel, or a flood advert
+    bool advertDialog_ = false;           // the dialog is the flood advert's
     uint32_t shownRevision_ = 0;
     uint32_t lastDrawMs_ = 0;
     std::string message_;

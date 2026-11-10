@@ -12,6 +12,7 @@
 #include "mesh_node.h"
 #include "service.h"
 #include "services/clock_service.h"
+#include "services/gnss_service.h"
 #include "services/radio_service.h"
 #include "settings.h"
 #include "services/storage_service.h"
@@ -31,8 +32,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     static constexpr uint32_t kStartFloor = 32 * 1024;
     static constexpr uint32_t kRetryMs = 30000;
 
-    MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings, EventBus& bus)
-        : radio_(radio), storage_(storage), clock_(clock), settings_(settings), bus_(bus) {}
+    MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings, EventBus& bus,
+                GnssService& gnss)
+        : radio_(radio), storage_(storage), clock_(clock), settings_(settings), bus_(bus), gnss_(gnss) {}
     const char* name() const override { return "mesh"; }
     uint32_t tickIntervalMs() const override { return 100; }
     void start() override;
@@ -46,6 +48,11 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     std::string publicKey() const;  // hex, "" before the first key is made
 
     // The key, from USB only (Q306, as `debug token`): its 192 hex digits, or one to take instead.
+    // This device's advert (Q309): zero-hop, heard by direct neighbours only, or flood, passed on by
+    // every repeater. "" when queued, otherwise why not. One goes out by itself, zero-hop, when the
+    // mesh starts Sending with the time known.
+    std::string advertise(bool flood);
+
     std::string exportKey() const;
     std::string importKey(const std::string& hex);  // "" when taken; the mesh starts again with it
     const mesh::MessageHistory& history() const { return history_; }
@@ -75,6 +82,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     uint32_t millis() override;
     uint32_t utc() override;
     void random(uint8_t* out, size_t len) override;
+    bool send(const uint8_t* data, size_t len) override;
+    bool sendDone() override;
+    uint32_t airtimeFor(size_t len) override;
     // mesh::Listener
     void onNode(const mesh::NodeRecord& node, bool isNew) override;
     void onChannelMessage(const mesh::ChannelMessage& message) override;
@@ -92,6 +102,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     ClockService& clock_;
     Settings& settings_;
     EventBus& bus_;
+    GnssService& gnss_;
+    bool advertised_ = false;  // this start's zero-hop advert is out
+    uint32_t clockRefused_ = 0;  // packets refused for want of the time (Q308)
     std::unique_ptr<mesh::MeshNode> node_;
     std::vector<int> unread_;
     int viewing_ = -1;

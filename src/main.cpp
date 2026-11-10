@@ -235,7 +235,7 @@ void setup() {
     loraCapture = new LoraCaptureService(*radioService, *storageService, *clockService, bus);
     noiseTest = new NoiseTest(*radioService);
     services.add(*loraCapture);
-    meshService = new MeshService(*radioService, *storageService, *clockService, settings, bus);
+    meshService = new MeshService(*radioService, *storageService, *clockService, settings, bus, *gnssService);
     services.add(*meshService);
     services.add(*storageService);
     services.add(*wifi);
@@ -706,6 +706,7 @@ static const char* const kHelp =
     "mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the MeshCore mesh, receive only\n"
     "mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>\n"
     "mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening\n"
+    "mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)\n"
     "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
     "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
@@ -1124,6 +1125,10 @@ static void runCommand(String line, bool fromSerial = false) {
                 settings.setBool(Setting::MeshSend, on);
                 console.printf("mesh: %s\n", on ? "Sending" : "Listening");
             }
+        }
+        if (line == "mesh advert" || line == "mesh advert flood") {  // Q312
+            std::string why = meshService->advertise(line.endsWith("flood"));
+            if (!why.empty()) console.printf("mesh: no advert: %s\n", why.c_str());
         }
         if (line == "mesh key") {
             std::string key = meshService->publicKey();

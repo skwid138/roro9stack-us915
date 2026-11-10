@@ -15,13 +15,25 @@
 
 namespace roro::mesh {
 
-// What the node needs from the device: time and randomness.
+// What the node needs from the device: time, randomness, and a way to send.
 class Host {
    public:
     virtual ~Host() = default;
     virtual uint32_t millis() = 0;
     virtual uint32_t utc() = 0;  // seconds since 1970, or 0 while the time isn't known
     virtual void random(uint8_t* out, size_t len) = 0;
+    // A packet to transmit (M5): false when it is refused (listening only, no clock, over the
+    // hour's airtime...), and then it is dropped. Receive only unless the device says otherwise.
+    virtual bool send(const uint8_t* data, size_t len) {
+        (void)data;
+        (void)len;
+        return false;
+    }
+    virtual bool sendDone() { return true; }  // the last packet accepted has gone out
+    virtual uint32_t airtimeFor(size_t len) {  // ms on the air: upstream waits 1.5 times that for it
+        (void)len;
+        return 0;
+    }
 };
 
 // What the node tells the device about.
@@ -40,7 +52,8 @@ struct Counters {
     uint32_t replays = 0;  // of those, no newer than the last from the same node: dropped (Q296)
     uint32_t channelTexts = 0;  // channel messages not seen before
     uint32_t channelRead = 0;  // of those, on a channel the device follows
-    uint32_t sendsRefused = 0;  // upstream asked to transmit: M4 never does (Q94)
+    uint32_t sendsRefused = 0;  // upstream asked to transmit and the device said no
+    uint32_t sent = 0;  // packets handed to the radio
     uint32_t dropped = 0;  // arrived while the queue was full
     uint32_t forged() const { return adverts - verified; }
     uint32_t undecodable() const { return channelTexts - channelRead; }
@@ -49,9 +62,10 @@ struct Counters {
 namespace detail {
 
 // Upstream's chat mesh is built on references to these; they are made before it.
-class ReceiveOnlyRadio : public ::mesh::Radio {
+class HostRadio : public ::mesh::Radio {
    public:
     static constexpr size_t kQueue = 4;  // as many as the Radio Service's ring keeps for the mesh (Q313)
+    explicit HostRadio(Host& host) : host_(host) {}
     struct Frame {
         uint8_t len;
         float rssi, snr;
@@ -60,20 +74,22 @@ class ReceiveOnlyRadio : public ::mesh::Radio {
     bool push(const uint8_t* data, size_t len, float rssi, float snr);
     bool pending() const { return !queue_.empty(); }
     int recvRaw(uint8_t* bytes, int sz) override;
-    uint32_t getEstAirtimeFor(int) override { return 0; }  // nothing is sent, and receive delays are off
+    uint32_t getEstAirtimeFor(int len) override { return host_.airtimeFor(static_cast<size_t>(len)); }
     float packetScore(float, int) override { return 1; }
-    bool startSendRaw(const uint8_t*, int) override {
-        ++refused;
-        return false;
+    bool startSendRaw(const uint8_t* bytes, int len) override {
+        bool ok = host_.send(bytes, static_cast<size_t>(len));
+        ++(ok ? sent : refused);
+        return ok;
     }
-    bool isSendComplete() override { return true; }
+    bool isSendComplete() override { return host_.sendDone(); }
     void onSendFinished() override {}
     bool isInRecvMode() const override { return true; }
     float getLastRSSI() const override { return lastRssi_; }
     float getLastSNR() const override { return lastSnr_; }
-    uint32_t refused = 0;
+    uint32_t refused = 0, sent = 0;
 
    private:
+    Host& host_;
     std::deque<Frame> queue_;
     float lastRssi_ = 0, lastSnr_ = 0;
 };
@@ -112,9 +128,9 @@ class HostRng : public ::mesh::RNG {
 };
 
 struct Parts {
-    explicit Parts(Host& host) : clock(host), rtc(host), rng(host), pool(kPool) {}
+    explicit Parts(Host& host) : radio(host), clock(host), rtc(host), rng(host), pool(kPool) {}
     static constexpr int kPool = 4;  // packets upstream holds at once: nothing waits to be relayed (Q313)
-    ReceiveOnlyRadio radio;
+    HostRadio radio;
     HostClock clock;
     HostRtc rtc;
     HostRng rng;
@@ -127,7 +143,7 @@ struct Parts {
 // A MeshCore chat node that only listens (M4): upstream's BaseChatMesh, given packets the Radio
 // Service received on the mesh's settings. It checks adverts' signatures and drops replays, keeps
 // the nodes it hears (MAX_CONTACTS, the least recently heard dropped first, Q297, Q313), and reads the
-// channels it follows (Q298). It never transmits: its identity is made at start and never sent.
+// channels it follows (Q298). It transmits only through Host::send, which says when it may (M5).
 class MeshNode : private detail::Parts, public BaseChatMesh {
    public:
     MeshNode(Host& host, Listener& listener);
@@ -141,6 +157,11 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // A packet as received; false when the queue is full (the main loop fell behind).
     bool receive(const uint8_t* data, size_t len, float rssi, float snr);
     void loop();  // reads everything queued
+
+    // This device's advert (M5, Q309), signed with its key, carrying `name` and, when given, a
+    // position: zero-hop (direct neighbours only) or flood (every repeater passes it on). Queued;
+    // it goes out in loop(), if the device's send() takes it. False if no packet could be made.
+    bool advertise(bool flood, const std::string& name, bool hasPosition = false, double lat = 0, double lon = 0);
 
     void restore(const NodeRecord& node);  // from the card at start: no event
     std::vector<NodeRecord> nodes() const;  // most recently heard first

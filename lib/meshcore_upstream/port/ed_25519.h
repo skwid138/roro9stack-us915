@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
 
 namespace meshcore_port {
 
@@ -45,26 +46,35 @@ static inline void ed25519_create_keypair(unsigned char* public_key, unsigned ch
     ed25519_derive_pub(public_key, private_key);
 }
 
+// Hashed in one go, never with crypto_hash_sha512_state: the firmware links two libsodiums, and
+// ESP-IDF's, whose SHA-512 is mbedTLS's, keeps a larger state than the header declares. A state on
+// this stack was overrun (M5 step 3: "stack smashing protect failure" making the first advert).
+static inline bool ed25519_sign_hash(uint8_t out[64], const uint8_t* a, const uint8_t* b, const unsigned char* message,
+                                     size_t message_len) {
+    size_t len = (b ? 64 : 32) + message_len;
+    uint8_t* buf = new (std::nothrow) uint8_t[len];
+    if (!buf) return false;
+    std::memcpy(buf, a, 32);
+    if (b) std::memcpy(buf + 32, b, 32);
+    std::memcpy(buf + (b ? 64 : 32), message, message_len);
+    crypto_hash_sha512(out, buf, len);
+    sodium_memzero(buf, len);  // the private key's prefix was in it
+    delete[] buf;
+    return true;
+}
+
 static inline void ed25519_sign(unsigned char* signature, const unsigned char* message, size_t message_len,
                                 const unsigned char* public_key, const unsigned char* private_key) {
     if (sodium_init() < 0) return;
     uint8_t hash[64], r[32], k[32];
-    crypto_hash_sha512_state h;
 
     // r = H(prefix || M) mod L, and R = rB.
-    crypto_hash_sha512_init(&h);
-    crypto_hash_sha512_update(&h, private_key + 32, 32);
-    crypto_hash_sha512_update(&h, message, message_len);
-    crypto_hash_sha512_final(&h, hash);
+    if (!ed25519_sign_hash(hash, private_key + 32, nullptr, message, message_len)) return;
     meshcore_port::reduce(r, hash);
     crypto_scalarmult_ed25519_base_noclamp(signature, r);
 
     // k = H(R || A || M) mod L, and S = r + k a mod L.
-    crypto_hash_sha512_init(&h);
-    crypto_hash_sha512_update(&h, signature, 32);
-    crypto_hash_sha512_update(&h, public_key, 32);
-    crypto_hash_sha512_update(&h, message, message_len);
-    crypto_hash_sha512_final(&h, hash);
+    if (!ed25519_sign_hash(hash, signature, public_key, message, message_len)) return;
     meshcore_port::reduce(k, hash);
     uint8_t ka[32];
     crypto_core_ed25519_scalar_mul(ka, k, private_key);
