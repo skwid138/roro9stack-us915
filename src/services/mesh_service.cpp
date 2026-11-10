@@ -1,0 +1,276 @@
+#include "services/mesh_service.h"
+
+#include <Arduino.h>
+#include <SD.h>
+#include <esp_random.h>
+
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <new>
+
+#include "platform/console.h"
+#include "radio_plan.h"
+
+namespace roro {
+
+namespace {
+
+constexpr const char* kNodesFile = "/mesh/nodes.log";
+constexpr size_t kNodesRead = 256;  // distinct nodes kept while reading the card; the best go to RAM
+
+bool onMeshSettings(const lora::RxInfo& rx) {
+    lora::RadioSettings m = lora::meshSettings();
+    return rx.frequencyHz == m.frequencyHz && rx.bandwidthKHz == m.bwKHz && rx.spreadingFactor == m.sf &&
+           rx.syncWord == m.syncWord;
+}
+
+std::string ago(uint32_t heardUtc, int64_t now) {
+    if (!heardUtc || now < 0) return "?";
+    int64_t s = now - heardUtc;
+    if (s < 0) s = 0;
+    char out[16];
+    if (s < 120) std::snprintf(out, sizeof out, "%llds", (long long)s);
+    else if (s < 7200) std::snprintf(out, sizeof out, "%lldm", (long long)(s / 60));
+    else if (s < 172800) std::snprintf(out, sizeof out, "%lldh", (long long)(s / 3600));
+    else std::snprintf(out, sizeof out, "%lldd", (long long)(s / 86400));
+    return out;
+}
+
+}  // namespace
+
+void MeshService::start() {
+    if (settings_.getBool(Setting::MeshEnabled)) enable();
+}
+
+void MeshService::enable() {
+    if (node_ || !radio_.present()) return;
+    node_.reset(new (std::nothrow) mesh::MeshNode(*this, *this));
+    if (!node_) {
+        console.println("mesh: not enough memory to start");
+        return;
+    }
+    node_->begin();
+    channelText_.clear();
+    applyChannels();
+    readSeq_ = radio_.received();  // from now on
+    restored_ = false;
+    loadDone_ = false;
+    loaded_.clear();
+    storage_.runJob([this]() { loadNodes(); });
+    radio_.listen(RadioService::Mesh, true);
+    console.println("mesh: listening (MeshCore, receive only)");
+}
+
+void MeshService::disable() {
+    if (!node_) return;
+    radio_.listen(RadioService::Mesh, false);
+    node_.reset();
+    history_.reset(1);
+    console.println("mesh: off");
+}
+
+void MeshService::applyChannels() {
+    const std::string& text = settings_.getString(Setting::MeshChannels);
+    channelText_ = text;
+    std::vector<mesh::ChannelSpec> list;
+    if (!mesh::parseChannelList(text, list, &channelError_)) {
+        console.printf("mesh: the channel list can't be used (%s): Public only\n", channelError_.c_str());
+        list = {mesh::publicChannel()};
+    } else {
+        channelError_.clear();
+    }
+    node_->setChannels(list);
+    history_.reset(list.size());
+}
+
+// nodes.log has a line per advert; the newest for each node wins, and the most recently heard of
+// them (as many as upstream's table holds) are given to the node.
+void MeshService::loadNodes() {
+    std::map<std::string, mesh::NodeRecord> found;
+    File f = SD.open(kNodesFile, FILE_READ);
+    if (f) {
+        std::string line;
+        while (f.available()) {
+            int c = f.read();
+            if (c < 0) break;
+            if (c != '\n') {
+                if (line.size() < 300) line += static_cast<char>(c);
+                continue;
+            }
+            mesh::NodeRecord n;
+            if (mesh::parseNodeLine(line, n)) {
+                std::string key = n.keyHex();
+                auto it = found.find(key);
+                if (it == found.end() || it->second.advertTimestamp <= n.advertTimestamp) found[key] = n;
+                if (found.size() > kNodesRead) {  // forget the least recently heard
+                    auto oldest = std::min_element(found.begin(), found.end(), [](const auto& a, const auto& b) {
+                        return a.second.heardUtc < b.second.heardUtc;
+                    });
+                    found.erase(oldest);
+                }
+            }
+            line.clear();
+        }
+        f.close();
+    }
+    std::vector<mesh::NodeRecord> out;
+    for (auto& kv : found) out.push_back(kv.second);
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.heardUtc > b.heardUtc; });
+    if (out.size() > MAX_CONTACTS) out.resize(MAX_CONTACTS);
+    std::reverse(out.begin(), out.end());  // oldest first: upstream fills its table in order
+    loaded_ = std::move(out);
+    loadDone_.store(true, std::memory_order_release);
+}
+
+void MeshService::tick(uint32_t nowMs) {
+    (void)nowMs;
+    bool want = settings_.getBool(Setting::MeshEnabled);
+    if (want && !node_) enable();
+    if (!want && node_) disable();
+    if (!node_) return;
+    if (settings_.getString(Setting::MeshChannels) != channelText_) applyChannels();
+    if (!restored_ && loadDone_.load(std::memory_order_acquire)) {
+        for (const mesh::NodeRecord& n : loaded_) node_->restore(n);
+        if (!loaded_.empty()) console.printf("mesh: %u nodes from the card\n", (unsigned)loaded_.size());
+        loaded_.clear();
+        loaded_.shrink_to_fit();
+        restored_ = true;
+    }
+    readRadio();
+    node_->loop();
+}
+
+void MeshService::readRadio() {
+    uint32_t newest = radio_.received();
+    if (newest - readSeq_ > radio_.ringSize()) readSeq_ = newest - radio_.ringSize();  // the rest has left the ring
+    for (uint32_t seq = readSeq_ + 1; seq <= newest; ++seq) {
+        RadioPacket p;
+        if (!radio_.packet(seq, p)) continue;
+        if (!p.crcOk) {
+            ++badCrc_;
+            continue;
+        }
+        if (!onMeshSettings(p.rx)) {  // the Scanner's, on other settings
+            ++wrongSettings_;
+            continue;
+        }
+        node_->receive(p.data, p.len, p.rx.rssi, p.rx.snr);
+    }
+    readSeq_ = newest;
+}
+
+uint32_t MeshService::millis() { return ::millis(); }
+
+uint32_t MeshService::utc() {
+    int64_t t = clock_.utcNow();
+    return t > 0 ? static_cast<uint32_t>(t) : 0;
+}
+
+void MeshService::random(uint8_t* out, size_t len) { esp_fill_random(out, len); }
+
+void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
+    storage_.appendLine(kNodesFile, mesh::formatNodeLine(node));
+    ++nodesSaved_;
+    if (echo_ || isNew)
+        console.printf("mesh: %s %s \"%s\" (%s), %d dBm, SNR %.1f, %u hops%s\n", isNew ? "new node" : "node",
+                       node.shortKey().c_str(), node.name.c_str(), mesh::nodeTypeName(node.type), node.rssi, node.snr,
+                       node.hops, node.hasLocation ? ", with a position" : "");
+}
+
+void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
+    history_.add(message);
+    std::vector<mesh::ChannelSpec> list = node_->channels();
+    if (message.channel < list.size()) {
+        storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[message.channel]),
+                            mesh::formatMessageLine(message));
+        ++messagesSaved_;
+        if (echo_)
+            console.printf("mesh: [%s] %s (%d dBm, %u hops)\n", list[message.channel].name.c_str(), message.text.c_str(),
+                           message.rssi, message.hops);
+    }
+}
+
+std::vector<mesh::ChannelSpec> MeshService::channels() const {
+    if (node_) return node_->channels();
+    std::vector<mesh::ChannelSpec> list;
+    if (!mesh::parseChannelList(settings_.getString(Setting::MeshChannels), list)) list = {mesh::publicChannel()};
+    return list;
+}
+
+std::vector<mesh::NodeRecord> MeshService::nodes() const {
+    return node_ ? node_->nodes() : std::vector<mesh::NodeRecord>{};
+}
+
+std::string MeshService::addChannel(const std::string& name, const std::string& secretHex) {
+    std::vector<mesh::ChannelSpec> list = channels();
+    mesh::ChannelSpec c;
+    std::string why;
+    bool ok = secretHex.empty() ? mesh::hashtagChannel(name, c, &why) : mesh::privateChannel(name, secretHex, c, &why);
+    if (!ok) return why;
+    for (const auto& have : list)
+        if (have.name == c.name) return "there is already a channel " + c.name;
+    if (list.size() >= mesh::kMaxChannels) return "8 channels at most, Public included";
+    list.push_back(c);
+    if (!settings_.setString(Setting::MeshChannels, mesh::formatChannelList(list))) return "the list is too long to keep";
+    return "";
+}
+
+std::string MeshService::removeChannel(const std::string& name) {
+    if (name == mesh::ChannelSpec::kPublicName) return "Public stays";
+    std::vector<mesh::ChannelSpec> list = channels();
+    auto it = std::find_if(list.begin(), list.end(), [&](const auto& c) { return c.name == name; });
+    if (it == list.end()) return "there is no channel " + name;
+    list.erase(it);
+    settings_.setString(Setting::MeshChannels, mesh::formatChannelList(list));
+    return "";
+}
+
+void MeshService::printStatus(Print& out) const {
+    if (!node_) {
+        out.printf("mesh: off%s\n", radio_.present() ? " (Settings > Mesh)" : ", no radio");
+        return;
+    }
+    mesh::Counters c = node_->counters();
+    out.printf("mesh: listening on MeshCore, receive only%s\n",
+               radio_.meshPaused() ? "; PAUSED, the Scanner has the radio" : "");
+    out.printf("mesh: %lu packets, %lu not MeshCore's settings, %lu bad CRC, %lu dropped (queue full)\n",
+               (unsigned long)c.packets, (unsigned long)wrongSettings_, (unsigned long)badCrc_, (unsigned long)c.dropped);
+    out.printf("mesh: adverts %lu, verified %lu, forged %lu, replays %lu\n", (unsigned long)c.adverts,
+               (unsigned long)c.verified, (unsigned long)c.forged(), (unsigned long)c.replays);
+    out.printf("mesh: channel messages %lu, read %lu, on channels not followed %lu\n", (unsigned long)c.channelTexts,
+               (unsigned long)c.channelRead, (unsigned long)c.undecodable());
+    out.printf("mesh: %u nodes in RAM (at most %d); sends refused %lu\n", (unsigned)node_->nodes().size(), MAX_CONTACTS,
+               (unsigned long)c.sendsRefused);
+    StorageState card = storage_.state();
+    out.printf("mesh: history %s; %lu node lines and %lu messages written this session; %u B of messages in RAM\n",
+               card.present ? (card.logsAllowed ? "on the card, /mesh/" : "NOT SAVED: the card is over 90 % full")
+                            : "NOT SAVED: no card",
+               (unsigned long)nodesSaved_, (unsigned long)messagesSaved_, (unsigned)history_.bytes());
+    if (!channelError_.empty()) out.printf("mesh: the channel list can't be used: %s\n", channelError_.c_str());
+}
+
+void MeshService::printNodes(Print& out) const {
+    std::vector<mesh::NodeRecord> all = nodes();
+    if (all.empty()) return (void)out.println("mesh: no nodes heard yet");
+    int64_t now = clock_.utcNow();
+    for (const mesh::NodeRecord& n : all) {
+        out.printf("%s %-9s %5s ago %4d dBm %5.1f dB %2u hops", n.shortKey().c_str(), mesh::nodeTypeName(n.type),
+                   ago(n.heardUtc, now).c_str(), n.rssi, n.snr, n.hops);
+        if (n.hasLocation) out.printf(" %.4f,%.4f", n.lat / 1e6, n.lon / 1e6);
+        out.printf("  %s\n", n.name.c_str());
+    }
+}
+
+void MeshService::printChannels(Print& out) const {
+    std::vector<mesh::ChannelSpec> list = channels();
+    for (size_t i = 0; i < list.size(); ++i) {
+        const mesh::ChannelSpec& c = list[i];
+        size_t kept = i < history_.channels() ? history_.of(i).size() : 0;
+        out.printf("%u %-20s hash %02x, %s, %u messages in RAM, /mesh/%s\n", (unsigned)i, c.name.c_str(),
+                   mesh::channelHash(c.secret), c.isPublic() ? "public" : c.isHashtag() ? "hashtag" : "private",
+                   (unsigned)kept, mesh::channelFileName(c).c_str());
+    }
+}
+
+}  // namespace roro

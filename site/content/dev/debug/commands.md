@@ -22,7 +22,8 @@ log level <0-5>   ESP-IDF log level (0 none ... 5 verbose)
 ls [folder] | du <path> | mkdir <path> | rm [-r] [-f] <path> | cp [-f] <from> <to> | mv [-f] <from> <to> | cancel   the SD card, with the Storage App's rules (rm -r for a folder; -f: the Shell doesn't ask; * and ? in a name: /notes/*.txt)
 screenshot [seconds]   the screen as a PNG in /screenshots on the card, now or after a pause
 lora probe | lora status | lora rx on|off | lora preset <name>   the LoRa radio, receive only; a Meshtastic preset (LongFast...) or MeshCore
-lora mesh on|off    listen as the mesh would: MeshCore, paused while the Scanner is elsewhere
+mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the MeshCore mesh, receive only
+mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>
 lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)
 lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)
 lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)
@@ -105,7 +106,11 @@ In **Safe Mode** (see [Crashes and Safe Mode](/dev/debug/crashes/)) only a few r
 | `lora probe` | Finds the radio: chip, oscillator, antenna switch, DIO1 interrupt, noise floor |
 | `lora status` | Radio settings, who's listening, packet and error counters, noise floor, task stack |
 | `lora rx on` / `lora rx off` | Listens and prints each packet on the console |
-| `lora mesh on` / `lora mesh off` | Holds the radio as the Mesh Service will (M4): MeshCore, shared with the Scanner on the same settings, paused while it is elsewhere or sweeping |
+| `mesh status` | The mesh (M4): listening or paused, packets, adverts verified, forged and replayed, channel messages read and not, nodes in RAM, where the history goes |
+| `mesh nodes` | The nodes heard, most recent first: key, kind, when, RSSI, SNR, hops, position, name |
+| `mesh channels` / `mesh channel add #name` / `mesh channel add <name><TAB><32 hex digits>` / `mesh channel remove <name>` | The channels followed besides Public: hashtag ones by name, private ones with their secret |
+| `mesh rx on` / `mesh rx off` | Each node and message on the console as it is heard |
+| `mesh on` / `mesh off` | Settings > Mesh: the Mesh Service listens in the background (on by default) |
 | `lora preset <name>` / `lora custom <MHz> <BW kHz> <SF> <CR> <sync hex> [preamble]` | Receive settings: a Meshtastic preset or `MeshCore`, or anything else (`lora custom 868.1 125 7 5 34 8` for LoRaWAN) |
 | `lora capture start` / `lora capture stop` | A LoRa Capture, as `c` in the App |
 | `lora sweep on [from MHz] [to MHz] [step kHz]` / `lora sweep off` / `lora sweep dump` | Sweep a band (863 870 100 by default), with a summary every 2 s (floor, strongest, peaks), or print the latest pass |

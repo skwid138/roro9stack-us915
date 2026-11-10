@@ -1,0 +1,85 @@
+#pragma once
+
+#include <Print.h>
+
+#include <atomic>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "mesh_log.h"
+#include "mesh_node.h"
+#include "service.h"
+#include "services/clock_service.h"
+#include "services/radio_service.h"
+#include "settings.h"
+#include "services/storage_service.h"
+
+namespace roro {
+
+// The MeshCore mesh, listening (docs/milestones/M4.md, ADR 0011). While Settings > Mesh is on (the
+// default, Q290) it holds the radio on MeshCore's settings (Q292), hands what it hears to a
+// receive-only chat node (lib/mesh), keeps the nodes and the channels' messages on the card under
+// /mesh/ (Q299), and the newest in RAM. It never transmits (Q94).
+class MeshService : public Service, private mesh::Host, private mesh::Listener {
+   public:
+    static constexpr const char* kFolder = "/mesh";
+    static constexpr size_t kPerChannel = 50;  // Q299
+    static constexpr size_t kHistoryBytes = 12 * 1024;  // all channels together, the oldest anywhere going first
+
+    MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings)
+        : radio_(radio), storage_(storage), clock_(clock), settings_(settings) {}
+    const char* name() const override { return "mesh"; }
+    uint32_t tickIntervalMs() const override { return 100; }
+    void start() override;
+    void tick(uint32_t nowMs) override;
+
+    bool running() const { return node_ != nullptr; }
+    const mesh::MessageHistory& history() const { return history_; }
+    std::vector<mesh::ChannelSpec> channels() const;
+    std::vector<mesh::NodeRecord> nodes() const;
+
+    // Debug aids (Q302).
+    void printStatus(Print& out) const;
+    void printNodes(Print& out) const;
+    void printChannels(Print& out) const;
+    void setEcho(bool on) { echo_ = on; }
+    // The channel list, as Settings keeps it: "" when it changed, otherwise why it can't.
+    std::string addChannel(const std::string& name, const std::string& secretHex);
+    std::string removeChannel(const std::string& name);
+
+   private:
+    // mesh::Host
+    uint32_t millis() override;
+    uint32_t utc() override;
+    void random(uint8_t* out, size_t len) override;
+    // mesh::Listener
+    void onNode(const mesh::NodeRecord& node, bool isNew) override;
+    void onChannelMessage(const mesh::ChannelMessage& message) override;
+
+    void enable();
+    void disable();
+    void applyChannels();
+    void loadNodes();  // on the storage task
+    void readRadio();
+
+    RadioService& radio_;
+    StorageService& storage_;
+    ClockService& clock_;
+    Settings& settings_;
+    std::unique_ptr<mesh::MeshNode> node_;
+    mesh::MessageHistory history_{1, kPerChannel, kHistoryBytes};
+    std::string channelText_;  // the setting last applied
+    std::string channelError_;  // why it couldn't be, or ""
+    uint32_t readSeq_ = 0;  // the radio's last packet handed over
+    uint32_t wrongSettings_ = 0;  // packets heard while the Scanner had the radio elsewhere
+    uint32_t badCrc_ = 0;
+    uint32_t nodesSaved_ = 0, messagesSaved_ = 0;
+    bool echo_ = false;
+    // Nodes read from the card, handed from the storage task to the main loop.
+    std::vector<mesh::NodeRecord> loaded_;
+    std::atomic<bool> loadDone_{false};
+    bool restored_ = false;
+};
+
+}  // namespace roro
