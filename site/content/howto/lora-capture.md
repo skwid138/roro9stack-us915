@@ -6,7 +6,7 @@ weight = 6
 tag = "LoRa Scanner"
 +++
 
-The radio only **listens**: nothing is transmitted. You need the **Cap LoRa-1262** and an **SD card**.
+The Scanner only **listens**: it transmits nothing (the [mesh](/guide/mesh/), on Sending, is what transmits). You need the **Cap LoRa-1262** and an **SD card**.
 
 1. **Open the LoRa Scanner.** The Status Bar shows `L` while the radio listens.
 2. **Pick a preset with <kbd>p</kbd>.** The Scanner offers MeshCore (the default) and the 7 Meshtastic presets allowed in EU868.

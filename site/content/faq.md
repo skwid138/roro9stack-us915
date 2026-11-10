@@ -59,7 +59,7 @@ Yes: it is [open source](https://git.twis.la/twisla/roro9stack) (GPL-3.0). The d
 
 ## Why does IRC disconnect when I update, or when I open a Gemini page?
 
-A secure connection takes about 52 KB of the 107 KB the device has, and IRC's takes about 40 KB. Both together do not always fit, and the mesh, listening in the background, takes about 12 KB more. See [When a connection says "not enough memory"](/howto/not-enough-memory/).
+A secure connection takes about 52 KB of the 107 KB the device has, and IRC's takes about 40 KB. Both together do not always fit, and the mesh, running in the background, takes about 16 KB more. See [When a connection says "not enough memory"](/howto/not-enough-memory/).
 
 ## Can it use a VPN?
 
