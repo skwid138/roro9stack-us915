@@ -263,17 +263,17 @@ void test_channels_read() {
     TEST_ASSERT_EQUAL_size_t(2, f.events.messages.size());
 }
 
-void test_fifty_nodes_least_recently_heard_dropped() {
+void test_table_full_least_recently_heard_dropped() {  // MAX_CONTACTS: 24 (Q313)
     Fixture f;
     std::vector<::mesh::LocalIdentity> ids;
-    for (int i = 0; i < 51; ++i) {
+    for (int i = 0; i <= MAX_CONTACTS; ++i) {
         ids.emplace_back(&f.rng);
         f.host.now += 10;
         f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
     }
     std::vector<NodeRecord> all = f.node.nodes();
-    TEST_ASSERT_EQUAL_size_t(50, all.size());
-    TEST_ASSERT_EQUAL_STRING("Node 50", all.front().name.c_str());  // most recently heard first
+    TEST_ASSERT_EQUAL_size_t(MAX_CONTACTS, all.size());
+    TEST_ASSERT_EQUAL_STRING(("Node " + std::to_string(MAX_CONTACTS)).c_str(), all.front().name.c_str());  // most recently heard first
     for (const NodeRecord& n : all) TEST_ASSERT_TRUE(n.name != "Node 0");
     TEST_ASSERT_EQUAL_UINT32(0, f.node.counters().sendsRefused);
 }
@@ -306,12 +306,12 @@ void test_queue_full() {
     Fixture f;
     ::mesh::LocalIdentity alice(&f.rng);
     auto raw = advert(alice, 1000, "Alice");
-    for (int i = 0; i < 8; ++i) TEST_ASSERT_TRUE(f.node.receive(raw.data(), raw.size(), -90, 5));
+    for (size_t i = 0; i < detail::ReceiveOnlyRadio::kQueue; ++i) TEST_ASSERT_TRUE(f.node.receive(raw.data(), raw.size(), -90, 5));
     TEST_ASSERT_FALSE(f.node.receive(raw.data(), raw.size(), -90, 5));
     TEST_ASSERT_EQUAL_UINT32(1, f.node.counters().dropped);
     f.node.loop();  // all read in one go
     TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
-    TEST_ASSERT_EQUAL_UINT32(8, f.node.counters().packets);
+    TEST_ASSERT_EQUAL_UINT32(detail::ReceiveOnlyRadio::kQueue, f.node.counters().packets);
 }
 
 int main() {
@@ -323,7 +323,7 @@ int main() {
     RUN_TEST(test_advert_kept_and_updated);
     RUN_TEST(test_replay_and_forgery_dropped);
     RUN_TEST(test_channels_read);
-    RUN_TEST(test_fifty_nodes_least_recently_heard_dropped);
+    RUN_TEST(test_table_full_least_recently_heard_dropped);
     RUN_TEST(test_restored_nodes);
     RUN_TEST(test_queue_full);
     return UNITY_END();

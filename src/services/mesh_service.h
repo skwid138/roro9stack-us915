@@ -26,7 +26,10 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
    public:
     static constexpr const char* kFolder = "/mesh";
     static constexpr size_t kPerChannel = 50;  // Q299
-    static constexpr size_t kHistoryBytes = 12 * 1024;  // all channels together, the oldest anywhere going first
+    static constexpr size_t kHistoryBytes = 4 * 1024;  // all channels together, the oldest anywhere going first (Q313)
+    // Free heap the mesh needs to start: after taking its ~12 KB, 20 KB are left for the rest (Q86, Q314).
+    static constexpr uint32_t kStartFloor = 32 * 1024;
+    static constexpr uint32_t kRetryMs = 30000;
 
     MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings, EventBus& bus)
         : radio_(radio), storage_(storage), clock_(clock), settings_(settings), bus_(bus) {}
@@ -36,6 +39,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void tick(uint32_t nowMs) override;
 
     bool running() const { return node_ != nullptr; }
+    bool waitingForMemory() const { return !node_ && short_; }  // on, but too little free heap to start (Q314)
     const mesh::MessageHistory& history() const { return history_; }
     std::vector<mesh::ChannelSpec> channels() const;
     std::vector<mesh::NodeRecord> nodes() const;
@@ -67,7 +71,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void onNode(const mesh::NodeRecord& node, bool isNew) override;
     void onChannelMessage(const mesh::ChannelMessage& message) override;
 
-    void enable();
+    void enable(uint32_t nowMs);
     void disable();
     void applyChannels();
     void loadNodes();  // on the storage task
@@ -94,6 +98,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     std::vector<mesh::NodeRecord> loaded_;
     std::atomic<bool> loadDone_{false};
     bool restored_ = false;
+    uint32_t lastTryMs_ = 0;
+    bool short_ = false;  // the last try found too little memory: said once, retried quietly
 };
 
 }  // namespace roro
