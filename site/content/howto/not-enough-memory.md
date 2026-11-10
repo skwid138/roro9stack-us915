@@ -8,7 +8,7 @@ tag = "Memory"
 
 ## What you see
 
-Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or SSH says *Not enough memory: close IRC or a Gemini page*, or IRC says *not enough memory: close the SSH session*. Or an update check or install makes IRC disconnect for a moment.
+Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or SSH says *Not enough memory: close IRC or a Gemini page*, or IRC says *not enough memory (40 KB free, 60 KB needed): close SSH, the Scanner or the mesh*, or the Mesh App says *Waiting for memory*. Or an update check or install makes IRC disconnect for a moment.
 
 ## What to do
 
@@ -30,6 +30,8 @@ Small next to a secure connection, but they add up when memory is already short:
 | A note open in the editor, whatever its size | 17 KB |
 | Sharing the card with a browser | 13 KB |
 | The Shell | 7 KB |
+| The [mesh](/guide/mesh/), listening in the background | about 12 KB: **Settings → GNSS and radio → Mesh** off gives it back. It starts only with 32 KB free |
+| A LoRa capture, or the LoRa Scanner open | 7 KB more, for its list of 32 packets |
 | The VPN tunnel | under 2 KB |
 | Showing a PNG | one free block of 32 KB, while it is decoded |
 

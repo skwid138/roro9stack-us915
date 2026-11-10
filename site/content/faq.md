@@ -12,11 +12,11 @@ Press **<kbd>Fn</kbd> + <kbd>h</kbd>**, on any screen: it lists the keys that wo
 
 ## Can I send messages over the mesh?
 
-**Not yet.** The LoRa Scanner **listens** to Meshtastic or MeshCore traffic and shows what it hears, but nothing is transmitted. A mesh messenger is the goal and is planned in two milestones, one for receiving and one for transmitting; it waits for a second node to test against.
+**Not yet: it reads them.** The [Mesh App](/guide/mesh/) follows **MeshCore** channels (Public, hashtag channels, private ones whose key you have) and lists the nodes around, but nothing is transmitted. Sending, with the device's own key and within the airtime the band allows, is the next milestone.
 
 ## Is this Meshtastic?
 
-No. roro9stack is its own firmware, written from scratch, which aims to be **compatible** with Meshtastic on the air. Today that means the Scanner can read a Meshtastic packet's header. The project isn't affiliated with or endorsed by Meshtastic or M5Stack.
+No. roro9stack is its own firmware, written from scratch. Its mesh is **MeshCore**, the one heard around here, built on MeshCore's own protocol code; the LoRa Scanner also reads Meshtastic packets' headers. The project isn't affiliated with or endorsed by Meshtastic, MeshCore or M5Stack.
 
 ## Does it ever transmit on LoRa?
 
@@ -59,7 +59,7 @@ Yes: it is [open source](https://git.twis.la/twisla/roro9stack) (GPL-3.0). The d
 
 ## Why does IRC disconnect when I update, or when I open a Gemini page?
 
-A secure connection takes about 52 KB of the 107 KB the device has, and IRC's takes about 40 KB. Both together do not always fit. See [When a connection says "not enough memory"](/howto/not-enough-memory/).
+A secure connection takes about 52 KB of the 107 KB the device has, and IRC's takes about 40 KB. Both together do not always fit, and the mesh, listening in the background, takes about 12 KB more. See [When a connection says "not enough memory"](/howto/not-enough-memory/).
 
 ## Can it use a VPN?
 

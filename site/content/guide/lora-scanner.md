@@ -36,6 +36,8 @@ The Scanner shows the header and the bytes. Meshtastic and MeshCore both encrypt
 
 **One network at a time.** The radio listens on one frequency with one setting, and the two networks share neither: on a Meshtastic preset no MeshCore packet is heard, and the other way round.
 
+**The Scanner and the [mesh](/guide/mesh/) share the radio.** On the MeshCore preset both hear the same packets. On another preset, or during a Sweep, the Scanner has the radio and the mesh is paused, saying so in the Mesh App, until the Scanner closes or comes back to MeshCore.
+
 ### MeshCore
 
 The **MeshCore** preset is the setting its networks use in Europe, "EU/UK (Narrow)": 869.618 MHz, 62.5 kHz wide, SF8, coding rate 4/8. A network set up differently needs `lora custom` in the [Shell](/guide/shell/).
@@ -55,7 +57,7 @@ A byte is all a packet says about who it is from: two nodes can share it. The na
 
 ## Capture
 
-A capture records packets into a **pcap** file with LoRaTap headers in `/captures/lora/` on the SD card, to open in Wireshark. It keeps recording with the App closed (the Status Bar shows `CAP`); the radio sleeps when the App is not open and no capture is running. Captures are never deleted unless you ask, in the [Storage App](/guide/storage/), which can also show a pcap's packets on the device.
+A capture records packets into a **pcap** file with LoRaTap headers in `/captures/lora/` on the SD card, to open in Wireshark. It keeps recording with the App closed (the Status Bar shows `CAP`); the radio sleeps when the App is not open, no capture is running and the mesh is off. Captures are never deleted unless you ask, in the [Storage App](/guide/storage/), which can also show a pcap's packets on the device.
 
 ## Sweep
 
