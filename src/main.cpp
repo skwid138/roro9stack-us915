@@ -58,6 +58,7 @@
 #include "services/lora_capture_service.h"
 #include "services/noise_test.h"
 #include "services/radio_service.h"
+#include "platform/sodium_random.h"
 #include "services/storage_service.h"
 #include "services/update_service.h"
 #include "services/wifi_service.h"
@@ -201,6 +202,7 @@ void setup() {
     Serial.begin(115200);
 
     settings.load();
+    initSodium();  // before anything uses libsodium: it has no random source of its own here
     theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
 
