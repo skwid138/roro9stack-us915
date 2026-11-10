@@ -41,6 +41,12 @@ RadioService* RadioService::instance_ = nullptr;
 RadioService::RadioService() : lock_(xSemaphoreCreateMutex()) {
     lora::ScanPreset p = lora::scanPreset(lora::kDefaultScanPreset);
     config_ = {p.frequencyHz, p.bwKHz, p.sf, p.cr, p.syncWord, p.preamble, p.name};
+    tuned_ = config_;
+}
+
+RadioService::Config RadioService::meshConfig() {
+    lora::RadioSettings m = lora::meshSettings();
+    return {m.frequencyHz, m.bwKHz, m.sf, m.cr, m.syncWord, m.preamble, "MeshCore"};
 }
 
 void RadioService::start() {
@@ -67,7 +73,7 @@ void RadioService::wake(Notify why) {
 }
 
 bool RadioService::beginRadio(Print* report) {
-    Config c = config();
+    Config c = tuned();
     float mhz = c.frequencyHz / 1e6f;
     int16_t state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, 0, c.preamble,
                                   tcxo_, ldo_);
@@ -97,23 +103,73 @@ void RadioService::run() {
                         sweepWanted_ ? pdMS_TO_TICKS(20) : listening_ ? pdMS_TO_TICKS(kNoiseEveryMs) : portMAX_DELAY);
         if (probeWanted_.exchange(false)) runProbe();
         if (!present_) continue;
-        if (sweepWanted_) {  // a Sweep has the radio: the Sniffer waits, its packets kept (Q99)
+        if (sweepWanted_) {  // a Sweep has the radio: the Sniffer waits, its packets kept (Q99), and the mesh too
+            setMeshPaused(clients_ & Mesh);
             sweepPass();
             continue;
         }
         if (sweeping_) endSweep();
-        bool want = clients_ != 0;
-        if (want && !listening_) startListening();
-        else if (!want && listening_) stopListening();
-        if (listening_ && configChanged_.exchange(false)) startListening();  // again, with the new settings
+        uint8_t c = clients_;
+        Config scanner = config();
+        follow(lora::planRadio(c & kScannerClients, c & Mesh, false,
+                               {scanner.frequencyHz, scanner.bandwidthKHz, scanner.spreadingFactor,
+                                scanner.codingRate, scanner.syncWord, scanner.preamble}));
         if (listening_ && (bits & kIrq)) readPacket();
         if (listening_ && millis() - lastNoiseMs_ >= kNoiseEveryMs) sampleNoise();
     }
 }
 
+// Does what the plan says: listens or sleeps, on the Scanner's settings or the mesh's, with a ring
+// of the size the plan asks for. Runs on the radio task.
+void RadioService::setMeshPaused(bool paused) {
+    if (paused == meshPaused_) return;
+    meshPaused_ = paused;
+    console.println(paused ? "radio: the mesh is paused, the Scanner has the radio" : "radio: the mesh listens again");
+}
+
+void RadioService::follow(const lora::RadioPlan& plan) {
+    setMeshPaused(plan.meshPaused);
+    if (!plan.listen) {
+        if (listening_) stopListening();
+        return;
+    }
+    resizeRing(plan.ring);
+    Config want = plan.onScanner ? config() : meshConfig();
+    Config now = tuned();
+    bool retune = !lora::sameSettings({want.frequencyHz, want.bandwidthKHz, want.spreadingFactor, want.codingRate, want.syncWord, want.preamble},
+                                      {now.frequencyHz, now.bandwidthKHz, now.spreadingFactor, now.codingRate, now.syncWord, now.preamble});
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    tuned_ = want;  // the name may change with the same settings: nothing to restart then
+    xSemaphoreGive(lock_);
+    if (!listening_ || retune) startListening();
+}
+
+// A new length keeps the newest packets that fit; with no ring yet, the next one is made that long.
+void RadioService::resizeRing(size_t n) {
+    if (n == ringSize_) return;
+    if (!ring_) {
+        ringSize_ = n;
+        return;
+    }
+    std::unique_ptr<RadioPacket[]> fresh(new (std::nothrow) RadioPacket[n]);
+    if (!fresh) return;  // keep the one there is
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    size_t old = ringSize_;
+    uint32_t newest = seq_;
+    uint32_t kept = static_cast<uint32_t>(std::min(n, old));
+    for (uint32_t k = 0; k < kept && k < newest; ++k) {
+        uint32_t s = newest - k;
+        if (ring_[s % old].seq == s) fresh[s % n] = ring_[s % old];
+    }
+    ring_.swap(fresh);
+    ringSize_ = n;
+    if (newest >= kept) ringFirst_ = std::max<uint32_t>(ringFirst_, newest - kept + 1);  // nothing older is there
+    xSemaphoreGive(lock_);
+}
+
 void RadioService::startListening() {
     if (!ring_) {
-        ring_.reset(new (std::nothrow) RadioPacket[kRing]);
+        ring_.reset(new (std::nothrow) RadioPacket[ringSize_]);
         ringFirst_ = seq_ + 1;
         if (!ring_) {
             console.println("radio: not enough memory to listen");
@@ -133,7 +189,7 @@ void RadioService::startListening() {
         console.printf("radio: can't receive (error %d)\n", state);
         return;
     }
-    if (!listening_) console.printf("radio: listening, %s\n", config().name);
+    if (!listening_) console.printf("radio: listening, %s\n", tuned().name);
     listening_ = true;
     lastNoiseMs_ = 0;
 }
@@ -162,7 +218,7 @@ void RadioService::readPacket() {
         ++restarts_;
         return;
     }
-    Config c = config();
+    Config c = tuned();
     p.ms = millis();
     p.len = static_cast<uint8_t>(len);
     p.rx.frequencyHz = c.frequencyHz;
@@ -182,7 +238,7 @@ void RadioService::readPacket() {
 void RadioService::store(RadioPacket& p) {
     xSemaphoreTake(lock_, portMAX_DELAY);
     p.seq = seq_ + 1;
-    if (ring_) ring_[p.seq % kRing] = p;
+    if (ring_) ring_[p.seq % ringSize_] = p;
     seq_ = p.seq;
     xSemaphoreGive(lock_);
     ++packets_;
@@ -198,7 +254,7 @@ void RadioService::debugAntenna(bool on) {
 void RadioService::inject(const uint8_t* data, size_t len, float rssi, float snr) {
     if (!listening_) return (void)console.println("lora inject: not listening");
     RadioPacket p;
-    Config c = config();
+    Config c = tuned();
     p.ms = millis();
     p.len = static_cast<uint8_t>(std::min(len, sizeof p.data));
     std::copy(data, data + p.len, p.data);
@@ -228,10 +284,11 @@ void RadioService::sampleNoise() {
 }
 
 bool RadioService::packet(uint32_t seq, RadioPacket& out) const {
-    if (seq == 0 || seq > seq_ || seq_ - seq >= kRing) return false;
+    if (seq == 0 || seq > seq_) return false;
     xSemaphoreTake(lock_, portMAX_DELAY);
-    bool ok = ring_ && ring_[seq % kRing].seq == seq;
-    if (ok) out = ring_[seq % kRing];
+    size_t n = ringSize_;
+    bool ok = ring_ && seq_ - seq < n && ring_[seq % n].seq == seq;
+    if (ok) out = ring_[seq % n];
     xSemaphoreGive(lock_);
     return ok;
 }
@@ -305,8 +362,8 @@ void RadioService::sweepPass() {
 void RadioService::endSweep() {
     sweeping_ = false;
     console.println("radio: sweep stopped");
-    if (clients_) startListening();  // the Sniffer again, with its settings and its packets
-    else {
+    // With a client, run() listens again next (the Sniffer with its settings and its packets, or the mesh).
+    if (!clients_) {
         radio_->sleep();
         xSemaphoreTake(lock_, portMAX_DELAY);
         ring_.reset();
@@ -317,7 +374,7 @@ void RadioService::endSweep() {
 uint32_t RadioService::available() const {
     uint32_t newest = seq_, first = ringFirst_;
     if (!listening_ || newest < first) return 0;
-    return std::min<uint32_t>(newest - first + 1, kRing);
+    return std::min<uint32_t>(newest - first + 1, static_cast<uint32_t>(ringSize_));
 }
 
 void RadioService::listen(Client client, bool on) {
@@ -333,11 +390,17 @@ RadioService::Config RadioService::config() const {
     return c;
 }
 
+RadioService::Config RadioService::tuned() const {
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    Config c = tuned_;
+    xSemaphoreGive(lock_);
+    return c;
+}
+
 void RadioService::setPreset(const lora::ScanPreset& p) {
     xSemaphoreTake(lock_, portMAX_DELAY);
     config_ = {p.frequencyHz, p.bwKHz, p.sf, p.cr, p.syncWord, p.preamble, p.name};
     xSemaphoreGive(lock_);
-    configChanged_ = true;
     wake(kRequest);
 }
 
@@ -346,7 +409,6 @@ void RadioService::setConfig(const Config& c) {
     config_ = c;
     config_.name = "Custom";
     xSemaphoreGive(lock_);
-    configChanged_ = true;
     wake(kRequest);
 }
 
@@ -366,7 +428,8 @@ void RadioService::tick(uint32_t nowMs) {
         console.printf(" (%u ms a pass)\n", f.passMs);
     }
     if (!echo_) return;
-    for (uint32_t s = std::max(echoed_ + 1, seq_ > kRing ? seq_ - kRing + 1 : 1u); s <= seq_; ++s) {
+    uint32_t n = static_cast<uint32_t>(ringSize_);
+    for (uint32_t s = std::max(echoed_ + 1, seq_ > n ? seq_ - n + 1 : 1u); s <= seq_; ++s) {
         RadioPacket p;
         if (!packet(s, p)) continue;
         console.printf("lora: #%lu %u B %.1f dBm SNR %.1f dB%s", (unsigned long)p.seq, p.len, p.rx.rssi, p.rx.snr,
@@ -401,15 +464,22 @@ void RadioService::printSweep(Print& out) const {
 }
 
 void RadioService::printStatus(Print& out) const {
-    Config c = config();
+    Config c = tuned();
     Counters n = counters();
     out.printf("radio: %s, %s, antenna switch %s\n", present_ ? "SX1262" : "no radio",
                tcxo_ > 0 ? "TCXO 1.8 V" : "crystal", expander_ ? "on (expander 0x43 P0)" : "expander missing");
     out.printf("radio: %s, %s %.3f MHz, BW %g kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n",
                sweeping_ ? "sweeping" : listening_ ? "listening" : "asleep", c.name, c.frequencyHz / 1e6, c.bandwidthKHz, c.spreadingFactor,
                c.codingRate, c.syncWord, c.preamble);
-    out.printf("radio: clients%s%s%s%s\n", clients_ ? "" : " none", clients_ & App ? " App" : "",
-               clients_ & Capture ? " Capture" : "", clients_ & Console ? " Console" : "");
+    out.printf("radio: clients%s%s%s%s%s, ring of %u\n", clients_ ? "" : " none", clients_ & App ? " App" : "",
+               clients_ & Capture ? " Capture" : "", clients_ & Console ? " Console" : "", clients_ & Mesh ? " Mesh" : "",
+               (unsigned)ringSize_);
+    if (clients_ & Mesh) {
+        Config s = config();
+        if (sweeping_) out.println("radio: the mesh is paused by a Sweep");
+        else if (meshPaused_) out.printf("radio: the mesh is paused, the Scanner is on %s\n", s.name);
+        else out.println("radio: the mesh is listening");
+    }
     out.printf("radio: %lu packets, %lu bad CRC, %lu radio errors, %lu receive restarts\n", (unsigned long)n.packets,
                (unsigned long)n.crcErrors, (unsigned long)n.radioErrors, (unsigned long)n.restarts);
     out.printf("radio: activity (500 ms samples): %lu preambles, %lu headers, %lu bad headers\n",
@@ -474,7 +544,7 @@ void RadioService::runProbe() {
         delay(3);
     }
     float mean = sum / 64;
-    out.printf("lora probe: noise %.1f dBm (%.1f to %.1f) at %.3f MHz: %s\n", mean, low, high, config().frequencyHz / 1e6,
+    out.printf("lora probe: noise %.1f dBm (%.1f to %.1f) at %.3f MHz: %s\n", mean, low, high, tuned().frequencyHz / 1e6,
                mean < kDeafBelow ? "deaf, the antenna path looks open" : "the antenna is connected");
     // Back to what it was doing.
     if (listening_) startListening();

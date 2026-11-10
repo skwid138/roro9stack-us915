@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "loratap.h"
+#include "radio_plan.h"
 #include "scan_presets.h"
 #include "service.h"
 
@@ -44,10 +45,14 @@ struct SweepFrame {
 // SX1262 and does all its SPI traffic, behind the bus lock the SD card uses (Q93); the main loop
 // only posts requests, and DIO1's interrupt only wakes the task. **Receive only (Q94): there is
 // no way to transmit.** The radio listens while someone asks it to (Q100) and sleeps otherwise.
+//
+// Two kinds of users share it (M4, Q291): the Scanner's (its App, a Capture, `lora rx`), on the
+// settings the Scanner chose, and the Mesh Service, always on MeshCore's (Q292). On the same settings
+// both read the same packets; otherwise the Scanner has the radio and the mesh is paused, and says so.
 class RadioService : public Service {
    public:
-    enum Client : uint8_t { App = 1, Capture = 2, Console = 4 };
-    static constexpr size_t kRing = 32;           // Q103
+    enum Client : uint8_t { App = 1, Capture = 2, Console = 4, Mesh = 8 };
+    static constexpr uint8_t kScannerClients = App | Capture | Console;
     static constexpr uint32_t kNoiseEveryMs = 500;  // instantaneous RSSI while listening
 
     struct Config {
@@ -73,7 +78,9 @@ class RadioService : public Service {
     bool present() const { return present_; }
     bool listening() const { return listening_; }
     void listen(Client client, bool on);
-    Config config() const;
+    Config config() const;  // the Scanner's chosen settings
+    Config tuned() const;   // what the radio listens on now: the Scanner's, or the mesh's
+    bool meshPaused() const { return meshPaused_; }  // the mesh wants the radio and doesn't have it
     void setPreset(const lora::ScanPreset& preset);
     void setConfig(const Config& config);  // custom settings (Q95), named "Custom"
 
@@ -81,6 +88,7 @@ class RadioService : public Service {
     uint32_t lastPacketMs() const { return lastPacketMs_; }  // millis(), 0 before the first
     bool packet(uint32_t seq, RadioPacket& out) const;  // false once it has left the ring
     uint32_t available() const;  // packets in the ring: seqs received()-available()+1 to received()
+    size_t ringSize() const { return ringSize_; }  // lora::kScannerRing, or kMeshRing for the mesh alone
     float noiseFloor() const { return noise_; }
     Counters counters() const {
         return {packets_, crcErrors_, radioErrors_, restarts_, preambles_, headers_, headerErrors_};
@@ -129,6 +137,10 @@ class RadioService : public Service {
     void sweepPass();
     void endSweep();
     void wake(Notify why);
+    void follow(const lora::RadioPlan& plan);
+    void setMeshPaused(bool paused);
+    void resizeRing(size_t n);
+    static Config meshConfig();
 
     std::unique_ptr<ArduinoHal> hal_;
     std::unique_ptr<Module> module_;
@@ -136,16 +148,18 @@ class RadioService : public Service {
     TaskHandle_t task_ = nullptr;
     mutable SemaphoreHandle_t lock_;  // the ring and the config
     std::unique_ptr<RadioPacket[]> ring_;
-    Config config_;
+    Config config_;  // the Scanner's
+    Config tuned_;   // on the radio; under lock_
     bool present_ = false, expander_ = false;
     float tcxo_ = 1.8f;
     std::atomic<bool> ldo_{false}, boostedGain_{true};
     std::atomic<uint8_t> clients_{0};
-    std::atomic<bool> listening_{false}, configChanged_{false}, probeWanted_{false}, echo_{false};
+    std::atomic<bool> listening_{false}, probeWanted_{false}, echo_{false}, meshPaused_{false};
     std::atomic<uint32_t> seq_{0}, packets_{0}, crcErrors_{0}, radioErrors_{0}, restarts_{0};
     std::atomic<uint32_t> preambles_{0}, headers_{0}, headerErrors_{0};
     std::atomic<uint32_t> lastPacketMs_{0};
     std::atomic<uint32_t> ringFirst_{1};  // the first seq the current ring can hold
+    std::atomic<size_t> ringSize_{lora::kScannerRing};  // the ring's length, or the next one's
     std::atomic<bool> sweepWanted_{false}, sweeping_{false};
     std::atomic<uint32_t> sweepFrom_{863000000}, sweepTo_{870000000}, sweepStep_{100000}, sweepSeq_{0};
     SweepFrame frame_;  // under lock_
