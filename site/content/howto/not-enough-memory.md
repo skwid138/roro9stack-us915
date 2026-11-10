@@ -30,7 +30,7 @@ Small next to a secure connection, but they add up when memory is already short:
 | A note open in the editor, whatever its size | 17 KB |
 | Sharing the card with a browser | 13 KB |
 | The Shell | 7 KB |
-| The [mesh](/guide/mesh/), listening in the background | about 12 KB: **Settings → GNSS and radio → Mesh** off gives it back. It starts only with 32 KB free |
+| The [mesh](/guide/mesh/), in the background | about 16 KB: **Settings → GNSS and radio → Mesh** off gives it back. It starts only with 32 KB free. With the VPN up, IRC connecting with the mesh on can take the memory very low for a moment |
 | A LoRa capture, or the LoRa Scanner open | 7 KB more, for its list of 32 packets |
 | The VPN tunnel | under 2 KB |
 | Showing a PNG | one free block of 32 KB, while it is decoded |

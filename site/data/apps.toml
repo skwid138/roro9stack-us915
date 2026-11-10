@@ -57,8 +57,8 @@ featured = true
 [[app]]
 tag = "Mesh"
 title = "Read the MeshCore mesh"
-text = "MeshCore heard in the background, whatever is on screen: the Public channel, hashtag channels and private ones you follow, with their unread messages, and the nodes around with how far they are. Signatures are checked; everything heard is kept on the SD card. It only listens for now."
-fact = "Receive only, for now"
+text = "MeshCore in the background, whatever is on screen: the Public channel, hashtag channels and private ones you follow, private conversations with a receipt for each message, and the nodes around with how far they are. It listens by default, and sends once you choose, within 10% of the air."
+fact = "Its own key, made on the device"
 icon = 1
 screen = "mesh-channels.png"
 alt = "The Mesh App's channels: Public, and #test with one new message"
@@ -138,8 +138,8 @@ alt = "Settings, in five groups: This device, Display, GNSS and radio, Network a
 
 [[app]]
 tag = "Planned"
-title = "Sending on the mesh"
-text = "Posting on MeshCore channels and private messages to a node, with the device's own key and within the airtime the band allows. The Mesh App reads the mesh today."
-fact = "Milestone M5 · not built yet"
+title = "Serving the mesh"
+text = "A repeater that passes other nodes' packets on, a room server that keeps messages for whoever was away, and MeshCore's phone app driving the device."
+fact = "Milestone M6 · not built yet"
 icon = 0
 planned = true
