@@ -67,6 +67,8 @@ void MeshService::disable() {
     radio_.listen(RadioService::Mesh, false);
     node_.reset();
     history_.reset(1);
+    unread_.clear();
+    ++revision_;
     console.println("mesh: off");
 }
 
@@ -82,6 +84,8 @@ void MeshService::applyChannels() {
     }
     node_->setChannels(list);
     history_.reset(list.size());
+    unread_.assign(list.size(), 0);
+    ++revision_;
 }
 
 // nodes.log has a line per advert; the newest for each node wins, and the most recently heard of
@@ -170,6 +174,7 @@ uint32_t MeshService::utc() {
 void MeshService::random(uint8_t* out, size_t len) { esp_fill_random(out, len); }
 
 void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
+    ++revision_;
     storage_.appendLine(kNodesFile, mesh::formatNodeLine(node));
     ++nodesSaved_;
     if (echo_ || isNew)
@@ -180,7 +185,14 @@ void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
 
 void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
     history_.add(message);
+    ++revision_;
     std::vector<mesh::ChannelSpec> list = node_->channels();
+    if (message.channel < unread_.size() && static_cast<int>(message.channel) != viewing_) {
+        ++unread_[message.channel];
+        std::string text = (message.channel < list.size() ? list[message.channel].name : std::string("Mesh")) + ": " + message.text;
+        NotificationLevel level = settings_.getBool(Setting::MeshSound) ? NotificationLevel::Message : NotificationLevel::Quiet;
+        bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(level)));
+    }
     if (message.channel < list.size()) {
         storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[message.channel]),
                             mesh::formatMessageLine(message));
@@ -191,8 +203,28 @@ void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
     }
 }
 
+int MeshService::totalUnread() const {
+    int n = 0;
+    for (int u : unread_) n += u;
+    return n;
+}
+
+void MeshService::viewing(int channel) {
+    viewing_ = channel;
+    if (channel >= 0 && static_cast<size_t>(channel) < unread_.size() && unread_[channel]) {
+        unread_[channel] = 0;
+        ++revision_;
+    }
+}
+
+bool MeshService::saving() const {
+    StorageState card = storage_.state();
+    return card.present && card.logsAllowed;
+}
+
 std::vector<mesh::ChannelSpec> MeshService::channels() const {
-    if (node_) return node_->channels();
+    // The list as kept, even before the next tick hands it to the node: a channel just added is in it.
+    if (node_ && settings_.getString(Setting::MeshChannels) == channelText_) return node_->channels();
     std::vector<mesh::ChannelSpec> list;
     if (!mesh::parseChannelList(settings_.getString(Setting::MeshChannels), list)) list = {mesh::publicChannel()};
     return list;

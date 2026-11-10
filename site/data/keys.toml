@@ -255,6 +255,49 @@ rows = [
 ]
 
 [[scope]]
+id = "mesh"
+title = "Mesh, the channels"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "read the channel"],
+    ["a", "follow another channel"],
+    ["d", "stop following it"],
+    ["Tab", "the nodes"],
+]
+
+[[scope]]
+id = "mesh-channel"
+title = "Mesh, a channel"
+rows = [
+    ["; .", "older, newer"],
+]
+
+[[scope]]
+id = "mesh-nodes"
+title = "Mesh, the nodes"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "the node's page"],
+    ["Tab", "the channels"],
+]
+
+[[scope]]
+id = "mesh-node"
+title = "Mesh, a node"
+rows = [
+    ["; .", "scroll"],
+    ["Enter", "back to the nodes"],
+]
+
+[[scope]]
+id = "mesh-add"
+title = "Mesh, a channel to follow"
+rows = [
+    ["#name", "a hashtag channel"],
+    ["name secret", "a private one: 32 hex digits"],
+]
+
+[[scope]]
 id = "storage"
 title = "Storage, a folder"
 rows = [

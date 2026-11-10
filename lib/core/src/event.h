@@ -5,7 +5,8 @@
 
 namespace roro {
 
-enum class NotificationLevel : int32_t { Info, Warning, Message };
+// Quiet: a Message shown without a sound or the LED (a mesh channel, M4 Q301).
+enum class NotificationLevel : int32_t { Info, Warning, Message, Quiet };
 
 // Everything Services announce to the UI. Add new kinds before Count.
 enum class EventType : uint8_t {

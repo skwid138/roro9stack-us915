@@ -43,6 +43,8 @@ const Member kRows[] = {
     {1, {Row::Launcher, Kind::Toggle, "Launcher"}},
     {2, {Row::Gnss, Kind::Toggle, "GNSS"}},
     {2, {Row::GnssQuiet, Kind::Toggle, "Pause GNSS for LoRa"}},
+    {2, {Row::Mesh, Kind::Toggle, "Mesh"}},
+    {2, {Row::MeshSound, Kind::Toggle, "Mesh sound"}},
     {2, {Row::Coordinates, Kind::Toggle, "Coordinates"}},
     {2, {Row::ProbeMacs, Kind::Toggle, "Probe MACs"}},
     {3, {Row::Wifi, Kind::Page, "Wi-Fi"}},
@@ -152,6 +154,8 @@ std::string SettingsMenu::value(int i) const {
         case Row::Sound: return settings_.getBool(Setting::Sound) ? "On" : "Off";
         case Row::Gnss: return settings_.getBool(Setting::GnssEnabled) ? "On" : "Off";
         case Row::GnssQuiet: return settings_.getBool(Setting::GnssQuietForLora) ? "On" : "Off";
+        case Row::Mesh: return settings_.getBool(Setting::MeshEnabled) ? "Listening" : "Off";
+        case Row::MeshSound: return settings_.getBool(Setting::MeshSound) ? "On" : "Silent";
         case Row::CheckUpdates: return settings_.getBool(Setting::CheckUpdates) ? "Daily" : "Off";
         case Row::InstallUpdates: return settings_.getBool(Setting::InstallUpdates) ? "By itself" : "When asked";
         case Row::Coordinates: return settings_.getBool(Setting::CoordinatesDms) ? "Deg min sec" : "Decimal";
@@ -211,6 +215,8 @@ void SettingsMenu::toggle(int i) {
     if (row(i) == Row::Sound) settings_.setBool(Setting::Sound, !settings_.getBool(Setting::Sound));
     if (row(i) == Row::Gnss) settings_.setBool(Setting::GnssEnabled, !settings_.getBool(Setting::GnssEnabled));
     if (row(i) == Row::GnssQuiet) settings_.setBool(Setting::GnssQuietForLora, !settings_.getBool(Setting::GnssQuietForLora));
+    if (row(i) == Row::Mesh) settings_.setBool(Setting::MeshEnabled, !settings_.getBool(Setting::MeshEnabled));
+    if (row(i) == Row::MeshSound) settings_.setBool(Setting::MeshSound, !settings_.getBool(Setting::MeshSound));
     if (row(i) == Row::CheckUpdates) settings_.setBool(Setting::CheckUpdates, !settings_.getBool(Setting::CheckUpdates));
     if (row(i) == Row::InstallUpdates) settings_.setBool(Setting::InstallUpdates, !settings_.getBool(Setting::InstallUpdates));
     if (row(i) == Row::Coordinates) settings_.setBool(Setting::CoordinatesDms, !settings_.getBool(Setting::CoordinatesDms));

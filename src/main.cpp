@@ -59,6 +59,7 @@
 #include "services/noise_test.h"
 #include "services/radio_service.h"
 #include "services/mesh_service.h"
+#include "apps/mesh_app.h"
 #include "platform/sodium_random.h"
 #include "services/storage_service.h"
 #include "services/update_service.h"
@@ -157,6 +158,7 @@ static StatusInfo currentStatus() {
         s.radio = last && millis() - last < 400 ? StatusInfo::Radio::Packet : StatusInfo::Radio::Listening;
     }
     s.capturing = loraCapture && loraCapture->capturing();
+    s.meshUnread = meshService && meshService->totalUnread() > 0;
     if (vpnService && vpnService->wanted())
         s.vpn = vpnService->state() == VpnService::State::Up ? StatusInfo::Vpn::Up : StatusInfo::Vpn::Trying;
     s.ssh = sshService && sshService->active();
@@ -233,7 +235,7 @@ void setup() {
     loraCapture = new LoraCaptureService(*radioService, *storageService, *clockService, bus);
     noiseTest = new NoiseTest(*radioService);
     services.add(*loraCapture);
-    meshService = new MeshService(*radioService, *storageService, *clockService, settings);
+    meshService = new MeshService(*radioService, *storageService, *clockService, settings, bus);
     services.add(*meshService);
     services.add(*storageService);
     services.add(*wifi);
@@ -252,6 +254,7 @@ void setup() {
     apps->registerApp({"gnss", "GNSS", false, new GnssApp(*gnssService, settings, *storageService), icons::gnss});
     apps->registerApp({"gemini", "Gemini", false, new GeminiApp(*geminiService), icons::gemini});
     apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService), icons::lora});
+    apps->registerApp({"mesh", "Mesh", false, new MeshApp(*meshService, settings, *clockService, *gnssService), icons::mesh});
     apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage});
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes});
     sshService = new SshService(settings);

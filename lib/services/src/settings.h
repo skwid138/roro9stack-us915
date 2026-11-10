@@ -47,6 +47,7 @@ enum class Setting : uint8_t {
     InstallUpdates,   // bool: a newer release found by the daily check is installed without being asked for (issue #52)
     MeshEnabled,      // bool: the Mesh Service listens in the background (M4, Q290: on by default)
     MeshChannels,     // string: the channels added to Public, one a line: "#name", or "name<TAB>32 hex digits" (mesh_channels.h)
+    MeshSound,        // bool: a message on a mesh channel sounds like any other (Q301: off, it only shows)
     Count
 };
 

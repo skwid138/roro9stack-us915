@@ -15,7 +15,7 @@ Notifier::Notifier(EventBus& bus, const Settings& settings) : settings_(settings
 }
 
 void Notifier::alert(NotificationLevel level, uint32_t nowMs) {
-    if (!settings_.getBool(Setting::Sound)) return;
+    if (!settings_.getBool(Setting::Sound) || level == NotificationLevel::Quiet) return;
     M5Cardputer.Speaker.tone(level == NotificationLevel::Warning ? 880 : 1760, 60);
     switch (level) {
         case NotificationLevel::Warning: rgbLedWrite(kLedPin, 40, 16, 0); break;

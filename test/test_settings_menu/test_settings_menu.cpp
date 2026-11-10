@@ -67,7 +67,7 @@ void test_every_setting_is_in_one_group() {
         total += f.menu.count();
         f.menu.close();
     }
-    TEST_ASSERT_EQUAL(22, total);
+    TEST_ASSERT_EQUAL(24, total);
     int i = -1;
     TEST_ASSERT_TRUE(f.menu.reveal(SettingsMenu::Row::Vpn, i));
     TEST_ASSERT_EQUAL_STRING("Network", f.menu.title().c_str());
@@ -237,6 +237,19 @@ void test_gnss_and_coordinate_rows_toggle() {
     TEST_ASSERT_EQUAL_STRING("Deg min sec", f.menu.value(coords).c_str());
 }
 
+void test_mesh_rows_toggle() {  // M4, Q290 and Q301
+    Fixture f;
+    int mesh = f.row(SettingsMenu::Row::Mesh), sound = f.row(SettingsMenu::Row::MeshSound);
+    TEST_ASSERT_EQUAL_STRING("Mesh", f.menu.label(mesh).c_str());
+    TEST_ASSERT_EQUAL_STRING("Listening", f.menu.value(mesh).c_str());  // on by default
+    TEST_ASSERT_EQUAL_STRING("Silent", f.menu.value(sound).c_str());    // shown, not heard
+    f.menu.toggle(mesh);
+    f.menu.toggle(sound);
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::MeshEnabled));
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshSound));
+    TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(mesh).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_every_row_has_a_label);
@@ -257,6 +270,7 @@ int main() {
     RUN_TEST(test_check_for_updates_is_on_by_default);
     RUN_TEST(test_installing_updates_by_itself_is_off_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
+    RUN_TEST(test_mesh_rows_toggle);
     RUN_TEST(test_the_debug_console_is_a_page_that_says_off);
     return UNITY_END();
 }

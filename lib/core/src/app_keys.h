@@ -226,6 +226,39 @@ inline constexpr KeyHelp kLoraSweep[] = {
     {"Tab", "the Sniffer"},
 };
 
+// mesh: Mesh, the channels
+inline constexpr KeyHelp kMesh[] = {
+    {"; .", "up, down"},
+    {"Enter", "read the channel"},
+    {"a", "follow another channel"},
+    {"d", "stop following it"},
+    {"Tab", "the nodes"},
+};
+
+// mesh-channel: Mesh, a channel
+inline constexpr KeyHelp kMeshChannel[] = {
+    {"; .", "older, newer"},
+};
+
+// mesh-nodes: Mesh, the nodes
+inline constexpr KeyHelp kMeshNodes[] = {
+    {"; .", "up, down"},
+    {"Enter", "the node's page"},
+    {"Tab", "the channels"},
+};
+
+// mesh-node: Mesh, a node
+inline constexpr KeyHelp kMeshNode[] = {
+    {"; .", "scroll"},
+    {"Enter", "back to the nodes"},
+};
+
+// mesh-add: Mesh, a channel to follow
+inline constexpr KeyHelp kMeshAdd[] = {
+    {"#name", "a hashtag channel"},
+    {"name secret", "a private one: 32 hex digits"},
+};
+
 // storage: Storage, a folder
 inline constexpr KeyHelp kStorage[] = {
     {"; .", "up, down"},
