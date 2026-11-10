@@ -229,7 +229,7 @@ inline constexpr KeyHelp kLoraSweep[] = {
 // mesh: Mesh, the channels
 inline constexpr KeyHelp kMesh[] = {
     {"; .", "up, down"},
-    {"Enter", "read the channel"},
+    {"Enter", "read the channel or the conversation"},
     {"a", "follow another channel"},
     {"d", "stop following it"},
     {"Tab", "the nodes"},
@@ -237,7 +237,15 @@ inline constexpr KeyHelp kMesh[] = {
 
 // mesh-channel: Mesh, a channel
 inline constexpr KeyHelp kMeshChannel[] = {
-    {"; .", "older, newer"},
+    {"type, Enter", "send it (Mesh: Sending)"},
+    {"alt ; .", "older, newer"},
+};
+
+// mesh-direct: Mesh, a private conversation
+inline constexpr KeyHelp kMeshDirect[] = {
+    {"type, Enter", "send it (Mesh: Sending)"},
+    {"alt ; .", "older, newer"},
+    {"ctrl r", "send the last failed one again"},
 };
 
 // mesh-nodes: Mesh, the nodes
@@ -251,6 +259,7 @@ inline constexpr KeyHelp kMeshNodes[] = {
 // mesh-node: Mesh, a node
 inline constexpr KeyHelp kMeshNode[] = {
     {"; .", "scroll"},
+    {"m", "a private conversation with it"},
     {"Enter", "back to the nodes"},
 };
 

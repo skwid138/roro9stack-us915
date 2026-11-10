@@ -259,7 +259,7 @@ id = "mesh"
 title = "Mesh, the channels"
 rows = [
     ["; .", "up, down"],
-    ["Enter", "read the channel"],
+    ["Enter", "read the channel or the conversation"],
     ["a", "follow another channel"],
     ["d", "stop following it"],
     ["Tab", "the nodes"],
@@ -269,7 +269,17 @@ rows = [
 id = "mesh-channel"
 title = "Mesh, a channel"
 rows = [
-    ["; .", "older, newer"],
+    ["type, Enter", "send it (Mesh: Sending)"],
+    ["alt ; .", "older, newer"],
+]
+
+[[scope]]
+id = "mesh-direct"
+title = "Mesh, a private conversation"
+rows = [
+    ["type, Enter", "send it (Mesh: Sending)"],
+    ["alt ; .", "older, newer"],
+    ["ctrl r", "send the last failed one again"],
 ]
 
 [[scope]]
@@ -287,6 +297,7 @@ id = "mesh-node"
 title = "Mesh, a node"
 rows = [
     ["; .", "scroll"],
+    ["m", "a private conversation with it"],
     ["Enter", "back to the nodes"],
 ]
 

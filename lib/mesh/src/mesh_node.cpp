@@ -77,11 +77,135 @@ void MeshNode::loop() {
     do {
         BaseChatMesh::loop();
     } while (radio.pending());
+    pumpDirect();
+}
+
+uint32_t MeshNode::sendChannel(uint8_t channel, const std::string& name, const std::string& text, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return 0u;
+    };
+    ChannelDetails d;
+    if (channel >= channels_.size() || !getChannel(channel, d)) return fail("no such channel");
+    std::string body = name + ": " + text;
+    if (text.empty()) return fail("nothing to send");
+    if (body.size() > kMaxText) return fail("too long: 160 bytes with the name");
+    uint8_t temp[5 + kMaxText];
+    uint32_t timestamp = getRTCClock()->getCurrentTimeUnique();
+    std::memcpy(temp, &timestamp, 4);
+    temp[4] = 0;  // plain text
+    std::memcpy(temp + 5, body.data(), body.size());
+    ::mesh::Packet* pkt = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, d.channel, temp, 5 + body.size());
+    if (!pkt) return fail("no packet free: try again");
+    OwnPost post{nextId_++, {}, false};
+    pkt->calculatePacketHash(post.hash);
+    posts_.push_back(post);
+    if (posts_.size() > 8) posts_.pop_front();
+    sendFlood(pkt);
+    listener_.onSendUpdate({post.id, SendState::Sent, 0});
+    return post.id;
+}
+
+uint32_t MeshNode::sendDirect(const uint8_t key[32], const std::string& text, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return 0u;
+    };
+    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    if (!c) return fail("not a node heard advertising");
+    if (c->type != ADV_TYPE_CHAT) return fail("only chat nodes take private messages");
+    if (text.empty()) return fail("nothing to send");
+    if (text.size() > kMaxText) return fail("too long: 160 bytes at most");
+    if (dms_.size() >= 8) return fail("8 private messages are waiting already");
+    PendingDm dm;
+    dm.id = nextId_++;
+    std::memcpy(dm.key, key, 32);
+    dm.text = text;
+    dm.timestamp = getRTCClock()->getCurrentTimeUnique();
+    dm.attempt = 0;
+    dms_.push_back(dm);  // loop() sends it: the caller first keeps it under its id
+    return dm.id;
+}
+
+void MeshNode::finishFront(SendState state) {
+    PendingDm dm = dms_.front();
+    dms_.pop_front();
+    inFlight_ = acked_ = timedOut_ = false;
+    listener_.onSendUpdate({dm.id, state, dm.attempt});
+}
+
+// The front private message: its ACK in, its time up, or its turn.
+void MeshNode::pumpDirect() {
+    if (dms_.empty()) return;
+    if (inFlight_ && acked_) {
+        finishFront(SendState::Delivered);
+        return pumpDirect();
+    }
+    if (inFlight_ && timedOut_) {
+        inFlight_ = timedOut_ = false;
+        PendingDm& dm = dms_.front();
+        ContactInfo* c = lookupContactByPubKey(dm.key, PUB_KEY_SIZE);
+        if (c && c->out_path_len != OUT_PATH_UNKNOWN) resetPathTo(*c);  // the route failed: flood next
+        if (++dm.attempt >= kAttempts) {
+            --dm.attempt;
+            finishFront(SendState::Failed);
+            return pumpDirect();
+        }
+    }
+    if (inFlight_) return;
+    PendingDm& dm = dms_.front();
+    ContactInfo* c = lookupContactByPubKey(dm.key, PUB_KEY_SIZE);
+    uint32_t timeout = 0;
+    if (!c || sendMessage(*c, dm.timestamp, dm.attempt, dm.text.c_str(), expectedAck_, timeout) == MSG_SEND_FAILED) {
+        finishFront(SendState::Failed);
+        return pumpDirect();
+    }
+    inFlight_ = true;
+    listener_.onSendUpdate({dm.id, SendState::Sent, dm.attempt});
+}
+
+ContactInfo* MeshNode::processAck(const uint8_t* data) {
+    if (!inFlight_ || dms_.empty() || std::memcmp(data, &expectedAck_, 4) != 0) return nullptr;
+    acked_ = true;  // loop() says Delivered, after upstream has cleared its timer
+    return lookupContactByPubKey(dms_.front().key, PUB_KEY_SIZE);
+}
+
+void MeshNode::onSendTimeout() {
+    if (inFlight_ && !acked_) timedOut_ = true;
+}
+
+void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) {
+    for (const Seen& s : seenDms_)
+        if (s.timestamp == timestamp && std::memcmp(s.key, from.id.pub_key, sizeof s.key) == 0) return;  // a retry
+    Seen s;
+    std::memcpy(s.key, from.id.pub_key, sizeof s.key);
+    s.timestamp = timestamp;
+    seenDms_.push_back(s);
+    if (seenDms_.size() > 16) seenDms_.pop_front();
+    DirectMessage m;
+    std::memcpy(m.peer, from.id.pub_key, 32);
+    m.peerName = from.name;
+    m.senderTimestamp = timestamp;
+    m.heardUtc = host_.utc();
+    m.rssi = static_cast<int16_t>(radio.getLastRSSI());
+    m.snr = radio.getLastSNR();
+    m.hops = pkt->getPathHashCount();
+    m.text = text;
+    listener_.onDirectMessage(m);
 }
 
 ::mesh::DispatcherAction MeshNode::onRecvPacket(::mesh::Packet* pkt) {
     ++counters_.packets;
     uint8_t type = pkt->getPayloadType();
+    if (type == PAYLOAD_TYPE_GRP_TXT && !posts_.empty()) {  // one of ours, passed on by a repeater?
+        uint8_t hash[MAX_HASH_SIZE];
+        pkt->calculatePacketHash(hash);
+        for (OwnPost& p : posts_)
+            if (!p.repeated && std::memcmp(p.hash, hash, MAX_HASH_SIZE) == 0) {
+                p.repeated = true;
+                listener_.onSendUpdate({p.id, SendState::Repeated, 0});
+            }
+    }
     if (!tables.wasSeen(pkt)) {  // as upstream counts them: a repeater's copy is the same packet
         if (type == PAYLOAD_TYPE_ADVERT) ++counters_.adverts;
         if (type == PAYLOAD_TYPE_GRP_TXT) ++counters_.channelTexts;

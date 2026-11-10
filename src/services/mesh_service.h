@@ -28,6 +28,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     static constexpr const char* kFolder = "/mesh";
     static constexpr size_t kPerChannel = 50;  // Q299
     static constexpr size_t kHistoryBytes = 4 * 1024;  // all channels together, the oldest anywhere going first (Q313)
+    static constexpr size_t kDirectBytes = 3 * 1024;   // private conversations together (M5)
     // Free heap the mesh needs to start: after taking its ~12 KB, 20 KB are left for the rest (Q86, Q314).
     static constexpr uint32_t kStartFloor = 32 * 1024;
     static constexpr uint32_t kRetryMs = 30000;
@@ -64,6 +65,13 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     // Unread messages (Q301): per channel, and in all. A channel being looked at has none, and its
     // messages raise no Notification.
     int unread(size_t channel) const { return channel < unread_.size() ? unread_[channel] : 0; }
+    const mesh::DirectHistory& direct() const { return dms_; }
+    void viewingDirect(const uint8_t* peer);  // a conversation open in the App, or nullptr
+
+    // Sending (M5, Q310, Q311): "" when it is on its way, otherwise why not. Only while Mesh is
+    // Sending and the time is known. Its state follows in the history.
+    std::string sendChannel(size_t channel, const std::string& text);
+    std::string sendDirect(const uint8_t peer[32], const std::string& text);
     int totalUnread() const;
     void viewing(int channel);  // -1: none
     uint32_t revision() const { return revision_; }  // changes with each message and node heard
@@ -88,6 +96,10 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     // mesh::Listener
     void onNode(const mesh::NodeRecord& node, bool isNew) override;
     void onChannelMessage(const mesh::ChannelMessage& message) override;
+    void onDirectMessage(const mesh::DirectMessage& message) override;
+    void onSendUpdate(const mesh::SendUpdate& update) override;
+    std::string sendable() const;  // "" when a message can go now
+    void notify(const std::string& text);
 
     void enable(uint32_t nowMs);
     void restart();  // the node made again, with the key now in Settings
@@ -110,6 +122,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     int viewing_ = -1;
     uint32_t revision_ = 0;
     mesh::MessageHistory history_{1, kPerChannel, kHistoryBytes};
+    mesh::DirectHistory dms_{kPerChannel, kDirectBytes};
+    uint8_t viewingPeer_[32] = {};
+    bool viewingDm_ = false;
     std::string channelText_;  // the setting last applied
     std::string channelError_;  // why it couldn't be, or ""
     uint32_t readSeq_ = 0;  // the radio's last packet handed over

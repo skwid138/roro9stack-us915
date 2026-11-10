@@ -36,12 +36,35 @@ class Host {
     }
 };
 
+// A private message to this device, from a node it knows (M5, Q310).
+struct DirectMessage {
+    uint8_t peer[32] = {};
+    std::string peerName;
+    uint32_t senderTimestamp = 0, heardUtc = 0;
+    int16_t rssi = 0;
+    float snr = 0;
+    uint8_t hops = 0;
+    std::string text;
+};
+
+// What became of a message this device sent (M5, Q311). A private one is Sent, then Delivered (its
+// ACK came back) or Failed (no ACK after 3 attempts); a channel one is Sent, then Repeated if a
+// repeater's copy of it is heard.
+enum class SendState : uint8_t { Sent, Delivered, Failed, Repeated };
+struct SendUpdate {
+    uint32_t id = 0;
+    SendState state = SendState::Sent;
+    uint8_t attempt = 0;  // 0, 1, 2
+};
+
 // What the node tells the device about.
 class Listener {
    public:
     virtual ~Listener() = default;
     virtual void onNode(const NodeRecord& node, bool isNew) = 0;  // a verified advert, not a replay
     virtual void onChannelMessage(const ChannelMessage& message) = 0;
+    virtual void onDirectMessage(const DirectMessage& message) { (void)message; }
+    virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
 };
 
 struct Counters {
@@ -163,6 +186,16 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // it goes out in loop(), if the device's send() takes it. False if no packet could be made.
     bool advertise(bool flood, const std::string& name, bool hasPosition = false, double lat = 0, double lon = 0);
 
+    // Sending (M5, Q310, Q311). The id names the message in onSendUpdate; 0 when it can't go, with why.
+    // A channel message goes out flood, as "name: text"; a private one to a chat node heard
+    // advertising, direct when its route is known, flood otherwise, one at a time: up to 3 attempts,
+    // the route forgotten after a direct one fails.
+    static constexpr size_t kMaxText = MAX_TEXT_LEN;  // 160 bytes, upstream's limit
+    static constexpr uint8_t kAttempts = 3;
+    uint32_t sendChannel(uint8_t channel, const std::string& name, const std::string& text, std::string* why = nullptr);
+    uint32_t sendDirect(const uint8_t key[32], const std::string& text, std::string* why = nullptr);
+    size_t directQueued() const { return dms_.size(); }
+
     void restore(const NodeRecord& node);  // from the card at start: no event
     std::vector<NodeRecord> nodes() const;  // most recently heard first
     Counters counters() const;
@@ -179,9 +212,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     bool shouldOverwriteWhenFull() const override { return true; }
     void onContactOverwrite(const uint8_t* pub_key) override;
     void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
-    ContactInfo* processAck(const uint8_t*) override { return nullptr; }
+    ContactInfo* processAck(const uint8_t* data) override;
     void onContactPathUpdated(const ContactInfo&) override {}
-    void onMessageRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*) override {}
+    void onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) override;
     void onCommandDataRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*) override {}
     void onCLICommandRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*, char*) override {}
     void onSignedMessageRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const uint8_t*, const char*) override {}
@@ -189,7 +222,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     uint32_t calcDirectTimeoutMillisFor(uint32_t airtime, uint8_t hops) const override {
         return 500 + (6 * airtime + 250) * (hops + 1);
     }
-    void onSendTimeout() override {}
+    void onSendTimeout() override;
     void onChannelMessageRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint32_t timestamp,
                               const char* text) override;
     uint8_t onContactRequest(const ContactInfo&, uint32_t, const uint8_t*, uint8_t, uint8_t*) override { return 0; }
@@ -205,6 +238,37 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     };
     Heard* heardOf(const uint8_t* key);
     NodeRecord recordOf(const ContactInfo& c) const;
+
+    // Private messages waiting or in flight, the front one in flight. Upstream has one timer, which
+    // it clears after calling processAck() and onSendTimeout(): those only note what happened, and
+    // loop() sends the next attempt or message afterwards.
+    struct PendingDm {
+        uint32_t id;
+        uint8_t key[32];
+        std::string text;
+        uint32_t timestamp;
+        uint8_t attempt;
+    };
+    void pumpDirect();
+    void finishFront(SendState state);
+    std::deque<PendingDm> dms_;
+    bool inFlight_ = false, acked_ = false, timedOut_ = false;
+    uint32_t expectedAck_ = 0;
+    // The last channel messages sent, by packet hash: a repeater's copy of one says it was relayed.
+    struct OwnPost {
+        uint32_t id;
+        uint8_t hash[MAX_HASH_SIZE];
+        bool repeated;
+    };
+    std::deque<OwnPost> posts_;
+    // Private messages read lately, by sender and timestamp: a retry (its ACK was lost) is the same
+    // message, and is shown once. Upstream answers each with an ACK anyway.
+    struct Seen {
+        uint8_t key[4];
+        uint32_t timestamp;
+    };
+    std::deque<Seen> seenDms_;
+    uint32_t nextId_ = 1;
 
     Host& host_;
     Listener& listener_;

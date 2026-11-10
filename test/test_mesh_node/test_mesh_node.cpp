@@ -167,6 +167,55 @@ void test_log_lines() {
     TEST_ASSERT_EQUAL_UINT32(1791575000, mb.senderTimestamp);
 }
 
+void test_own_messages_on_the_card() {  // M5: "me" where the hops go; the state isn't written
+    ChannelMessage m;
+    m.own = true;
+    m.state = MessageState::Delivered;
+    m.heardUtc = m.senderTimestamp = 1794320000;
+    m.text = "roro9stack: hello";
+    std::string line = formatMessageLine(m);
+    TEST_ASSERT_TRUE(line.find("\tme\t") != std::string::npos);
+    ChannelMessage back;
+    TEST_ASSERT_TRUE(parseMessageLine(line, 2, back));
+    TEST_ASSERT_TRUE(back.own);
+    TEST_ASSERT_EQUAL_STRING("roro9stack: hello", back.text.c_str());
+    uint8_t peer[32] = {0x30, 0x62, 0xd5, 0xca};
+    TEST_ASSERT_EQUAL_STRING("dm-3062d5ca.log", directFileName(peer).c_str());
+    TEST_ASSERT_EQUAL_STRING("heard repeated", messageStateText(MessageState::Repeated));
+}
+
+void test_direct_history() {
+    DirectHistory h(3, 1000);
+    uint8_t bob[32] = {1}, carol[32] = {2};
+    auto msg = [](const char* t, bool own = false, uint32_t id = 0) {
+        ChannelMessage m;
+        m.text = t;
+        m.own = own;
+        m.id = id;
+        if (own) m.state = MessageState::Sending;
+        return m;
+    };
+    h.add(bob, "Bob", msg("hi"), true);
+    h.add(carol, "Carol", msg("yo"), true);
+    h.add(bob, "", msg("me too", true, 7), false);  // a reply: Bob's thread first again, his name kept
+    TEST_ASSERT_EQUAL_size_t(2, h.threads().size());
+    TEST_ASSERT_EQUAL_STRING("Bob", h.threads()[0].name.c_str());
+    TEST_ASSERT_EQUAL_INT(2, h.totalUnread());
+    TEST_ASSERT_TRUE(h.update(7, MessageState::Delivered));
+    TEST_ASSERT_TRUE(h.find(bob)->messages.back().state == MessageState::Delivered);
+    TEST_ASSERT_FALSE(h.update(99, MessageState::Failed));
+    h.markRead(bob);
+    TEST_ASSERT_EQUAL_INT(1, h.totalUnread());
+    for (int i = 0; i < 5; ++i) h.add(bob, "Bob", msg("more"), false);
+    TEST_ASSERT_EQUAL_size_t(3, h.find(bob)->messages.size());  // the newest 3
+    for (uint8_t k = 3; k < 3 + DirectHistory::kThreads; ++k) {
+        uint8_t key[32] = {k};
+        h.add(key, "n", msg("x"), false);
+    }
+    TEST_ASSERT_EQUAL_size_t(DirectHistory::kThreads, h.threads().size());
+    TEST_ASSERT_NULL(h.find(carol));  // the least recent conversation went
+}
+
 void test_history_caps() {
     MessageHistory h(2, 3, 30);
     for (int i = 0; i < 5; ++i) {
@@ -469,6 +518,8 @@ int main() {
     RUN_TEST(test_channels);
     RUN_TEST(test_log_lines);
     RUN_TEST(test_history_caps);
+    RUN_TEST(test_own_messages_on_the_card);
+    RUN_TEST(test_direct_history);
     RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
     RUN_TEST(test_replay_and_forgery_dropped);

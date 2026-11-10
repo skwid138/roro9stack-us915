@@ -343,15 +343,18 @@ void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
                        node.hops, node.hasLocation ? ", with a position" : "");
 }
 
+void MeshService::notify(const std::string& text) {
+    NotificationLevel level = settings_.getBool(Setting::MeshSound) ? NotificationLevel::Message : NotificationLevel::Quiet;
+    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(level)));
+}
+
 void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
     history_.add(message);
     ++revision_;
     std::vector<mesh::ChannelSpec> list = node_->channels();
     if (message.channel < unread_.size() && static_cast<int>(message.channel) != viewing_) {
         ++unread_[message.channel];
-        std::string text = (message.channel < list.size() ? list[message.channel].name : std::string("Mesh")) + ": " + message.text;
-        NotificationLevel level = settings_.getBool(Setting::MeshSound) ? NotificationLevel::Message : NotificationLevel::Quiet;
-        bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(level)));
+        notify((message.channel < list.size() ? list[message.channel].name : std::string("Mesh")) + ": " + message.text);
     }
     if (message.channel < list.size()) {
         storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[message.channel]),
@@ -364,7 +367,7 @@ void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
 }
 
 int MeshService::totalUnread() const {
-    int n = 0;
+    int n = dms_.totalUnread();
     for (int u : unread_) n += u;
     return n;
 }
@@ -380,6 +383,96 @@ void MeshService::viewing(int channel) {
 bool MeshService::saving() const {
     StorageState card = storage_.state();
     return card.present && card.logsAllowed;
+}
+
+void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
+    mesh::ChannelMessage m;
+    m.senderTimestamp = message.senderTimestamp;
+    m.heardUtc = message.heardUtc;
+    m.rssi = message.rssi;
+    m.snr = message.snr;
+    m.hops = message.hops;
+    m.text = message.text;
+    bool open = viewingDm_ && std::memcmp(viewingPeer_, message.peer, 32) == 0;
+    dms_.add(message.peer, message.peerName, m, !open);
+    ++revision_;
+    storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(message.peer), mesh::formatMessageLine(m));
+    if (!open) notify(message.peerName + " (private): " + message.text);
+    if (echo_)
+        console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.peerName.c_str(), message.text.c_str(),
+                       message.rssi, message.hops);
+}
+
+void MeshService::onSendUpdate(const mesh::SendUpdate& update) {
+    mesh::MessageState s = update.state == mesh::SendState::Sent        ? mesh::MessageState::Sent
+                           : update.state == mesh::SendState::Delivered ? mesh::MessageState::Delivered
+                           : update.state == mesh::SendState::Failed    ? mesh::MessageState::Failed
+                                                                        : mesh::MessageState::Repeated;
+    if (history_.update(update.id, s) || dms_.update(update.id, s)) ++revision_;
+    if (echo_ || s == mesh::MessageState::Failed)
+        console.printf("mesh: message %lu %s%s\n", (unsigned long)update.id, mesh::messageStateText(s),
+                       s == mesh::MessageState::Sent && update.attempt ? (", attempt " + std::to_string(update.attempt + 1)).c_str() : "");
+}
+
+void MeshService::viewingDirect(const uint8_t* peer) {
+    viewingDm_ = peer != nullptr;
+    if (!peer) return;
+    std::memcpy(viewingPeer_, peer, 32);
+    if (const mesh::DirectHistory::Thread* t = dms_.find(peer); t && t->unread) {
+        dms_.markRead(peer);
+        ++revision_;
+    }
+}
+
+std::string MeshService::sendable() const {
+    if (!node_) return "the mesh is off";
+    if (!settings_.getBool(Setting::MeshSend)) return "Mesh is Listening: choose Sending in Settings";
+    if (!sending()) return "confirm the Region in Settings first";
+    if (!keyed_) return "no key yet";
+    if (const_cast<MeshService*>(this)->utc() == 0) return "waiting for the time (Wi-Fi or a GNSS fix)";
+    if (radio_.meshPaused()) return "the LoRa Scanner has the radio";
+    return "";
+}
+
+std::string MeshService::sendChannel(size_t channel, const std::string& text) {
+    std::string why = sendable();
+    if (!why.empty()) return why;
+    const std::string& name = settings_.getString(Setting::LongName);
+    uint32_t id = node_->sendChannel(static_cast<uint8_t>(channel), name, text, &why);
+    if (!id) return why;
+    mesh::ChannelMessage m;
+    m.channel = static_cast<uint8_t>(channel);
+    m.own = true;
+    m.id = id;
+    m.state = mesh::MessageState::Sent;
+    m.senderTimestamp = m.heardUtc = utc();
+    m.text = name + ": " + text;
+    history_.add(m);
+    ++revision_;
+    std::vector<mesh::ChannelSpec> list = node_->channels();
+    if (channel < list.size())
+        storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[channel]), mesh::formatMessageLine(m));
+    return "";
+}
+
+std::string MeshService::sendDirect(const uint8_t peer[32], const std::string& text) {
+    std::string why = sendable();
+    if (!why.empty()) return why;
+    uint32_t id = node_->sendDirect(peer, text, &why);  // queued: it goes at the next loop()
+    if (!id) return why;
+    mesh::ChannelMessage m;
+    m.own = true;
+    m.id = id;
+    m.state = mesh::MessageState::Sending;
+    m.senderTimestamp = m.heardUtc = utc();
+    m.text = text;
+    std::string name;
+    for (const mesh::NodeRecord& n : node_->nodes())
+        if (std::memcmp(n.key, peer, 32) == 0) name = n.name;
+    dms_.add(peer, name, m, false);
+    ++revision_;
+    storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(peer), mesh::formatMessageLine(m));
+    return "";
 }
 
 std::vector<mesh::ChannelSpec> MeshService::channels() const {

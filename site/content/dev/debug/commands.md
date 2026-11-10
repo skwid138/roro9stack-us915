@@ -26,6 +26,7 @@ mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the Me
 mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>
 mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening
 mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)
+mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept
 mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)
 lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)
 lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)
