@@ -40,16 +40,28 @@ std::string ago(uint32_t heardUtc, int64_t now) {
 }  // namespace
 
 void MeshService::start() {
-    if (settings_.getBool(Setting::MeshEnabled)) enable();
+    if (settings_.getBool(Setting::MeshEnabled)) enable(::millis());
 }
 
-void MeshService::enable() {
+// Only with room to spare (Q314); otherwise again every 30 s, saying so once.
+void MeshService::enable(uint32_t nowMs) {
     if (node_ || !radio_.present()) return;
-    node_.reset(new (std::nothrow) mesh::MeshNode(*this, *this));
+    if (lastTryMs_ && nowMs - lastTryMs_ < kRetryMs) return;
+    lastTryMs_ = nowMs ? nowMs : 1;
+    uint32_t free = ESP.getFreeHeap();
+    if (free < kStartFloor || ESP.getMaxAllocHeap() < sizeof(mesh::MeshNode) + 1024)
+        node_.reset();
+    else
+        node_.reset(new (std::nothrow) mesh::MeshNode(*this, *this));
     if (!node_) {
-        console.println("mesh: not enough memory to start");
+        if (!short_)
+            console.printf("mesh: not started, %u B free (%u B needed): trying again every 30 s\n", (unsigned)free,
+                           (unsigned)kStartFloor);
+        short_ = true;
         return;
     }
+    short_ = false;
+    lastTryMs_ = 0;
     node_->begin();
     channelText_.clear();
     applyChannels();
@@ -128,10 +140,13 @@ void MeshService::loadNodes() {
 }
 
 void MeshService::tick(uint32_t nowMs) {
-    (void)nowMs;
     bool want = settings_.getBool(Setting::MeshEnabled);
-    if (want && !node_) enable();
-    if (!want && node_) disable();
+    if (want && !node_) enable(nowMs);
+    if (!want) {
+        if (node_) disable();
+        lastTryMs_ = 0;
+        short_ = false;
+    }
     if (!node_) return;
     if (settings_.getString(Setting::MeshChannels) != channelText_) applyChannels();
     if (!restored_ && loadDone_.load(std::memory_order_acquire)) {
@@ -260,7 +275,8 @@ std::string MeshService::removeChannel(const std::string& name) {
 
 void MeshService::printStatus(Print& out) const {
     if (!node_) {
-        out.printf("mesh: off%s\n", radio_.present() ? " (Settings > Mesh)" : ", no radio");
+        if (short_) out.printf("mesh: waiting for memory: %u B free, %u B needed\n", (unsigned)ESP.getFreeHeap(), (unsigned)kStartFloor);
+        else out.printf("mesh: off%s\n", radio_.present() ? " (Settings > Mesh)" : ", no radio");
         return;
     }
     mesh::Counters c = node_->counters();

@@ -197,7 +197,10 @@ void MeshApp::drawHeader(Canvas& c, const char* title) {
     c.setTextDatum(top_left);
     const char* state;
     uint16_t color = theme::kMuted;
-    if (!mesh_.running()) {
+    if (mesh_.waitingForMemory()) {
+        state = "Waiting for memory: stop IRC or the VPN";
+        color = theme::kWarning;
+    } else if (!mesh_.running()) {
         state = "Off: Settings > GNSS and radio > Mesh";
         color = theme::kWarning;
     } else if (mesh_.paused()) {

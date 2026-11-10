@@ -32,7 +32,7 @@ struct RadioPlan {
 };
 
 constexpr size_t kScannerRing = 32;  // M3, Q103
-constexpr size_t kMeshRing = 8;      // the mesh reads each packet within a tick of the main loop
+constexpr size_t kMeshRing = 4;      // the mesh reads each packet within a tick of the main loop (M4, Q313)
 
 RadioPlan planRadio(bool scannerWants, bool meshWants, bool sweep, const RadioSettings& scanner);
 

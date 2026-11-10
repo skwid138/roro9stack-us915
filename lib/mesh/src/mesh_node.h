@@ -50,7 +50,7 @@ namespace detail {
 // Upstream's chat mesh is built on references to these; they are made before it.
 class ReceiveOnlyRadio : public ::mesh::Radio {
    public:
-    static constexpr size_t kQueue = 8;
+    static constexpr size_t kQueue = 4;  // as many as the Radio Service's ring keeps for the mesh (Q313)
     struct Frame {
         uint8_t len;
         float rssi, snr;
@@ -112,7 +112,7 @@ class HostRng : public ::mesh::RNG {
 
 struct Parts {
     explicit Parts(Host& host) : clock(host), rtc(host), rng(host), pool(kPool) {}
-    static constexpr int kPool = 8;
+    static constexpr int kPool = 4;  // packets upstream holds at once: nothing waits to be relayed (Q313)
     ReceiveOnlyRadio radio;
     HostClock clock;
     HostRtc rtc;
@@ -125,7 +125,7 @@ struct Parts {
 
 // A MeshCore chat node that only listens (M4): upstream's BaseChatMesh, given packets the Radio
 // Service received on the mesh's settings. It checks adverts' signatures and drops replays, keeps
-// the nodes it hears (MAX_CONTACTS, the least recently heard dropped first, Q297), and reads the
+// the nodes it hears (MAX_CONTACTS, the least recently heard dropped first, Q297, Q313), and reads the
 // channels it follows (Q298). It never transmits: its identity is made at start and never sent.
 class MeshNode : private detail::Parts, public BaseChatMesh {
    public:
