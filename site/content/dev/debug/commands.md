@@ -24,6 +24,8 @@ screenshot [seconds]   the screen as a PNG in /screenshots on the card, now or a
 lora probe | lora status | lora rx on|off | lora preset <name>   the LoRa radio, receive only; a Meshtastic preset (LongFast...) or MeshCore
 mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the MeshCore mesh, receive only
 mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>
+mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening
+mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)
 lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)
 lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)
 lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)

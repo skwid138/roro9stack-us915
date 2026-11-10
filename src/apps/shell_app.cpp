@@ -67,11 +67,14 @@ void ShellApp::runNow(const std::string& line) {
     // The runner echoes the line into the console, where the Shell reads it back with the reply,
     // except a token being set, which goes nowhere (Q210): that one is shown here, masked.
     if (startsWith(line, "debug token ") && line != "debug token new") log_.add("> debug token ...");
+    if (startsWith(line, "mesh key import ")) log_.add("> mesh key import ...");
     run_(line);
 }
 
 void ShellApp::enter(const std::string& line) {
-    history_.add(line);
+    // A line with a secret in it (a token, the mesh's private key) isn't kept for Fn+up to bring back.
+    bool secret = (startsWith(line, "debug token ") && line != "debug token new") || startsWith(line, "mesh key import ");
+    if (!secret) history_.add(line);
     scroll_ = 0;
     if (line == "quit" || line == "exit") return apps_.home();
     if (line == "clear") return log_.clear();

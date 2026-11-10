@@ -132,7 +132,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
    public:
     MeshNode(Host& host, Listener& listener);
 
-    void begin();
+    // `identity`: the device's own (M5, Q306); none: one made for this start and never sent (M4).
+    void begin(const ::mesh::LocalIdentity* identity = nullptr);
+    const ::mesh::LocalIdentity& identity() const { return self_id; }
     void setChannels(const std::vector<ChannelSpec>& channels);
     const std::vector<ChannelSpec>& channels() const { return channels_; }
 

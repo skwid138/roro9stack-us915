@@ -705,6 +705,8 @@ static const char* const kHelp =
     "lora probe | lora status | lora rx on|off | lora preset <name>   the LoRa radio, receive only; a Meshtastic preset (LongFast...) or MeshCore\n"
     "mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the MeshCore mesh, receive only\n"
     "mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>\n"
+    "mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening\n"
+    "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
     "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
     "lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)\n"
@@ -1114,6 +1116,31 @@ static void runCommand(String line, bool fromSerial = false) {
         if (line == "mesh channels") meshService->printChannels(console);
         if (line == "mesh rx on" || line == "mesh rx off") meshService->setEcho(line.endsWith("on"));
         if (line == "mesh on" || line == "mesh off") settings.setBool(Setting::MeshEnabled, line.endsWith("on"));
+        if (line == "mesh send on" || line == "mesh send off") {  // Settings > Mesh: Sending, or back to Listening (Q316)
+            bool on = line.endsWith("on");
+            if (on && !settings.canTransmit()) console.println("mesh: confirm the Region in Settings first: nothing transmits before");
+            else {
+                if (on) settings.setBool(Setting::MeshEnabled, true);
+                settings.setBool(Setting::MeshSend, on);
+                console.printf("mesh: %s\n", on ? "Sending" : "Listening");
+            }
+        }
+        if (line == "mesh key") {
+            std::string key = meshService->publicKey();
+            console.printf("mesh: %s\n", key.empty() ? "no key yet: it is made when Mesh is first Sending" : ("this device's public key " + key).c_str());
+        }
+        // The private key: USB serial (or the device's own Shell) only, as `debug token` (Q306, ADR 0010).
+        if (line == "mesh key export" || line.startsWith("mesh key import ")) {
+            if (!fromSerial) console.println("mesh: the key goes in and out over USB only");
+            else if (line == "mesh key export") {
+                std::string key = meshService->exportKey();
+                if (key.empty()) console.println("mesh: no key yet");
+                else console.printf("mesh: this device's key, private then public; whoever has it can be this device:\n%s\n", key.c_str());
+            } else {
+                std::string why = meshService->importKey(line.substring(16).c_str());
+                console.printf("mesh: %s\n", why.empty() ? "key taken" : why.c_str());
+            }
+        }
         if (line.startsWith("mesh channel add ")) {  // #name, or <name><TAB><32 hex digits>
             String arg = line.substring(17);
             int tab = arg.indexOf('\t');
@@ -1475,6 +1502,12 @@ static void runCommand(String line, bool fromSerial = false) {
 // printf under all of it): the loop has under 2 KB of stack to spare.
 static std::deque<std::string> shellLines;
 
+// A line that carries a secret (a console token, the mesh's private key) is never echoed into the
+// console, whose backlog a later client reads (Q210, M5 Q306).
+static bool secretCommand(const String& l) {
+    return (l.startsWith("debug token ") && l != "debug token new") || l.startsWith("mesh key import ");
+}
+
 static void shellRun(const std::string& line) {
     if (shellLines.size() < 8) shellLines.push_back(line);
 }
@@ -1485,7 +1518,7 @@ static void shellCommands() {
         shellLines.pop_front();
         Console::As as(Console::Origin::Shell);  // what it prints, and what answers it later, is the Shell's
         String l = line.c_str();
-        if (!l.startsWith("debug token ") || l == "debug token new") console.printf("> %s\n", line.c_str());
+        if (!secretCommand(l)) console.printf("> %s\n", line.c_str());
         runCommand(l, true);
     }
 }
@@ -1557,7 +1590,8 @@ static void serialCommands() {
 
 static void remoteCommands() {
     for (std::string remote; debugConsole->takeCommand(remote);) {
-        console.printf("> %s\n", remote.c_str());  // so the transcript reads the same on both ends
+        // So the transcript reads the same on both ends; a secret stays out of it (refused here anyway).
+        console.printf("> %s\n", secretCommand(remote.c_str()) ? "(a line with a secret, not repeated)" : remote.c_str());
         runCommand(remote.c_str());
     }
     debugResumeStep();

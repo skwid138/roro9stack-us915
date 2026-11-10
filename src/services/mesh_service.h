@@ -40,6 +40,14 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
 
     bool running() const { return node_ != nullptr; }
     bool waitingForMemory() const { return !node_ && short_; }  // on, but too little free heap to start (Q314)
+    // Mesh is "Sending" (M5, Q316) and the region is confirmed: the device's own key is in use.
+    bool sending() const;
+    bool hasIdentity() const { return !settings_.getString(Setting::MeshKey).empty(); }
+    std::string publicKey() const;  // hex, "" before the first key is made
+
+    // The key, from USB only (Q306, as `debug token`): its 192 hex digits, or one to take instead.
+    std::string exportKey() const;
+    std::string importKey(const std::string& hex);  // "" when taken; the mesh starts again with it
     const mesh::MessageHistory& history() const { return history_; }
     std::vector<mesh::ChannelSpec> channels() const;
     std::vector<mesh::NodeRecord> nodes() const;
@@ -72,6 +80,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void onChannelMessage(const mesh::ChannelMessage& message) override;
 
     void enable(uint32_t nowMs);
+    void restart();  // the node made again, with the key now in Settings
+    bool storedIdentity(::mesh::LocalIdentity& out) const;
     void disable();
     void applyChannels();
     void loadNodes();  // on the storage task
@@ -100,6 +110,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool restored_ = false;
     uint32_t lastTryMs_ = 0;
     bool short_ = false;  // the last try found too little memory: said once, retried quietly
+    bool keyed_ = false;  // the node runs with the device's own key
 };
 
 }  // namespace roro

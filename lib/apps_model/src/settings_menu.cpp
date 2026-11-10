@@ -43,8 +43,9 @@ const Member kRows[] = {
     {1, {Row::Launcher, Kind::Toggle, "Launcher"}},
     {2, {Row::Gnss, Kind::Toggle, "GNSS"}},
     {2, {Row::GnssQuiet, Kind::Toggle, "Pause GNSS for LoRa"}},
-    {2, {Row::Mesh, Kind::Toggle, "Mesh"}},
+    {2, {Row::Mesh, Kind::Choice, "Mesh"}},
     {2, {Row::MeshSound, Kind::Toggle, "Mesh sound"}},
+    {2, {Row::MeshPosition, Kind::Choice, "Mesh position"}},
     {2, {Row::Coordinates, Kind::Toggle, "Coordinates"}},
     {2, {Row::ProbeMacs, Kind::Toggle, "Probe MACs"}},
     {3, {Row::Wifi, Kind::Page, "Wi-Fi"}},
@@ -65,6 +66,10 @@ const RowDef& at(int group, int i) {
 }
 
 const int kDimSeconds[] = {10, 15, 30, 60, 120, 300};
+// M5, Q316: the mesh off, listening (the default), or sending as well.
+const char* const kMeshModes[] = {"Off", "Listening", "Sending"};
+// Q307, Q317: what an advert says of where the device is.
+const char* const kMeshPositions[] = {"Not sent", "Exact", "Rounded, ~1 km"};
 const int kOffSeconds[] = {30, 60, 120, 300, 600, 1800};
 
 std::string formatSeconds(int s) { return s < 60 ? std::to_string(s) + " s" : std::to_string(s / 60) + " min"; }
@@ -154,7 +159,8 @@ std::string SettingsMenu::value(int i) const {
         case Row::Sound: return settings_.getBool(Setting::Sound) ? "On" : "Off";
         case Row::Gnss: return settings_.getBool(Setting::GnssEnabled) ? "On" : "Off";
         case Row::GnssQuiet: return settings_.getBool(Setting::GnssQuietForLora) ? "On" : "Off";
-        case Row::Mesh: return settings_.getBool(Setting::MeshEnabled) ? "Listening" : "Off";
+        case Row::Mesh: return kMeshModes[currentChoice(i)];
+        case Row::MeshPosition: return kMeshPositions[currentChoice(i)];
         case Row::MeshSound: return settings_.getBool(Setting::MeshSound) ? "On" : "Silent";
         case Row::CheckUpdates: return settings_.getBool(Setting::CheckUpdates) ? "Daily" : "Off";
         case Row::InstallUpdates: return settings_.getBool(Setting::InstallUpdates) ? "By itself" : "When asked";
@@ -177,6 +183,8 @@ std::vector<std::string> SettingsMenu::choices(int i) const {
             return names;
         }
         case Row::DimTimeout: return durations(kDimSeconds);
+        case Row::Mesh: return {kMeshModes, kMeshModes + 3};
+        case Row::MeshPosition: return {kMeshPositions, kMeshPositions + 3};
         case Row::OffTimeout: return durations(kOffSeconds);
         default: return {};
     }
@@ -188,6 +196,9 @@ int SettingsMenu::currentChoice(int i) const {
         case Row::Timezone: return indexOf(kTimezones, settings_.getString(Setting::Timezone));
         case Row::Theme: return settings_.getInt(Setting::Theme);
         case Row::DimTimeout: return indexOf(kDimSeconds, settings_.getInt(Setting::DimTimeoutS));
+        case Row::Mesh:
+            return !settings_.getBool(Setting::MeshEnabled) ? 0 : settings_.getBool(Setting::MeshSend) ? 2 : 1;
+        case Row::MeshPosition: return settings_.getInt(Setting::MeshPosition);
         case Row::OffTimeout: return indexOf(kOffSeconds, settings_.getInt(Setting::OffTimeoutS));
         default: return -1;
     }
@@ -201,6 +212,12 @@ std::string SettingsMenu::choose(int i, int c) {
             return "";
         case Row::Timezone: settings_.setString(Setting::Timezone, kTimezones[c].value); return "";
         case Row::Theme: settings_.setInt(Setting::Theme, c); return "";
+        case Row::Mesh:
+            if (c == 2 && !settings_.canTransmit()) return "Confirm the Region first: nothing transmits before";
+            settings_.setBool(Setting::MeshEnabled, c > 0);
+            settings_.setBool(Setting::MeshSend, c == 2);
+            return "";
+        case Row::MeshPosition: settings_.setInt(Setting::MeshPosition, c); return "";
         case Row::DimTimeout:
             return settings_.setInt(Setting::DimTimeoutS, kDimSeconds[c]) ? "" : "Dimming must happen before screen off";
         case Row::OffTimeout:
@@ -215,7 +232,6 @@ void SettingsMenu::toggle(int i) {
     if (row(i) == Row::Sound) settings_.setBool(Setting::Sound, !settings_.getBool(Setting::Sound));
     if (row(i) == Row::Gnss) settings_.setBool(Setting::GnssEnabled, !settings_.getBool(Setting::GnssEnabled));
     if (row(i) == Row::GnssQuiet) settings_.setBool(Setting::GnssQuietForLora, !settings_.getBool(Setting::GnssQuietForLora));
-    if (row(i) == Row::Mesh) settings_.setBool(Setting::MeshEnabled, !settings_.getBool(Setting::MeshEnabled));
     if (row(i) == Row::MeshSound) settings_.setBool(Setting::MeshSound, !settings_.getBool(Setting::MeshSound));
     if (row(i) == Row::CheckUpdates) settings_.setBool(Setting::CheckUpdates, !settings_.getBool(Setting::CheckUpdates));
     if (row(i) == Row::InstallUpdates) settings_.setBool(Setting::InstallUpdates, !settings_.getBool(Setting::InstallUpdates));

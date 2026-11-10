@@ -60,6 +60,9 @@ const Definition kDefinitions[] = {
     {"mesh_on", Kind::Bool, 1, nullptr, 0, 1},  // on: it only listens (M4, Q290)
     {"mesh_channels", Kind::String, 0, "", 0, 480},  // checked by the Mesh Service; 7 private channels with long names fit
     {"mesh_sound", Kind::Bool, 0, nullptr, 0, 1},  // off: a channel can be busy (Q301)
+    {"mesh_send", Kind::Bool, 0, nullptr, 0, 1},  // off: nothing transmits until the owner says so (Q316)
+    {"mesh_key", Kind::String, 0, "", 0, 192},  // empty until the mesh first sends; checked by the Mesh Service
+    {"mesh_pos", Kind::Int, 0, nullptr, 0, 2},  // nowhere (Q307)
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");
