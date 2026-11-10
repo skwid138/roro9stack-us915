@@ -186,6 +186,26 @@ void test_history_caps() {
     TEST_ASSERT_EQUAL_STRING("m3", h.of(0).front().text.c_str());  // m2, the oldest, went
 }
 
+void test_history_follows_the_channel_list() {
+    MessageHistory h(3, 10, 1000);
+    auto msg = [](uint8_t ch, const char* t) {
+        ChannelMessage m;
+        m.channel = ch;
+        m.text = t;
+        return m;
+    };
+    h.add(msg(0, "on Public"));
+    h.add(msg(1, "on #a"));
+    h.add(msg(2, "on #b"));
+    h.remap({0, 2, -1});  // #a removed, #b moves up, a new channel last
+    TEST_ASSERT_EQUAL_size_t(3, h.channels());
+    TEST_ASSERT_EQUAL_STRING("on Public", h.of(0).front().text.c_str());
+    TEST_ASSERT_EQUAL_STRING("on #b", h.of(1).front().text.c_str());
+    TEST_ASSERT_EQUAL_UINT8(1, h.of(1).front().channel);
+    TEST_ASSERT_TRUE(h.of(2).empty());
+    TEST_ASSERT_EQUAL_size_t(std::strlen("on Public") + std::strlen("on #b"), h.bytes());
+}
+
 void test_advert_kept_and_updated() {
     Fixture f;
     ::mesh::LocalIdentity alice(&f.rng);
@@ -314,17 +334,60 @@ void test_queue_full() {
     TEST_ASSERT_EQUAL_UINT32(detail::ReceiveOnlyRadio::kQueue, f.node.counters().packets);
 }
 
+// Five messages a Heltec V4 sent with upstream's own companion firmware (2026-11-10), captured by
+// the device: Public, the hashtag channel #roro-test twice, a private test channel, Public again.
+// Their path byte is 0x40: upstream's 2-byte path hashes, no hops. Adverts aren't kept here: they
+// carry where the sender is.
+void test_real_packets_from_upstream() {
+    Fixture f;
+    ChannelSpec tag, priv;
+    TEST_ASSERT_TRUE(hashtagChannel("#roro-test", tag));
+    TEST_ASSERT_TRUE(privateChannel("roro-private", "eaca5d944d9b82ab85bc6570e1aaa779", priv));
+    f.node.setChannels({publicChannel(), tag, priv});
+    const char* captured[] = {
+        "15401139d7bd2f90366c0cf09967bfdaf9c03ecbc3e52eb3069fea08526eb303c98aff3305",
+        "15409b719a377f69a813bd8b0da6a3ce746291a799649216f2cec871c1590a45aa70683590",
+        "15409b1834a64c7fd5819c434f701d17f7ee1c547ea0850092f16d7865f346a9d99be2267f",
+        "15409ff310f9eec0def5158a5a46656d060eef8ca6630779eb4e3a774f0fcdaafa7fc34339",
+        "1540113d9a5a2efa0f5a9b8413b0b06fa37bd1f971df76180fd7c6dda8551d5df02d473c2d",
+    };
+    for (const char* hex : captured) {
+        std::vector<uint8_t> raw(std::strlen(hex) / 2);
+        for (size_t i = 0; i < raw.size(); ++i) raw[i] = static_cast<uint8_t>(std::stoi(std::string(hex + 2 * i, 2), nullptr, 16));
+        f.hear(raw, -36, 13);
+    }
+    struct Want {
+        uint8_t channel;
+        uint32_t timestamp;
+        const char* text;
+    } want[] = {{0, 1794314787, "Heltec V4: Test"},
+                {1, 1794314817, "Heltec V4: Test2"},
+                {1, 1794314845, "Heltec V4: Test3"},
+                {2, 1794314910, "Heltec V4: Bim him bim"},
+                {0, 1794315439, "Heltec V4: Test 3"}};
+    TEST_ASSERT_EQUAL_size_t(5, f.events.messages.size());
+    for (size_t i = 0; i < 5; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(want[i].channel, f.events.messages[i].channel);
+        TEST_ASSERT_EQUAL_UINT32(want[i].timestamp, f.events.messages[i].senderTimestamp);
+        TEST_ASSERT_EQUAL_STRING(want[i].text, f.events.messages[i].text.c_str());
+        TEST_ASSERT_EQUAL_UINT8(0, f.events.messages[i].hops);
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, f.node.counters().undecodable());
+}
+
 int main() {
     UNITY_BEGIN();
     TEST_ASSERT_TRUE(sodium_init() >= 0);
     RUN_TEST(test_channels);
     RUN_TEST(test_log_lines);
     RUN_TEST(test_history_caps);
+    RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
     RUN_TEST(test_replay_and_forgery_dropped);
     RUN_TEST(test_channels_read);
     RUN_TEST(test_table_full_least_recently_heard_dropped);
     RUN_TEST(test_restored_nodes);
     RUN_TEST(test_queue_full);
+    RUN_TEST(test_real_packets_from_upstream);
     return UNITY_END();
 }

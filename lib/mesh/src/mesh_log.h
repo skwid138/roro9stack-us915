@@ -57,7 +57,11 @@ class MessageHistory {
     const std::deque<ChannelMessage>& of(size_t channel) const { return lists_[channel]; }
     size_t channels() const { return lists_.size(); }
     size_t bytes() const { return bytes_; }
-    void reset(size_t channels);  // the channel list changed: start again
+    void reset(size_t channels);  // forget everything
+    // The channel list changed: channel i of the new list keeps what channel from[i] of the old one
+    // had (-1: a channel new to the list, empty). A channel no longer listed loses its messages here;
+    // they stay on the card.
+    void remap(const std::vector<int>& from);
 
    private:
     void dropOldest();
