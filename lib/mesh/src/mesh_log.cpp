@@ -110,22 +110,45 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
     return true;
 }
 
-// heardUtc  senderTimestamp  rssi  snr  hops  text
+const char* messageStateText(MessageState s) {
+    switch (s) {
+        case MessageState::Received: return "";
+        case MessageState::Sending: return "sending";
+        case MessageState::Sent: return "sent";
+        case MessageState::Delivered: return "delivered";
+        case MessageState::Failed: return "failed";
+        case MessageState::Repeated: return "heard repeated";
+    }
+    return "";
+}
+
+// heardUtc  senderTimestamp  rssi  snr  hops|me  text
 std::string formatMessageLine(const ChannelMessage& m) {
     char head[80];
-    std::snprintf(head, sizeof head, "%lu\t%lu\t%d\t%.1f\t%u\t", (unsigned long)m.heardUtc,
-                  (unsigned long)m.senderTimestamp, m.rssi, m.snr, m.hops);
+    if (m.own)
+        std::snprintf(head, sizeof head, "%lu\t%lu\t0\t0.0\tme\t", (unsigned long)m.heardUtc, (unsigned long)m.senderTimestamp);
+    else
+        std::snprintf(head, sizeof head, "%lu\t%lu\t%d\t%.1f\t%u\t", (unsigned long)m.heardUtc,
+                      (unsigned long)m.senderTimestamp, m.rssi, m.snr, m.hops);
     return head + tidy(m.text);
+}
+
+std::string directFileName(const uint8_t peer[32]) {
+    char name[24];
+    std::snprintf(name, sizeof name, "dm-%02x%02x%02x%02x.log", peer[0], peer[1], peer[2], peer[3]);
+    return name;
 }
 
 bool parseMessageLine(const std::string& line, uint8_t channel, ChannelMessage& out) {
     std::vector<std::string> f = fields(line, 6);
     if (f.size() != 6) return false;
-    long long heard, sent, rssi, hops;
+    long long heard, sent, rssi, hops = 0;
     ChannelMessage m;
+    m.own = f[4] == "me";
     if (!number(f[0], heard) || !number(f[1], sent) || !number(f[2], rssi) || !decimal(f[3], m.snr) ||
-        !number(f[4], hops))
+        (!m.own && !number(f[4], hops)))
         return false;
+    if (m.own) m.state = MessageState::Sent;
     m.channel = channel;
     m.heardUtc = static_cast<uint32_t>(heard);
     m.senderTimestamp = static_cast<uint32_t>(sent);
@@ -176,6 +199,76 @@ void MessageHistory::add(const ChannelMessage& m) {
         serials_[m.channel].pop_front();
     }
     while (bytes_ > maxBytes_) dropOldest();
+}
+
+bool MessageHistory::update(uint32_t id, MessageState state) {
+    if (!id) return false;
+    for (auto& list : lists_)
+        for (ChannelMessage& m : list)
+            if (m.own && m.id == id) {
+                m.state = state;
+                return true;
+            }
+    return false;
+}
+
+void DirectHistory::add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread) {
+    auto it = threads_.begin();
+    while (it != threads_.end() && std::memcmp(it->peer, peer, 32) != 0) ++it;
+    Thread t;
+    if (it != threads_.end()) {
+        t = std::move(*it);
+        threads_.erase(it);
+    } else {
+        std::memcpy(t.peer, peer, 32);
+    }
+    if (!name.empty()) t.name = name;
+    t.messages.push_back(m);
+    bytes_ += m.text.size();
+    if (unread) ++t.unread;
+    if (t.messages.size() > perThread_) {
+        bytes_ -= t.messages.front().text.size();
+        t.messages.pop_front();
+    }
+    threads_.push_front(std::move(t));
+    while (threads_.size() > kThreads) {
+        for (auto& old : threads_.back().messages) bytes_ -= old.text.size();
+        threads_.pop_back();
+    }
+    // Too much text: the oldest messages of the least recent threads go first.
+    for (auto t2 = threads_.rbegin(); bytes_ > maxBytes_ && t2 != threads_.rend(); ++t2)
+        while (bytes_ > maxBytes_ && t2->messages.size() > 1) {
+            bytes_ -= t2->messages.front().text.size();
+            t2->messages.pop_front();
+        }
+}
+
+bool DirectHistory::update(uint32_t id, MessageState state) {
+    if (!id) return false;
+    for (Thread& t : threads_)
+        for (ChannelMessage& m : t.messages)
+            if (m.own && m.id == id) {
+                m.state = state;
+                return true;
+            }
+    return false;
+}
+
+const DirectHistory::Thread* DirectHistory::find(const uint8_t peer[32]) const {
+    for (const Thread& t : threads_)
+        if (std::memcmp(t.peer, peer, 32) == 0) return &t;
+    return nullptr;
+}
+
+void DirectHistory::markRead(const uint8_t peer[32]) {
+    for (Thread& t : threads_)
+        if (std::memcmp(t.peer, peer, 32) == 0) t.unread = 0;
+}
+
+int DirectHistory::totalUnread() const {
+    int n = 0;
+    for (const Thread& t : threads_) n += t.unread;
+    return n;
 }
 
 void MessageHistory::dropOldest() {

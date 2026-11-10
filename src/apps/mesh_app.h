@@ -27,7 +27,7 @@ class MeshApp : public App {
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
-    bool textEntryActive() const override { return view_ == View::Add; }
+    bool textEntryActive() const override { return view_ == View::Add || view_ == View::Messages; }
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
@@ -39,6 +39,9 @@ class MeshApp : public App {
 
     bool onChannelsKey(const KeyEvent& e);
     bool onAddKey(const KeyEvent& e);
+    bool onMessagesKey(const KeyEvent& e);
+    void openDirect(const uint8_t peer[32]);
+    int listedCount() const;  // channels, then private conversations
     void open(View v);
     void drawHeader(Canvas& c, const char* title);
     void drawChannels(Canvas& c);
@@ -57,7 +60,10 @@ class MeshApp : public App {
     View view_ = View::Channels;
     ListModel channels_{kListRows};
     ListModel nodes_{kListRows};
-    int channel_ = 0;  // the one whose messages are shown
+    int channel_ = 0;  // the one whose messages are shown, when not a private conversation
+    bool direct_ = false;  // the conversation with peer_ is shown instead
+    uint8_t peer_[32] = {};
+    LineEditor compose_{mesh::MeshNode::kMaxText};
     int scroll_ = 0;   // lines scrolled back from the newest
     int nodeTop_ = 0;  // the first line shown of a node's page
     std::vector<mesh::NodeRecord> nodeList_;  // as listed when the Nodes view was drawn

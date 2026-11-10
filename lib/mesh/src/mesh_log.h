@@ -27,9 +27,16 @@ struct NodeRecord {
 
 const char* nodeTypeName(uint8_t type);  // "chat", "repeater", "room", "sensor", "?"
 
-// A message read on a channel the device follows.
+// Where a message is (M5, Q311): heard from someone, or this device's own on its way.
+enum class MessageState : uint8_t { Received, Sending, Sent, Delivered, Failed, Repeated };
+const char* messageStateText(MessageState s);  // "", "sending", "sent", "delivered", "failed", "heard repeated"
+
+// A message on a channel the device follows, or in a private conversation.
 struct ChannelMessage {
-    uint8_t channel = 0;  // its place in the channel list, Public first
+    uint8_t channel = 0;  // its place in the channel list, Public first (unused in a conversation)
+    bool own = false;  // sent by this device
+    uint32_t id = 0;  // its id while it is on its way (MeshNode's)
+    MessageState state = MessageState::Received;
     uint32_t senderTimestamp = 0;  // by the sender's clock
     uint32_t heardUtc = 0;  // by ours, 0 when the time wasn't known
     int16_t rssi = 0;
@@ -40,12 +47,14 @@ struct ChannelMessage {
 
 // The card's files, under /mesh/ (M4, Q299, Q300): plain text, one record a line, tab-separated,
 // appended to and never rewritten. nodes.log has a line per verified advert, the newest for a key
-// winning; <channel>.log (mesh_channels.h) a line per message. Tabs and line breaks in names and
-// messages become spaces.
+// winning; <channel>.log (mesh_channels.h) a line per message, and dm-<key's first 8 hex>.log a
+// line per private message (M5). This device's own have "me" where the hops go; their state isn't
+// written. Tabs and line breaks in names and messages become spaces.
 std::string formatNodeLine(const NodeRecord& n);
 bool parseNodeLine(const std::string& line, NodeRecord& out);
 std::string formatMessageLine(const ChannelMessage& m);
 bool parseMessageLine(const std::string& line, uint8_t channel, ChannelMessage& out);
+std::string directFileName(const uint8_t peer[32]);  // "dm-43b6ef3e.log"
 
 // Messages kept in RAM, per channel (Q299): the newest `perChannel` of each, and no more than
 // `maxBytes` of text across all of them, the oldest anywhere going first. With a card they are what
@@ -63,12 +72,41 @@ class MessageHistory {
     // they stay on the card.
     void remap(const std::vector<int>& from);
 
+    // This device's message `id`, now `state`; false if it isn't kept any more.
+    bool update(uint32_t id, MessageState state);
+
    private:
     void dropOldest();
     std::vector<std::deque<ChannelMessage>> lists_;
     std::vector<std::deque<uint32_t>> serials_;  // when each was added: the oldest anywhere is the smallest front
     size_t perChannel_, maxBytes_, bytes_ = 0;
     uint32_t next_ = 0;
+};
+
+// Private conversations kept in RAM (M5): the 8 most recent, each its newest `perThread` messages,
+// and `maxBytes` of text in all, as MessageHistory does for channels.
+class DirectHistory {
+   public:
+    struct Thread {
+        uint8_t peer[32];
+        std::string name;
+        std::deque<ChannelMessage> messages;
+        int unread = 0;
+    };
+    static constexpr size_t kThreads = 8;
+    DirectHistory(size_t perThread, size_t maxBytes) : perThread_(perThread), maxBytes_(maxBytes) {}
+    // Adds to the peer's thread, which becomes the most recent; a new one may push out the oldest.
+    void add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread);
+    bool update(uint32_t id, MessageState state);
+    const std::deque<Thread>& threads() const { return threads_; }  // most recent first
+    const Thread* find(const uint8_t peer[32]) const;
+    void markRead(const uint8_t peer[32]);
+    int totalUnread() const;
+    size_t bytes() const { return bytes_; }
+
+   private:
+    std::deque<Thread> threads_;
+    size_t perThread_, maxBytes_, bytes_ = 0;
 };
 
 }  // namespace roro::mesh

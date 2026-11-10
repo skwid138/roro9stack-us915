@@ -707,6 +707,7 @@ static const char* const kHelp =
     "mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>\n"
     "mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening\n"
     "mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)\n"
+    "mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept\n"
     "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
     "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
@@ -1124,6 +1125,34 @@ static void runCommand(String line, bool fromSerial = false) {
                 if (on) settings.setBool(Setting::MeshEnabled, true);
                 settings.setBool(Setting::MeshSend, on);
                 console.printf("mesh: %s\n", on ? "Sending" : "Listening");
+            }
+        }
+        // Q312: `mesh send <channel number> <text>`, `mesh dm <key's start or name> <text>`.
+        if (line.startsWith("mesh send ") && line != "mesh send on" && line != "mesh send off") {
+            String rest = line.substring(10);
+            int space = rest.indexOf(' ');
+            std::string why = space < 1 ? "usage: mesh send <channel number> <text>"
+                                        : meshService->sendChannel(rest.substring(0, space).toInt(), rest.substring(space + 1).c_str());
+            console.printf("mesh: %s\n", why.empty() ? "sent" : why.c_str());
+        }
+        if (line.startsWith("mesh dm ")) {
+            String rest = line.substring(8);
+            int space = rest.indexOf(' ');
+            std::string who = space < 1 ? "" : rest.substring(0, space).c_str(), why = "usage: mesh dm <key's start or name> <text>";
+            for (const roro::mesh::NodeRecord& n : meshService->nodes())
+                if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
+                    why = meshService->sendDirect(n.key, rest.substring(space + 1).c_str());
+                    if (why.empty()) why = "on its way to " + n.name;
+                    break;
+                }
+            console.printf("mesh: %s\n", why.c_str());
+        }
+        if (line == "mesh dms") {
+            for (const auto& t : meshService->direct().threads()) {
+                console.printf("%02x%02x%02x%02x %s, %u messages, %d unread\n", t.peer[0], t.peer[1], t.peer[2], t.peer[3],
+                               t.name.c_str(), (unsigned)t.messages.size(), t.unread);
+                for (const auto& m : t.messages)
+                    console.printf("  %s %s%s%s\n", m.own ? ">" : "<", m.text.c_str(), m.own ? "  " : "", m.own ? roro::mesh::messageStateText(m.state) : "");
             }
         }
         if (line == "mesh advert" || line == "mesh advert flood") {  // Q312

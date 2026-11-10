@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 
 #include "text_wrap.h"
@@ -24,12 +25,14 @@ void MeshApp::onEnter() {
 
 void MeshApp::onExit() {
     mesh_.viewing(-1);
+    mesh_.viewingDirect(nullptr);
     dialog_.reset();
 }
 
 void MeshApp::open(View v) {
     view_ = v;
-    mesh_.viewing(v == View::Messages ? channel_ : -1);
+    mesh_.viewing(v == View::Messages && !direct_ ? channel_ : -1);
+    mesh_.viewingDirect(v == View::Messages && direct_ ? peer_ : nullptr);
     scroll_ = 0;
     nodeTop_ = 0;
     requestRedraw();
@@ -89,15 +92,14 @@ bool MeshApp::onKey(const KeyEvent& e) {
     }
     switch (view_) {
         case View::Add: return onAddKey(e);
-        case View::Messages:
-            if (e.key == Key::Up) scroll_++;
-            else if (e.key == Key::Down) scroll_ = std::max(0, scroll_ - 1);
-            else if (e.key == Key::Back) open(View::Channels);
-            else return e.key != Key::Home;
-            return true;
+        case View::Messages: return onMessagesKey(e);
         case View::Node:
             if (e.key == Key::Up) nodeTop_ = std::max(0, nodeTop_ - 1);
             else if (e.key == Key::Down) nodeTop_++;
+            else if (e.key == Key::Char && (e.ch == 'm' || e.ch == 'M')) {  // a private conversation (M5)
+                if (node_.type != 1) say("Only chat nodes take private messages");
+                else openDirect(node_.key);
+            }
             else if (e.key == Key::Back || e.key == Key::Select) open(View::Nodes);
             else return e.key != Key::Home;
             return true;
@@ -128,9 +130,17 @@ bool MeshApp::onChannelsKey(const KeyEvent& e) {
     else if (e.key == Key::Down) channels_.down();
     else if (e.key == Key::Tab) open(View::Nodes);
     else if (e.key == Key::Select) {
-        if (channels_.selected() < 0) return true;
-        channel_ = channels_.selected();
-        open(View::Messages);
+        int i = channels_.selected();
+        int channels = static_cast<int>(mesh_.channels().size());
+        if (i < 0) return true;
+        if (i < channels) {
+            channel_ = i;
+            direct_ = false;
+            open(View::Messages);
+        } else {
+            const auto& threads = mesh_.direct().threads();
+            if (static_cast<size_t>(i - channels) < threads.size()) openDirect(threads[i - channels].peer);
+        }
     } else if (e.key == Key::Char && (e.ch == 'a' || e.ch == 'A')) {
         if (mesh_.channels().size() >= mesh::kMaxChannels) say("8 channels at most, Public included");
         else {
@@ -142,7 +152,60 @@ bool MeshApp::onChannelsKey(const KeyEvent& e) {
         int i = channels_.selected();
         if (i <= 0) say("Public stays");
         else if (i < static_cast<int>(list.size())) dialog_.reset(new DialogModel({"Cancel", "Remove"}));
+        else say("A conversation stays: its messages go when newer ones come");
     } else return false;  // Back leaves the App
+    return true;
+}
+
+void MeshApp::openDirect(const uint8_t peer[32]) {
+    std::memcpy(peer_, peer, 32);
+    direct_ = true;
+    compose_.setText("");
+    open(View::Messages);
+}
+
+int MeshApp::listedCount() const {
+    return static_cast<int>(mesh_.channels().size() + mesh_.direct().threads().size());
+}
+
+// A channel's messages or a conversation, with a line to write in (M5): typing writes, Enter sends,
+// Alt with ; and . scrolls, Ctrl+r sends the last failed private message again.
+bool MeshApp::onMessagesKey(const KeyEvent& e) {
+    if (e.key == Key::Char && e.alt && (e.ch == ';' || e.ch == '.')) {
+        if (e.ch == ';') scroll_++;
+        else scroll_ = std::max(0, scroll_ - 1);
+        return true;
+    }
+    if (e.key == Key::Char && e.ctrl && (e.ch == 'r' || e.ch == 'R')) {
+        const mesh::DirectHistory::Thread* t = direct_ ? mesh_.direct().find(peer_) : nullptr;
+        const mesh::ChannelMessage* failed = nullptr;
+        if (t)
+            for (const auto& m : t->messages)
+                if (m.own && m.state == mesh::MessageState::Failed) failed = &m;
+        if (!failed) return say("No failed private message here"), true;
+        std::string why = mesh_.sendDirect(peer_, failed->text);
+        say(why.empty() ? "Sent again" : why);
+        return true;
+    }
+    switch (e.key) {
+        case Key::Char: compose_.insert(e.ch); break;
+        case Key::Delete: compose_.backspace(); break;
+        case Key::Left: compose_.left(); break;
+        case Key::Right: compose_.right(); break;
+        case Key::Up: scroll_++; break;
+        case Key::Down: scroll_ = std::max(0, scroll_ - 1); break;
+        case Key::Back: open(View::Channels); break;
+        case Key::Select: {
+            std::string text = compose_.text();
+            if (text.empty()) break;
+            std::string why = direct_ ? mesh_.sendDirect(peer_, text) : mesh_.sendChannel(channel_, text);
+            if (!why.empty()) return say(why), true;
+            compose_.setText("");
+            scroll_ = 0;
+            break;
+        }
+        default: return e.key != Key::Home;
+    }
     return true;
 }
 
@@ -187,7 +250,10 @@ void MeshApp::update(uint32_t nowMs) {
 void MeshApp::help(std::vector<KeyHelp>& out) const {
     switch (view_) {
         case View::Channels: keys::add(out, keys::kMesh); break;
-        case View::Messages: keys::add(out, keys::kMeshChannel); break;
+        case View::Messages:
+            if (direct_) keys::add(out, keys::kMeshDirect);
+            else keys::add(out, keys::kMeshChannel);
+            break;
         case View::Nodes: keys::add(out, keys::kMeshNodes); break;
         case View::Node: keys::add(out, keys::kMeshNode); break;
         case View::Add: keys::add(out, keys::kMeshAdd); keys::add(out, keys::kText); break;
@@ -196,7 +262,7 @@ void MeshApp::help(std::vector<KeyHelp>& out) const {
 
 const char* MeshApp::helpTitle() const {
     switch (view_) {
-        case View::Messages: return "Mesh: a channel";
+        case View::Messages: return direct_ ? "Mesh: a private conversation" : "Mesh: a channel";
         case View::Nodes: return "Mesh: the nodes";
         case View::Node: return "Mesh: a node";
         case View::Add: return "Mesh: a new channel";
@@ -224,6 +290,13 @@ void MeshApp::drawHeader(Canvas& c, const char* title) {
         state = title;
     }
     c.setTextColor(color);
+    if (mesh_.running() && !mesh_.paused() && !mesh_.waitingForMemory() && mesh_.sending()) {
+        c.setTextDatum(top_right);
+        c.setTextColor(theme::kAccent);
+        if (mesh_.saving()) c.drawString("Sending", area.w - 3, area.y + 2);  // Settings > Mesh, not a message
+        c.setTextDatum(top_left);
+        c.setTextColor(color);
+    }
     c.drawString(state, 4, area.y + 2);
     if (mesh_.running() && !mesh_.saving()) {
         c.setTextDatum(top_right);
@@ -267,39 +340,67 @@ void MeshApp::drawChannels(Canvas& c) {
     const auto& area = theme::kContent;
     drawHeader(c, "Channels  (Tab: nodes)");
     std::vector<mesh::ChannelSpec> list = mesh_.channels();
-    channels_.setCount(static_cast<int>(list.size()));
-    if (channels_.selected() < 0 && !list.empty()) channels_.select(0);
+    const auto& threads = mesh_.direct().threads();
+    int n = static_cast<int>(list.size()), total = listedCount();
+    channels_.setCount(total);
+    if (channels_.selected() < 0 && total > 0) channels_.select(0);
     widgets::list(
         c, channels_, {area.x, area.y + 12, area.w, kListRows * theme::kLineHeight},
-        [&](int i) { return list[i].name; },
-        [&](int i) { return mesh::channelValue(list[i], mesh_.unread(i)); });
+        [&](int i) {
+            if (i < n) return list[i].name;
+            const auto& t = threads[i - n];
+            return "@ " + (t.name.empty() ? std::string("someone") : t.name);
+        },
+        [&](int i) {
+            if (i < n) return mesh::channelValue(list[i], mesh_.unread(i));
+            int unread = threads[i - n].unread;
+            return unread ? std::to_string(unread) + " new" : std::string("private");
+        });
 }
 
 void MeshApp::drawMessages(Canvas& c) {
     const auto& area = theme::kContent;
-    std::vector<mesh::ChannelSpec> list = mesh_.channels();
-    std::string name = channel_ < static_cast<int>(list.size()) ? list[channel_].name : "?";
-    drawHeader(c, name.c_str());
-    theme::Rect box{area.x + 2, area.y + 12, area.w - 4, area.h - 12};
-    const mesh::MessageHistory& h = mesh_.history();
+    const std::deque<mesh::ChannelMessage>* messages = nullptr;
+    std::string title;
+    if (direct_) {
+        const mesh::DirectHistory::Thread* t = mesh_.direct().find(peer_);
+        if (t) messages = &t->messages;
+        title = "@ " + (t && !t->name.empty() ? t->name : std::string("a private conversation"));
+        if (!t) {  // a node opened from its page: its name from the node list
+            for (const mesh::NodeRecord& n : mesh_.nodes())
+                if (std::equal(n.key, n.key + 32, peer_)) title = "@ " + n.name;
+        }
+    } else {
+        std::vector<mesh::ChannelSpec> list = mesh_.channels();
+        title = channel_ < static_cast<int>(list.size()) ? list[channel_].name : "?";
+        if (channel_ < static_cast<int>(mesh_.history().channels())) messages = &mesh_.history().of(channel_);
+    }
+    drawHeader(c, title.c_str());
+    int composeH = theme::kLineHeight + 4;
+    theme::Rect box{area.x + 2, area.y + 12, area.w - 4, area.h - 12 - composeH - 2};
     std::vector<std::string> lines;
-    if (channel_ < static_cast<int>(h.channels())) {
+    if (messages) {
         auto measure = widgets::bodyMeasure(c);
-        for (const mesh::ChannelMessage& m : h.of(channel_))
-            for (auto& w : wrapText(timeOf(m.heardUtc) + " " + m.text, box.w - 6, measure)) lines.push_back(w);
+        for (const mesh::ChannelMessage& m : *messages) {
+            std::string text = m.text;
+            if (direct_) text = (m.own ? "me" : title.substr(2)) + ": " + text;
+            if (m.own && m.state != mesh::MessageState::Received) text += std::string("  [") + mesh::messageStateText(m.state) + "]";
+            for (auto& w : wrapText(timeOf(m.heardUtc) + " " + text, box.w - 6, measure)) lines.push_back(w);
+        }
     }
     if (lines.empty()) {
         c.setFont(&fonts::body);
         c.setTextColor(theme::kMuted);
         c.drawString("Nothing yet.", 4, box.y + 4);
-        c.drawString("Messages heard on it show here.", 4, box.y + 4 + theme::kLineHeight);
-        return;
+        c.drawString(mesh_.sending() ? "Type below, Enter sends." : "Messages heard show here.", 4, box.y + 4 + theme::kLineHeight);
+    } else {
+        int rows = box.h / theme::kLineHeight;
+        int maxScroll = std::max(0, static_cast<int>(lines.size()) - rows);
+        scroll_ = std::min(scroll_, maxScroll);
+        int first = std::max(0, static_cast<int>(lines.size()) - rows - scroll_);  // newest at the bottom
+        widgets::textLines(c, lines, first, box);
     }
-    int rows = box.h / theme::kLineHeight;
-    int maxScroll = std::max(0, static_cast<int>(lines.size()) - rows);
-    scroll_ = std::min(scroll_, maxScroll);
-    int first = std::max(0, static_cast<int>(lines.size()) - rows - scroll_);  // newest at the bottom
-    widgets::textLines(c, lines, first, box);
+    widgets::lineEditor(c, compose_, {area.x + 2, area.y + area.h - composeH, area.w - 4, composeH});
 }
 
 void MeshApp::drawNodes(Canvas& c) {
