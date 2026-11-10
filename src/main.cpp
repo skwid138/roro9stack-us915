@@ -737,6 +737,7 @@ static const char* const kHelp =
     "loop spin on|off  make the main loop spin without resting, to compare load and radio noise\n"
     "lora noise test [gnss|quiet] | lora noise report   Sweep under one changed condition at a time (Wi-Fi goes off for a moment)\n"
     "lora inject <hex> [rssi] [snr]   a packet into the LoRa Scanner as if received (nothing is sent)\n"
+    "lora tx <hex>       sends a packet on the mesh, as it is: region confirmed, MeshCore's setting, within the hour's airtime\n"
     "sd fill <folder> <count>   makes that many small files there, to test a crowded folder\n"
     "coredump get      (Debug Console only) send the raw core dump: use scripts/rdbg.py coredump\n"
     "reset             (Debug Console only) restart at once, even if the main loop is stuck\n"
@@ -1218,6 +1219,18 @@ static void runCommand(String line, bool fromSerial = false) {
         for (size_t i = 0; i + 1 < hex.length() && n < sizeof data; i += 2) data[n++] = strtoul(hex.substring(i, i + 2).c_str(), nullptr, 16);
         radioService->inject(data, n, rssi, snr);
     }
+    if (line.startsWith("lora tx ") && radioService) {  // <hex>: a packet on the mesh, as it is (M5 step 1)
+        String hex = line.substring(8);
+        uint8_t data[255];
+        size_t n = 0;
+        for (size_t i = 0; i + 1 < hex.length() && n < sizeof data; i += 2) data[n++] = strtoul(hex.substring(i, i + 2).c_str(), nullptr, 16);
+        uint32_t wait = 0;
+        RadioService::TxResult r = radioService->transmit(data, n, &wait);
+        console.printf("lora tx: %u B, %s", (unsigned)n, RadioService::txResultText(r));
+        if (r == RadioService::TxResult::OverBudget)
+            wait == 0xFFFFFFFFu ? console.print(": longer than the whole hour allows") : console.printf(", %lu s to wait", (unsigned long)(wait / 1000));
+        console.println();
+    }
     if (line.startsWith("lora custom ") && radioService) {
         double mhz = 0, bw = 0;
         unsigned sf = 0, cr = 0, sync = 0, preamble = 8;
@@ -1613,6 +1626,8 @@ static void loopPass() {
     static StatusInfo lastStatus;
     static uint32_t lastLog = 0;
     uint32_t now = millis();
+    // Nothing transmits until the region is confirmed, and only EU868's mesh setting exists (M5).
+    if (radioService) radioService->allowTransmit(settings.canTransmit() && settings.getString(Setting::Region) == "EU868");
 
     serialCommands();
     remoteCommands();

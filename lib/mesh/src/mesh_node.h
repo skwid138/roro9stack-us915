@@ -9,6 +9,7 @@
 #include <deque>
 #include <vector>
 
+#include "airtime.h"
 #include "mesh_channels.h"
 #include "mesh_log.h"
 
@@ -147,6 +148,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // Mesh and BaseChatMesh
     ::mesh::DispatcherAction onRecvPacket(::mesh::Packet* pkt) override;
     int calcRxDelay(float, uint32_t) const override { return 0; }  // read at once: nothing is relayed
+    // MeshCore's own pacing, from the cap (M5, Q305): it waits so as to send at most 10% of the time,
+    // and the Radio Service's hard cap is never what stops it.
+    float getAirtimeBudgetFactor() const override { return lora::airtimeFactor(); }
     void onAdvertRecv(::mesh::Packet* packet, const ::mesh::Identity& id, uint32_t timestamp,
                       const uint8_t* app_data, size_t app_data_len) override;
     bool shouldOverwriteWhenFull() const override { return true; }

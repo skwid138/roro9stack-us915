@@ -26,7 +26,8 @@ DOCKER_EXTRA=()
 if ! grep -q custom_sdkconfig "$SRC/platformio.ini"; then
     run_in_container bash -c 'rm -rf "${PLATFORMIO_CORE_DIR:-/pio}/packages/framework-arduinoespressif32-libs"'
 fi
-run_in_container bash -c 'git config --global --add safe.directory "$PWD" && pio run -e cardputer-adv'
+# RORO_RELEASE_BUILD: a release may only transmit 10% of the time; any other cap doesn't compile (M5, Q305).
+run_in_container bash -c 'git config --global --add safe.directory "$PWD" && PLATFORMIO_BUILD_FLAGS=-DRORO_RELEASE_BUILD pio run -e cardputer-adv'
 
 BUILD="$SRC/.pio/build/cardputer-adv"
 NAME="roro9stack-$VERSION"

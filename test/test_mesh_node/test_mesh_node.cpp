@@ -322,6 +322,17 @@ void test_restored_nodes() {
     TEST_ASSERT_FALSE(f.events.nodes[0].second);
 }
 
+void test_meshcore_paces_itself_at_the_cap() {  // M5, Q305
+    struct Peek : MeshNode {
+        using MeshNode::MeshNode;
+        float factor() const { return getAirtimeBudgetFactor(); }
+    };
+    FakeHost host;
+    Recorder events;
+    Peek peek(host, events);
+    TEST_ASSERT_EQUAL_FLOAT(9.0f, peek.factor());  // 1 / (1 + 9) = 10%
+}
+
 void test_queue_full() {
     Fixture f;
     ::mesh::LocalIdentity alice(&f.rng);
@@ -388,6 +399,7 @@ int main() {
     RUN_TEST(test_table_full_least_recently_heard_dropped);
     RUN_TEST(test_restored_nodes);
     RUN_TEST(test_queue_full);
+    RUN_TEST(test_meshcore_paces_itself_at_the_cap);
     RUN_TEST(test_real_packets_from_upstream);
     return UNITY_END();
 }
