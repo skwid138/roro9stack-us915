@@ -196,6 +196,19 @@ void test_aes128_decrypts_the_standard_block() {  // FIPS 197, appendix C.1
     for (int i = 0; i < 16; ++i) TEST_ASSERT_EQUAL_HEX8(i * 0x11, out[i]);
 }
 
+void test_aes128_encrypts_the_standard_block() {  // FIPS 197, appendix C.1
+    const uint8_t want[16] = {0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a};
+    uint8_t key[16], in[16], out[16];
+    for (int i = 0; i < 16; ++i) {
+        key[i] = static_cast<uint8_t>(i);
+        in[i] = static_cast<uint8_t>(i * 0x11);
+    }
+    Aes128 aes;
+    aes.setKey(key);
+    aes.encryptBlock(in, out);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, out, 16);
+}
+
 // Messages on the public channel, relayed twice, encrypted and signed with openssl:
 // "Alice: hello from Brussels" and "Zo\xc3\xa9: \xc3\xa7a va ?", both sent at 1791575000.
 static const uint8_t kHello[] = {0x15, 0x02, 0xa3, 0x7f, 0x11, 0x20, 0x14, 0x90, 0xb7, 0xe1, 0x1d, 0x46, 0x5f,
@@ -279,6 +292,7 @@ int main() {
     RUN_TEST(test_detail_lines);
     RUN_TEST(test_discover_as_heard);
     RUN_TEST(test_aes128_decrypts_the_standard_block);
+    RUN_TEST(test_aes128_encrypts_the_standard_block);
     RUN_TEST(test_public_channel_message);
     RUN_TEST(test_public_channel_message_shown);
     RUN_TEST(test_scan_presets);
