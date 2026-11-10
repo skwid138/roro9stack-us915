@@ -39,9 +39,9 @@ std::string ago(uint32_t heardUtc, int64_t now) {
 
 }  // namespace
 
-void MeshService::start() {
-    if (settings_.getBool(Setting::MeshEnabled)) enable(::millis());
-}
+// Nothing here: the first tick starts the mesh. start() runs inside setup(), already deep in the
+// main loop's stack, and making the node's key there left 536 bytes of it (1,796 from a tick).
+void MeshService::start() {}
 
 // Only with room to spare (Q314); otherwise again every 30 s, saying so once.
 void MeshService::enable(uint32_t nowMs) {
@@ -94,9 +94,19 @@ void MeshService::applyChannels() {
     } else {
         channelError_.clear();
     }
+    // What each channel had stays with it, by name: adding or removing one keeps the others' messages.
+    std::vector<mesh::ChannelSpec> before = node_->channels();
+    std::vector<int> from(list.size(), -1);
+    std::vector<int> unread(list.size(), 0);
+    for (size_t i = 0; i < list.size(); ++i)
+        for (size_t j = 0; j < before.size(); ++j)
+            if (before[j].name == list[i].name && j < history_.channels()) {
+                from[i] = static_cast<int>(j);
+                if (j < unread_.size()) unread[i] = unread_[j];
+            }
     node_->setChannels(list);
-    history_.reset(list.size());
-    unread_.assign(list.size(), 0);
+    history_.remap(from);
+    unread_ = unread;
     ++revision_;
 }
 

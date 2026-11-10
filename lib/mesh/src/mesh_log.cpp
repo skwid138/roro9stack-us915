@@ -147,6 +147,24 @@ void MessageHistory::reset(size_t channels) {
     bytes_ = 0;
 }
 
+void MessageHistory::remap(const std::vector<int>& from) {
+    std::vector<std::deque<ChannelMessage>> lists(from.size());
+    std::vector<std::deque<uint32_t>> serials(from.size());
+    bytes_ = 0;
+    for (size_t i = 0; i < from.size(); ++i) {
+        int old = from[i];
+        if (old < 0 || static_cast<size_t>(old) >= lists_.size()) continue;
+        lists[i] = std::move(lists_[old]);
+        serials[i] = std::move(serials_[old]);
+        for (ChannelMessage& m : lists[i]) {
+            m.channel = static_cast<uint8_t>(i);
+            bytes_ += m.text.size();
+        }
+    }
+    lists_ = std::move(lists);
+    serials_ = std::move(serials);
+}
+
 void MessageHistory::add(const ChannelMessage& m) {
     if (m.channel >= lists_.size()) return;
     lists_[m.channel].push_back(m);

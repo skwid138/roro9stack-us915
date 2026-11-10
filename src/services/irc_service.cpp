@@ -240,7 +240,9 @@ void IrcService::loop() {
             if (static_cast<int32_t>(now - retryAtMs_) >= 0) {
                 // A secure connection peaks at 52 KB. Under an open SSH session there isn't that much, and
                 // trying anyway takes the heap down to nothing (seen on the device, issue #2).
-                if (esp_get_free_heap_size() < kNeedFree) scheduleRetry("not enough memory: close the SSH session");
+                if (esp_get_free_heap_size() < kNeedFree)
+                    scheduleRetry("not enough memory (" + std::to_string(esp_get_free_heap_size() / 1024) + " KB free, " +
+                                  std::to_string(kNeedFree / 1024) + " KB needed): close SSH, the Scanner or the mesh");
                 else if (!open()) scheduleRetry("could not connect to " + draftConfig().host);
             }
         } else if (!conn_->connected()) {
