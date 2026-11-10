@@ -40,7 +40,7 @@ uint8_t mul(uint8_t a, uint8_t b) {  // in GF(2^8)
 }
 }  // namespace
 
-Aes128::Aes128(const uint8_t key[16]) {
+void Aes128::setKey(const uint8_t key[16]) {
     const Tables& t = tables();
     std::memcpy(roundKeys_, key, 16);
     uint8_t rcon = 1;
@@ -57,6 +57,31 @@ Aes128::Aes128(const uint8_t key[16]) {
         }
         for (int j = 0; j < 4; ++j) roundKeys_[i + j] = roundKeys_[i - 16 + j] ^ w[j];
     }
+}
+
+void Aes128::encryptBlock(const uint8_t in[16], uint8_t out[16]) const {
+    const Tables& t = tables();
+    uint8_t s[16];
+    for (int i = 0; i < 16; ++i) s[i] = in[i] ^ roundKeys_[i];
+    for (int round = 1; round <= 10; ++round) {
+        // Bytes substituted and rows shifted in one go: column c, row r comes from column c + r.
+        uint8_t u[16];
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r) u[4 * c + r] = t.s[s[4 * ((c + r) % 4) + r]];
+        if (round < 10) {
+            for (int c = 0; c < 4; ++c) {
+                const uint8_t* a = u + 4 * c;
+                s[4 * c + 0] = mul(a[0], 2) ^ mul(a[1], 3) ^ a[2] ^ a[3];
+                s[4 * c + 1] = a[0] ^ mul(a[1], 2) ^ mul(a[2], 3) ^ a[3];
+                s[4 * c + 2] = a[0] ^ a[1] ^ mul(a[2], 2) ^ mul(a[3], 3);
+                s[4 * c + 3] = mul(a[0], 3) ^ a[1] ^ a[2] ^ mul(a[3], 2);
+            }
+        } else {
+            std::memcpy(s, u, 16);
+        }
+        for (int i = 0; i < 16; ++i) s[i] ^= roundKeys_[16 * round + i];
+    }
+    std::memcpy(out, s, 16);
 }
 
 void Aes128::decryptBlock(const uint8_t in[16], uint8_t out[16]) const {

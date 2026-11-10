@@ -62,7 +62,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git build-essential openssl ccache >/dev/null
+          apt-get install -y -qq --no-install-recommends git build-essential libsodium-dev openssl ccache >/dev/null
           mkdir -p /pio/ci
           if [ ! -x /pio/ci/venv/bin/pio ]; then
             python -m venv /pio/ci/venv
