@@ -24,7 +24,8 @@ Type a command and press <kbd>Enter</kbd>. `help` lists them all; the [command r
 | `uname` | The firmware, its version and the chip it is built for: `roro9stack v0.22.0 xtensa-lx7 esp32s3` |
 | `update check` | Whether a newer release exists |
 | `lora status` | What the radio is set to and what it has heard |
-| `mesh status` | What the [mesh](/guide/mesh/) has heard, read and kept |
+| `mesh status` | What the [mesh](/guide/mesh/) has heard, read, sent and kept |
+| `mesh send <channel> <text>`, `mesh dm <name> <text>` | A message on a channel, or a private one (Mesh on Sending): the rest of the `mesh` commands are on the [Mesh page](/guide/mesh/#in-the-shell) |
 
 - <kbd>Tab</kbd> **completes** what you are typing: the command, word by word (`lora st` gives `lora status`, and `gnss track ` with Tab lists `start  stop`), then **a path on the SD card**. `ls /no` and Tab gives `ls /notes/`; Tab again goes on inside the folder. If several names fit, it completes as far as they agree and lists them. You can type the name in any case, and after a file command you can leave out the first slash: `cat no` and Tab gives `cat /notes/`. A name with a space in it isn't completed.
 - <kbd>Fn</kbd> with up and down brings back **lines you typed before**.

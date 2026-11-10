@@ -12,7 +12,7 @@
       <h1 id="hero-title">Open firmware for a <span class="accent">pocket computer.</span></h1>
     </div>
     <div>
-      <p class="lead">roro9stack is firmware for the M5Stack Cardputer ADV with the Cap LoRa-1262: a LoRa scanner that reads Meshtastic and MeshCore traffic, GNSS with a compass, an SSH client, a Gemini browser, IRC, Wi-Fi tools, notes, games and more.</p>
+      <p class="lead">roro9stack is firmware for the M5Stack Cardputer ADV with the Cap LoRa-1262: a MeshCore messenger, a LoRa scanner that reads Meshtastic and MeshCore traffic, GNSS with a compass, an SSH client, a Gemini browser, IRC, Wi-Fi tools, notes, games and more.</p>
       <div class="actions">
         <a class="btn btn-primary n-md" href="/install/">Install{% if latest %} {{ latest.tag_name }}{% endif %}</a>
         <a class="btn btn-secondary n-md" href="{{ config.extra.repo }}">Read the source</a>
@@ -34,7 +34,7 @@
 <section class="wrap" aria-labelledby="status-title">
   <div class="status-box n-md">
     <h2 id="status-title" class="eyebrow">Where it stands</h2>
-    <p>Early software{% if latest %}, {{ latest.tag_name }}{% endif %}. The radio listens; it doesn't transmit yet. Sending and reading mesh messages is planned and waits for a second node to test with. <a href="{{ config.extra.repo }}/milestones">The milestones</a> show what's done and what's next.</p>
+    <p>Early software{% if latest %}, {{ latest.tag_name }}{% endif %}. It speaks MeshCore: it reads channels, keeps private conversations and advertises itself, sending only once you choose, and never more than 10% of the air. A repeater and a room server come next. <a href="{{ config.extra.repo }}/milestones">The milestones</a> show what's done and what's next.</p>
   </div>
 </section>
 
