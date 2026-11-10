@@ -245,7 +245,11 @@ The Shell App (docs/milestones/S1.md) runs the commands below on the device's ow
 | `lora probe` | Finds the radio: chip, oscillator, antenna switch, DIO1 interrupt, noise floor |
 | `lora status` | Radio settings, who's listening, packet and error counters, noise floor, task stack |
 | `lora rx on` / `lora rx off` | Listens and prints each packet on the console |
-| `lora mesh on` / `lora mesh off` | Holds the radio as the Mesh Service will (M4): MeshCore, shared with the Scanner on the same settings, paused while it is elsewhere or sweeping |
+| `mesh status` | The mesh (M4): listening or paused, packets, adverts verified, forged and replayed, channel messages read and not, nodes in RAM, where the history goes |
+| `mesh nodes` | The nodes heard, most recent first: key, kind, when, RSSI, SNR, hops, position, name |
+| `mesh channels` / `mesh channel add #name` / `mesh channel add <name><TAB><32 hex digits>` / `mesh channel remove <name>` | The channels followed besides Public: hashtag ones by name, private ones with their secret |
+| `mesh rx on` / `mesh rx off` | Each node and message on the console as it is heard |
+| `mesh on` / `mesh off` | Settings > Mesh: the Mesh Service listens in the background (on by default) |
 | `lora preset <name>` / `lora custom <MHz> <BW kHz> <SF> <CR> <sync hex> [preamble]` | Receive settings: a Meshtastic preset or `MeshCore`, or anything else (`lora custom 868.1 125 7 5 34 8` for LoRaWAN) |
 | `lora capture start` / `lora capture stop` | A LoRa Capture, as `c` in the App |
 | `lora sweep on [from MHz] [to MHz] [step kHz]` / `lora sweep off` / `lora sweep dump` | Sweep a band (863 870 100 by default), with a summary every 2 s (floor, strongest, peaks), or print the latest pass |

@@ -57,6 +57,8 @@ const Definition kDefinitions[] = {
     {"theme", Kind::Int, 0, nullptr, 0, 6},  // roro9stack's own; ui::kThemeCount of them
     {"theme_light", Kind::Bool, 0, nullptr, 0, 1},
     {"auto_install", Kind::Bool, 0, nullptr, 0, 1},  // off: what runs here changes only when someone says so
+    {"mesh_on", Kind::Bool, 1, nullptr, 0, 1},  // on: it only listens (M4, Q290)
+    {"mesh_channels", Kind::String, 0, "", 0, 480},  // checked by the Mesh Service; 7 private channels with long names fit
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");

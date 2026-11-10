@@ -58,6 +58,8 @@
 #include "services/lora_capture_service.h"
 #include "services/noise_test.h"
 #include "services/radio_service.h"
+#include "services/mesh_service.h"
+#include "platform/sodium_random.h"
 #include "services/storage_service.h"
 #include "services/update_service.h"
 #include "services/wifi_service.h"
@@ -95,6 +97,7 @@ static ClockService* clockService;
 static GnssService* gnssService;
 static RadioService* radioService;
 static LoraCaptureService* loraCapture;
+static MeshService* meshService;
 static NoiseTest* noiseTest;
 static GeminiService* geminiService;
 static SavedNetworks* savedNetworks;
@@ -201,6 +204,7 @@ void setup() {
     Serial.begin(115200);
 
     settings.load();
+    initSodium();  // before anything uses libsodium: it has no random source of its own here
     theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
 
@@ -229,6 +233,8 @@ void setup() {
     loraCapture = new LoraCaptureService(*radioService, *storageService, *clockService, bus);
     noiseTest = new NoiseTest(*radioService);
     services.add(*loraCapture);
+    meshService = new MeshService(*radioService, *storageService, *clockService, settings);
+    services.add(*meshService);
     services.add(*storageService);
     services.add(*wifi);
     services.add(*irc);
@@ -694,7 +700,8 @@ static const char* const kHelp =
     "ls [folder] | du <path> | mkdir <path> | rm [-r] [-f] <path> | cp [-f] <from> <to> | mv [-f] <from> <to> | cancel   the SD card, with the Storage App's rules (rm -r for a folder; -f: the Shell doesn't ask; * and ? in a name: /notes/*.txt)\n"
     "screenshot [seconds]   the screen as a PNG in /screenshots on the card, now or after a pause\n"
     "lora probe | lora status | lora rx on|off | lora preset <name>   the LoRa radio, receive only; a Meshtastic preset (LongFast...) or MeshCore\n"
-    "lora mesh on|off    listen as the mesh would: MeshCore, paused while the Scanner is elsewhere\n"
+    "mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the MeshCore mesh, receive only\n"
+    "mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
     "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
     "lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)\n"
@@ -1096,9 +1103,27 @@ static void runCommand(String line, bool fromSerial = false) {
     if (line == "lora probe" && radioService) radioService->probe(console);
     if (line == "lora status" && radioService) radioService->printStatus(console);
     if ((line == "lora rx on" || line == "lora rx off") && radioService) radioService->setEcho(line.endsWith("on"));
-    // The Mesh Service's hold on the radio, by hand, until there is a Mesh Service (M4 step 3).
-    if ((line == "lora mesh on" || line == "lora mesh off") && radioService)
-        radioService->listen(RadioService::Mesh, line.endsWith("on"));
+    // The mesh (M4, Q302): on and off is Settings > Mesh.
+    if (meshService) {
+        if (line == "mesh status") meshService->printStatus(console);
+        if (line == "mesh nodes") meshService->printNodes(console);
+        if (line == "mesh channels") meshService->printChannels(console);
+        if (line == "mesh rx on" || line == "mesh rx off") meshService->setEcho(line.endsWith("on"));
+        if (line == "mesh on" || line == "mesh off") settings.setBool(Setting::MeshEnabled, line.endsWith("on"));
+        if (line.startsWith("mesh channel add ")) {  // #name, or <name><TAB><32 hex digits>
+            String arg = line.substring(17);
+            int tab = arg.indexOf('\t');
+            std::string name = (tab < 0 ? arg : arg.substring(0, tab)).c_str();
+            std::string secret = tab < 0 ? "" : arg.substring(tab + 1).c_str();
+            std::string why = meshService->addChannel(name, secret);
+            console.printf("mesh: %s\n", why.empty() ? ("channel " + name + " added").c_str() : why.c_str());
+        }
+        if (line.startsWith("mesh channel remove ")) {
+            std::string name = line.substring(20).c_str();
+            std::string why = meshService->removeChannel(name);
+            console.printf("mesh: %s\n", why.empty() ? ("channel " + name + " removed").c_str() : why.c_str());
+        }
+    }
     if (line == "lora noise report" && noiseTest) noiseTest->printReport(console);
     if (line == "lora noise test" && noiseTest && !noiseTest->running()) {
         // One thing changed at a time, each put back before the next (issue #20). Wi-Fi off cuts the

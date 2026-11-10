@@ -45,6 +45,8 @@ enum class Setting : uint8_t {
     Theme,            // int: the colour theme, an index into ui::palette (issue #10)
     ThemeLight,       // bool: its light side instead of its dark one
     InstallUpdates,   // bool: a newer release found by the daily check is installed without being asked for (issue #52)
+    MeshEnabled,      // bool: the Mesh Service listens in the background (M4, Q290: on by default)
+    MeshChannels,     // string: the channels added to Public, one a line: "#name", or "name<TAB>32 hex digits" (mesh_channels.h)
     Count
 };
 

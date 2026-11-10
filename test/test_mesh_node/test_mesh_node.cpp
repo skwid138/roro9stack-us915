@@ -1,0 +1,330 @@
+// The receive-only MeshCore chat node (lib/mesh, M4 step 4): adverts checked and kept, replays and
+// forgeries dropped, channels read, the node table bounded, the card's formats (Q296-Q300).
+#include <sodium.h>
+#include <unity.h>
+
+#include <helpers/AdvertDataHelpers.h>
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "mesh_channels.h"
+#include "mesh_log.h"
+#include "mesh_node.h"
+
+using namespace roro::mesh;
+
+void setUp() {}
+void tearDown() {}
+
+namespace {
+
+struct FakeHost : Host {
+    uint32_t ms = 1000, now = 1791575000;
+    uint32_t millis() override { return ms; }
+    uint32_t utc() override { return now; }
+    void random(uint8_t* out, size_t len) override { randombytes_buf(out, len); }
+};
+
+struct Recorder : Listener {
+    std::vector<std::pair<NodeRecord, bool>> nodes;
+    std::vector<ChannelMessage> messages;
+    void onNode(const NodeRecord& n, bool isNew) override { nodes.push_back({n, isNew}); }
+    void onChannelMessage(const ChannelMessage& m) override { messages.push_back(m); }
+};
+
+struct SodiumRng : ::mesh::RNG {
+    void random(uint8_t* d, size_t n) override { randombytes_buf(d, n); }
+};
+
+std::vector<uint8_t> path(uint8_t hops) {
+    std::vector<uint8_t> p;
+    for (uint8_t i = 0; i < hops; ++i) p.push_back(static_cast<uint8_t>(0xa0 + i));
+    return p;
+}
+
+// An advert as a node sends it and repeaters pass it on: flood, `hops` 1-byte hashes in its path.
+std::vector<uint8_t> advert(const ::mesh::LocalIdentity& id, uint32_t timestamp, const char* name, uint8_t type = ADV_TYPE_CHAT,
+                            uint8_t hops = 0, bool location = false) {
+    uint8_t app[MAX_ADVERT_DATA_SIZE];
+    AdvertDataBuilder b = location ? AdvertDataBuilder(type, name, 50.8466, 4.3528) : AdvertDataBuilder(type, name);
+    uint8_t appLen = b.encodeTo(app);
+    std::vector<uint8_t> signed_(id.pub_key, id.pub_key + 32);
+    signed_.insert(signed_.end(), reinterpret_cast<uint8_t*>(&timestamp), reinterpret_cast<uint8_t*>(&timestamp) + 4);
+    signed_.insert(signed_.end(), app, app + appLen);
+    uint8_t sig[64];
+    id.sign(sig, signed_.data(), static_cast<int>(signed_.size()));
+
+    std::vector<uint8_t> raw = {static_cast<uint8_t>(PAYLOAD_TYPE_ADVERT << PH_TYPE_SHIFT | ROUTE_TYPE_FLOOD), hops};
+    auto p = path(hops);
+    raw.insert(raw.end(), p.begin(), p.end());
+    raw.insert(raw.end(), id.pub_key, id.pub_key + 32);
+    raw.insert(raw.end(), reinterpret_cast<uint8_t*>(&timestamp), reinterpret_cast<uint8_t*>(&timestamp) + 4);
+    raw.insert(raw.end(), sig, sig + 64);
+    raw.insert(raw.end(), app, app + appLen);
+    return raw;
+}
+
+std::vector<uint8_t> channelText(const ChannelSpec& ch, uint32_t timestamp, const std::string& text, uint8_t hops = 0) {
+    std::vector<uint8_t> plain(reinterpret_cast<uint8_t*>(&timestamp), reinterpret_cast<uint8_t*>(&timestamp) + 4);
+    plain.push_back(0);  // plain text, first attempt
+    plain.insert(plain.end(), text.begin(), text.end());
+    uint8_t secret[32] = {};
+    std::memcpy(secret, ch.secret, 16);
+    uint8_t enc[MAX_PACKET_PAYLOAD];
+    int encLen = ::mesh::Utils::encryptThenMAC(secret, enc, plain.data(), static_cast<int>(plain.size()));
+    std::vector<uint8_t> raw = {static_cast<uint8_t>(PAYLOAD_TYPE_GRP_TXT << PH_TYPE_SHIFT | ROUTE_TYPE_FLOOD), hops};
+    auto p = path(hops);
+    raw.insert(raw.end(), p.begin(), p.end());
+    raw.push_back(channelHash(ch.secret));
+    raw.insert(raw.end(), enc, enc + encLen);
+    return raw;
+}
+
+struct Fixture {
+    FakeHost host;
+    Recorder events;
+    MeshNode node{host, events};
+    SodiumRng rng;
+    Fixture() { node.begin(); }
+    void hear(const std::vector<uint8_t>& raw, float rssi = -90, float snr = 5.5f) {
+        TEST_ASSERT_TRUE(node.receive(raw.data(), raw.size(), rssi, snr));
+        node.loop();
+        host.ms += 100;
+    }
+};
+
+}  // namespace
+
+void test_channels() {
+    ChannelSpec pub = publicChannel();
+    TEST_ASSERT_EQUAL_HEX8(0x11, channelHash(pub.secret));
+    ChannelSpec tag;
+    TEST_ASSERT_TRUE(hashtagChannel("#test", tag));  // upstream's own example (companion_protocol.md)
+    const uint8_t want[16] = {0x9c, 0xd8, 0xfc, 0xf2, 0x2a, 0x47, 0x33, 0x3b, 0x59, 0x1d, 0x96, 0xa2, 0xb8, 0x48, 0xb7, 0x3f};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, tag.secret, 16);
+    std::string why;
+    TEST_ASSERT_FALSE(hashtagChannel("test", tag, &why));
+    TEST_ASSERT_FALSE(privateChannel("Friends", "0011", tag, &why));
+    TEST_ASSERT_EQUAL_STRING("a private channel's secret is 32 hex digits (16 bytes)", why.c_str());
+    TEST_ASSERT_FALSE(privateChannel("#x", "00112233445566778899aabbccddeeff", tag, &why));
+
+    std::vector<ChannelSpec> list;
+    TEST_ASSERT_TRUE(parseChannelList("#brussels\nFriends\t00112233445566778899AABBCCDDEEFF\n", list, &why));
+    TEST_ASSERT_EQUAL_size_t(3, list.size());
+    TEST_ASSERT_EQUAL_STRING("Public", list[0].name.c_str());
+    TEST_ASSERT_EQUAL_STRING("#brussels", list[1].name.c_str());
+    TEST_ASSERT_EQUAL_HEX8(0xff, list[2].secret[15]);
+    TEST_ASSERT_EQUAL_STRING("#brussels\nFriends\t00112233445566778899aabbccddeeff", formatChannelList(list).c_str());
+    TEST_ASSERT_FALSE(parseChannelList("#a\n#a", list, &why));
+    TEST_ASSERT_FALSE(parseChannelList("#1\n#2\n#3\n#4\n#5\n#6\n#7\n#8", list, &why));  // 9 with Public
+    TEST_ASSERT_TRUE(parseChannelList("", list));
+    TEST_ASSERT_EQUAL_size_t(1, list.size());
+
+    TEST_ASSERT_EQUAL_STRING("public-11.log", channelFileName(pub).c_str());
+    hashtagChannel("#test", tag);
+    char want2[32];
+    std::snprintf(want2, sizeof want2, "test-%02x.log", channelHash(tag.secret));
+    TEST_ASSERT_EQUAL_STRING(want2, channelFileName(tag).c_str());
+}
+
+void test_log_lines() {
+    NodeRecord n;
+    for (int i = 0; i < 32; ++i) n.key[i] = static_cast<uint8_t>(i * 7);
+    n.name = "Brussels\tR1";
+    n.type = 2;
+    n.hasLocation = true;
+    n.lat = 50846600;
+    n.lon = -4352800;
+    n.advertTimestamp = 1791575000;
+    n.heardUtc = 1791575100;
+    n.rssi = -97;
+    n.snr = -3.25f;
+    n.hops = 2;
+    NodeRecord back;
+    TEST_ASSERT_TRUE(parseNodeLine(formatNodeLine(n), back));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(n.key, back.key, 32);
+    TEST_ASSERT_EQUAL_STRING("Brussels R1", back.name.c_str());
+    TEST_ASSERT_EQUAL_INT32(-4352800, back.lon);
+    TEST_ASSERT_TRUE(back.hasLocation);
+    TEST_ASSERT_EQUAL_INT16(-97, back.rssi);
+    TEST_ASSERT_FLOAT_WITHIN(0.06f, -3.25f, back.snr);
+    TEST_ASSERT_EQUAL_UINT8(2, back.hops);
+    TEST_ASSERT_FALSE(parseNodeLine("garbage", back));
+
+    ChannelMessage m;
+    m.senderTimestamp = 1791575000;
+    m.heardUtc = 1791575002;
+    m.rssi = -101;
+    m.snr = 7.5f;
+    m.hops = 3;
+    m.text = "Alice: two\nlines";
+    ChannelMessage mb;
+    TEST_ASSERT_TRUE(parseMessageLine(formatMessageLine(m), 4, mb));
+    TEST_ASSERT_EQUAL_UINT8(4, mb.channel);
+    TEST_ASSERT_EQUAL_STRING("Alice: two lines", mb.text.c_str());
+    TEST_ASSERT_EQUAL_UINT32(1791575000, mb.senderTimestamp);
+}
+
+void test_history_caps() {
+    MessageHistory h(2, 3, 30);
+    for (int i = 0; i < 5; ++i) {
+        ChannelMessage m;
+        m.channel = 0;
+        m.text = "m" + std::to_string(i);  // 2 bytes each
+        h.add(m);
+    }
+    TEST_ASSERT_EQUAL_size_t(3, h.of(0).size());  // the newest 3
+    TEST_ASSERT_EQUAL_STRING("m2", h.of(0).front().text.c_str());
+    ChannelMessage big;
+    big.channel = 1;
+    big.text = std::string(26, 'x');  // 6 + 26 > 30: the oldest anywhere goes
+    h.add(big);
+    TEST_ASSERT_TRUE(h.bytes() <= 30);
+    TEST_ASSERT_EQUAL_size_t(1, h.of(1).size());
+    TEST_ASSERT_EQUAL_STRING("m3", h.of(0).front().text.c_str());  // m2, the oldest, went
+}
+
+void test_advert_kept_and_updated() {
+    Fixture f;
+    ::mesh::LocalIdentity alice(&f.rng);
+    f.hear(advert(alice, 1000, "Alice", ADV_TYPE_CHAT, 2, true), -95, 6.25f);
+    TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
+    TEST_ASSERT_TRUE(f.events.nodes[0].second);  // new
+    NodeRecord n = f.events.nodes[0].first;
+    TEST_ASSERT_EQUAL_STRING("Alice", n.name.c_str());
+    TEST_ASSERT_EQUAL_UINT8(ADV_TYPE_CHAT, n.type);
+    TEST_ASSERT_TRUE(n.hasLocation);
+    TEST_ASSERT_EQUAL_INT32(50846600, n.lat);
+    TEST_ASSERT_EQUAL_UINT8(2, n.hops);
+    TEST_ASSERT_EQUAL_INT16(-95, n.rssi);
+    TEST_ASSERT_EQUAL_FLOAT(6.25f, n.snr);
+    TEST_ASSERT_EQUAL_UINT32(f.host.now, n.heardUtc);
+
+    f.hear(advert(alice, 1000, "Alice", ADV_TYPE_CHAT, 3, true));  // another repeater's copy: the same advert
+    TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
+    f.host.now += 60;
+    f.hear(advert(alice, 2000, "Alice B"));  // newer: an update, not a new node
+    TEST_ASSERT_EQUAL_size_t(2, f.events.nodes.size());
+    TEST_ASSERT_FALSE(f.events.nodes[1].second);
+    std::vector<NodeRecord> all = f.node.nodes();
+    TEST_ASSERT_EQUAL_size_t(1, all.size());
+    TEST_ASSERT_EQUAL_STRING("Alice B", all[0].name.c_str());
+
+    Counters c = f.node.counters();
+    TEST_ASSERT_EQUAL_UINT32(2, c.adverts);
+    TEST_ASSERT_EQUAL_UINT32(2, c.verified);
+    TEST_ASSERT_EQUAL_UINT32(0, c.replays);
+    TEST_ASSERT_EQUAL_UINT32(0, c.sendsRefused);
+}
+
+void test_replay_and_forgery_dropped() {
+    Fixture f;
+    ::mesh::LocalIdentity alice(&f.rng);
+    f.hear(advert(alice, 2000, "Alice"));
+    f.hear(advert(alice, 1500, "Old Alice"));  // signed, but older: a replay
+    auto forged = advert(alice, 3000, "Mallory");
+    forged[2 + 32 + 4 + 5] ^= 1;  // a bit of the signature
+    f.hear(forged);
+    TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
+    Counters c = f.node.counters();
+    TEST_ASSERT_EQUAL_UINT32(3, c.adverts);
+    TEST_ASSERT_EQUAL_UINT32(2, c.verified);
+    TEST_ASSERT_EQUAL_UINT32(1, c.replays);
+    TEST_ASSERT_EQUAL_UINT32(1, c.forged());
+    TEST_ASSERT_EQUAL_STRING("Alice", f.node.nodes()[0].name.c_str());
+}
+
+void test_channels_read() {
+    Fixture f;
+    ChannelSpec tag, other;
+    hashtagChannel("#test", tag);
+    hashtagChannel("#elsewhere", other);
+    f.node.setChannels({publicChannel(), tag});
+    f.hear(channelText(publicChannel(), 1791575000, "Alice: hello", 2), -100, -2.5f);
+    f.hear(channelText(tag, 1791575001, "Bob: on #test"));
+    f.hear(channelText(other, 1791575002, "Carol: not followed"));
+    TEST_ASSERT_EQUAL_size_t(2, f.events.messages.size());
+    ChannelMessage m = f.events.messages[0];
+    TEST_ASSERT_EQUAL_UINT8(0, m.channel);
+    TEST_ASSERT_EQUAL_STRING("Alice: hello", m.text.c_str());
+    TEST_ASSERT_EQUAL_UINT32(1791575000, m.senderTimestamp);
+    TEST_ASSERT_EQUAL_UINT8(2, m.hops);
+    TEST_ASSERT_EQUAL_INT16(-100, m.rssi);
+    TEST_ASSERT_EQUAL_FLOAT(-2.5f, m.snr);
+    TEST_ASSERT_EQUAL_UINT8(1, f.events.messages[1].channel);
+    Counters c = f.node.counters();
+    TEST_ASSERT_EQUAL_UINT32(3, c.channelTexts);
+    TEST_ASSERT_EQUAL_UINT32(2, c.channelRead);
+    TEST_ASSERT_EQUAL_UINT32(1, c.undecodable());
+
+    f.hear(channelText(publicChannel(), 1791575000, "Alice: hello", 3));  // a repeater's copy: once only
+    TEST_ASSERT_EQUAL_size_t(2, f.events.messages.size());
+}
+
+void test_fifty_nodes_least_recently_heard_dropped() {
+    Fixture f;
+    std::vector<::mesh::LocalIdentity> ids;
+    for (int i = 0; i < 51; ++i) {
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    std::vector<NodeRecord> all = f.node.nodes();
+    TEST_ASSERT_EQUAL_size_t(50, all.size());
+    TEST_ASSERT_EQUAL_STRING("Node 50", all.front().name.c_str());  // most recently heard first
+    for (const NodeRecord& n : all) TEST_ASSERT_TRUE(n.name != "Node 0");
+    TEST_ASSERT_EQUAL_UINT32(0, f.node.counters().sendsRefused);
+}
+
+void test_restored_nodes() {
+    Fixture f;
+    ::mesh::LocalIdentity alice(&f.rng);
+    NodeRecord saved;
+    std::memcpy(saved.key, alice.pub_key, 32);
+    saved.name = "Alice";
+    saved.type = ADV_TYPE_REPEATER;
+    saved.advertTimestamp = 5000;
+    saved.heardUtc = 1791570000;
+    saved.rssi = -88;
+    f.node.restore(saved);
+    TEST_ASSERT_TRUE(f.events.nodes.empty());  // no event for what was already known
+    std::vector<NodeRecord> all = f.node.nodes();
+    TEST_ASSERT_EQUAL_size_t(1, all.size());
+    TEST_ASSERT_EQUAL_INT16(-88, all[0].rssi);
+    TEST_ASSERT_EQUAL_UINT32(1791570000, all[0].heardUtc);
+
+    f.hear(advert(alice, 4000, "Alice"));  // older than what the card knew: a replay
+    TEST_ASSERT_EQUAL_UINT32(1, f.node.counters().replays);
+    f.hear(advert(alice, 6000, "Alice"));
+    TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
+    TEST_ASSERT_FALSE(f.events.nodes[0].second);
+}
+
+void test_queue_full() {
+    Fixture f;
+    ::mesh::LocalIdentity alice(&f.rng);
+    auto raw = advert(alice, 1000, "Alice");
+    for (int i = 0; i < 8; ++i) TEST_ASSERT_TRUE(f.node.receive(raw.data(), raw.size(), -90, 5));
+    TEST_ASSERT_FALSE(f.node.receive(raw.data(), raw.size(), -90, 5));
+    TEST_ASSERT_EQUAL_UINT32(1, f.node.counters().dropped);
+    f.node.loop();  // all read in one go
+    TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
+    TEST_ASSERT_EQUAL_UINT32(8, f.node.counters().packets);
+}
+
+int main() {
+    UNITY_BEGIN();
+    TEST_ASSERT_TRUE(sodium_init() >= 0);
+    RUN_TEST(test_channels);
+    RUN_TEST(test_log_lines);
+    RUN_TEST(test_history_caps);
+    RUN_TEST(test_advert_kept_and_updated);
+    RUN_TEST(test_replay_and_forgery_dropped);
+    RUN_TEST(test_channels_read);
+    RUN_TEST(test_fifty_nodes_least_recently_heard_dropped);
+    RUN_TEST(test_restored_nodes);
+    RUN_TEST(test_queue_full);
+    return UNITY_END();
+}

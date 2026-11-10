@@ -1,0 +1,201 @@
+#include "mesh_node.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace roro::mesh {
+
+namespace detail {
+
+bool ReceiveOnlyRadio::push(const uint8_t* data, size_t len, float rssi, float snr) {
+    if (queue_.size() >= kQueue || len == 0 || len > sizeof(Frame::data)) return false;
+    Frame f;
+    f.len = static_cast<uint8_t>(len);
+    f.rssi = rssi;
+    f.snr = snr;
+    std::memcpy(f.data, data, len);
+    queue_.push_back(f);
+    return true;
+}
+
+int ReceiveOnlyRadio::recvRaw(uint8_t* bytes, int sz) {
+    if (queue_.empty()) return 0;
+    const Frame& f = queue_.front();
+    int n = std::min<int>(f.len, sz);
+    std::memcpy(bytes, f.data, n);
+    lastRssi_ = f.rssi;
+    lastSnr_ = f.snr;
+    queue_.pop_front();
+    return n;
+}
+
+}  // namespace detail
+
+MeshNode::MeshNode(Host& host, Listener& listener)
+    : detail::Parts(host), BaseChatMesh(radio, clock, rng, rtc, pool, tables), host_(host), listener_(listener) {}
+
+void MeshNode::begin() {
+    // An identity of its own, which upstream needs to tell packets for it from the rest. Made at
+    // each start and never sent: nobody can address this node in M4 (Q288). M5 gives it a lasting one.
+    self_id = ::mesh::LocalIdentity(&rng);
+    Mesh::begin();
+    setChannels({publicChannel()});
+}
+
+void MeshNode::setChannels(const std::vector<ChannelSpec>& channels) {
+    channels_.assign(channels.begin(), channels.begin() + std::min(channels.size(), kMaxChannels));
+    for (size_t i = 0; i < kMaxChannels; ++i) {
+        ChannelDetails d;
+        std::memset(&d, 0, sizeof d);  // an empty name: a free slot, which upstream skips
+        if (i < channels_.size()) {
+            std::memcpy(d.channel.secret, channels_[i].secret, 16);  // the other 16 bytes stay zero, as upstream has them
+            ::mesh::Utils::sha256(d.channel.hash, sizeof d.channel.hash, d.channel.secret, 16);
+            std::strncpy(d.name, channels_[i].name.c_str(), sizeof d.name - 1);
+        }
+        setChannel(static_cast<int>(i), d);
+    }
+}
+
+bool MeshNode::receive(const uint8_t* data, size_t len, float rssi, float snr) {
+    if (!radio.push(data, len, rssi, snr)) {
+        ++counters_.dropped;
+        return false;
+    }
+    return true;
+}
+
+void MeshNode::loop() {
+    // Upstream reads one packet a pass; each pass also runs its timers.
+    do {
+        BaseChatMesh::loop();
+    } while (radio.pending());
+}
+
+::mesh::DispatcherAction MeshNode::onRecvPacket(::mesh::Packet* pkt) {
+    ++counters_.packets;
+    uint8_t type = pkt->getPayloadType();
+    if (!tables.wasSeen(pkt)) {  // as upstream counts them: a repeater's copy is the same packet
+        if (type == PAYLOAD_TYPE_ADVERT) ++counters_.adverts;
+        if (type == PAYLOAD_TYPE_GRP_TXT) ++counters_.channelTexts;
+    }
+    return Mesh::onRecvPacket(pkt);
+}
+
+void MeshNode::onAdvertRecv(::mesh::Packet* packet, const ::mesh::Identity& id, uint32_t timestamp,
+                            const uint8_t* app_data, size_t app_data_len) {
+    ++counters_.verified;  // upstream calls this only once the signature checks out
+    ContactInfo* known = lookupContactByPubKey(id.pub_key, PUB_KEY_SIZE);
+    if (known && timestamp <= known->last_advert_timestamp) {
+        ++counters_.replays;  // upstream drops it too, saying nothing
+        return;
+    }
+    advertIsNew_ = known == nullptr;
+    advertHops_ = packet->getPathHashCount();
+    BaseChatMesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len);
+}
+
+MeshNode::Heard* MeshNode::heardOf(const uint8_t* key) {
+    for (Heard& h : heard_)
+        if (std::memcmp(h.key, key, sizeof h.key) == 0) return &h;
+    return nullptr;
+}
+
+void MeshNode::onContactOverwrite(const uint8_t* pub_key) {
+    heard_.erase(std::remove_if(heard_.begin(), heard_.end(),
+                                [&](const Heard& h) { return std::memcmp(h.key, pub_key, sizeof h.key) == 0; }),
+                 heard_.end());
+}
+
+void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t, const uint8_t*) {
+    Heard* h = heardOf(contact.id.pub_key);
+    if (!h) {
+        heard_.push_back({});
+        h = &heard_.back();
+        std::memcpy(h->key, contact.id.pub_key, sizeof h->key);
+    }
+    h->heardUtc = host_.utc();
+    h->rssi = static_cast<int16_t>(radio.getLastRSSI());
+    h->snr = radio.getLastSNR();
+    h->hops = advertHops_;
+    listener_.onNode(recordOf(contact), advertIsNew_);
+}
+
+void MeshNode::onChannelMessageRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint32_t timestamp,
+                                    const char* text) {
+    ++counters_.channelRead;
+    int idx = findChannelIdx(channel);
+    if (idx < 0) return;
+    ChannelMessage m;
+    m.channel = static_cast<uint8_t>(idx);
+    m.senderTimestamp = timestamp;
+    m.heardUtc = host_.utc();
+    m.rssi = static_cast<int16_t>(radio.getLastRSSI());
+    m.snr = radio.getLastSNR();
+    m.hops = pkt->getPathHashCount();
+    m.text = text;
+    listener_.onChannelMessage(m);
+}
+
+NodeRecord MeshNode::recordOf(const ContactInfo& c) const {
+    NodeRecord n;
+    std::memcpy(n.key, c.id.pub_key, sizeof n.key);
+    n.name = c.name;
+    n.type = c.type;
+    n.lat = c.gps_lat;
+    n.lon = c.gps_lon;
+    n.hasLocation = c.gps_lat != 0 || c.gps_lon != 0;
+    n.advertTimestamp = c.last_advert_timestamp;
+    for (const Heard& h : heard_)
+        if (std::memcmp(h.key, c.id.pub_key, sizeof h.key) == 0) {
+            n.heardUtc = h.heardUtc;
+            n.rssi = h.rssi;
+            n.snr = h.snr;
+            n.hops = h.hops;
+        }
+    return n;
+}
+
+void MeshNode::restore(const NodeRecord& node) {
+    ContactInfo c;
+    std::memset(&c, 0, sizeof c);
+    std::memcpy(c.id.pub_key, node.key, PUB_KEY_SIZE);
+    std::strncpy(c.name, node.name.c_str(), sizeof c.name - 1);
+    c.type = node.type;
+    c.out_path_len = OUT_PATH_UNKNOWN;
+    c.last_advert_timestamp = node.advertTimestamp;  // so an older advert of it is still a replay
+    c.lastmod = node.heardUtc;
+    if (node.hasLocation) {
+        c.gps_lat = node.lat;
+        c.gps_lon = node.lon;
+    }
+    if (lookupContactByPubKey(node.key, PUB_KEY_SIZE)) return;
+    if (!addContact(c)) return;
+    Heard h;
+    std::memcpy(h.key, node.key, sizeof h.key);
+    h.heardUtc = node.heardUtc;
+    h.rssi = node.rssi;
+    h.snr = node.snr;
+    h.hops = node.hops;
+    heard_.push_back(h);
+}
+
+std::vector<NodeRecord> MeshNode::nodes() const {
+    // By upstream's own clock for them (the real time, or seconds since start before it is known).
+    std::vector<std::pair<uint32_t, NodeRecord>> found;
+    auto* self = const_cast<MeshNode*>(this);  // upstream's accessor isn't const
+    ContactInfo c;
+    for (int i = MAX_ANON_CONTACTS; i < self->getTotalContactSlots(); ++i)
+        if (self->getContactByIdx(i, c) && c.type != ADV_TYPE_NONE) found.emplace_back(c.lastmod, recordOf(c));
+    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<NodeRecord> out;
+    for (auto& f : found) out.push_back(std::move(f.second));
+    return out;
+}
+
+Counters MeshNode::counters() const {
+    Counters c = counters_;
+    c.sendsRefused = radio.refused;
+    return c;
+}
+
+}  // namespace roro::mesh

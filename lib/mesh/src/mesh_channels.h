@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace roro::mesh {
+
+// A MeshCore group channel the device follows (M4, Q298): a name and a 16-byte secret.
+//  - Public: the published key every MeshCore node has. Always there, never stored.
+//  - Hashtag ("#name"): the secret is the first 16 bytes of SHA-256 of the name, '#' included, as
+//    upstream derives it; anyone who guesses the name reads it.
+//  - Private: a name and a secret typed in.
+struct ChannelSpec {
+    std::string name;
+    uint8_t secret[16] = {};
+    bool isPublic() const { return name == kPublicName; }
+    bool isHashtag() const { return !name.empty() && name[0] == '#'; }
+    static constexpr const char* kPublicName = "Public";
+};
+
+constexpr size_t kMaxChannels = 8;  // Public and 7 more: MAX_GROUP_CHANNELS (platformio.ini)
+constexpr size_t kMaxChannelName = 31;
+
+ChannelSpec publicChannel();
+// False, with why, when the name or the secret can't be used.
+bool hashtagChannel(const std::string& name, ChannelSpec& out, std::string* why = nullptr);
+bool privateChannel(const std::string& name, const std::string& secretHex, ChannelSpec& out, std::string* why = nullptr);
+
+// The first byte of SHA-256 of the secret: what a packet names its channel by.
+uint8_t channelHash(const uint8_t secret[16]);
+
+// The channels added by hand, as Settings keeps them (Setting::MeshChannels): one a line, "#name"
+// for a hashtag channel, "name<TAB>32 hex digits" for a private one. Public isn't in it.
+// parseChannelList gives Public first, then the rest; false, with why, on any line it can't use.
+bool parseChannelList(const std::string& text, std::vector<ChannelSpec>& out, std::string* why = nullptr);
+std::string formatChannelList(const std::vector<ChannelSpec>& channels);
+
+// The file a channel's history goes in, under /mesh/: lower case letters, digits and '-' from its
+// name, then its hash, so two names that tidy the same don't share a file ("public-11.log").
+std::string channelFileName(const ChannelSpec& channel);
+
+}  // namespace roro::mesh

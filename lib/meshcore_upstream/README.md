@@ -7,7 +7,9 @@ The files in `src/` are copied unchanged from **[meshcore-dev/MeshCore](https://
 | Here | Upstream |
 |---|---|
 | `src/Dispatcher.*`, `Identity.*`, `Mesh.*`, `MeshCore.h`, `Packet.*`, `Utils.*` | `src/` |
-| `src/helpers/BaseChatMesh.*`, `TxtDataHelpers.*`, `AdvertDataHelpers.*`, `ContactInfo.h`, `ChannelDetails.h`, `UTF8Helpers.h` | `src/helpers/` |
+| `src/helpers/BaseChatMesh.*`, `TxtDataHelpers.*`, `AdvertDataHelpers.*`, `ContactInfo.h`, `ChannelDetails.h`, `UTF8Helpers.h`, `SimpleMeshTables.h`, `StaticPoolPacketManager.*` | `src/helpers/` |
+
+**Built with** `MAX_CONTACTS=50` and `MAX_GROUP_CHANNELS=8` (platformio.ini, every environment: they change the classes' layout, so every file must agree; M4, Q297, Q298).
 
 Nothing else of upstream's is used: not its boards, radios, examples or companion protocol.
 
