@@ -7,7 +7,7 @@
 #   ~/.config/roro9stack/debug-token, over the serial port (ADR 0010, Q192), so scripts/rdbg.py works
 #   at once. The settings survive later updates: it is needed once for a device, not at each flash.
 set -euo pipefail
-ENV=cardputer-adv
+ENV=${RORO_ENV:-cardputer-adv}  # RORO_ENV=cardputer-adv-airtime-test: the 0.1% cap (M5, Q305)
 PROVISION=
 if [ "${1:-}" = "--debug" ]; then
     PROVISION=1

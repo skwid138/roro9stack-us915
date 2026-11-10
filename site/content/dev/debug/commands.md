@@ -56,6 +56,7 @@ wifi ip ... try <seconds> | wifi ip keep   a trial IP setting: back to the previ
 loop spin on|off  make the main loop spin without resting, to compare load and radio noise
 lora noise test [gnss|quiet] | lora noise report   Sweep under one changed condition at a time (Wi-Fi goes off for a moment)
 lora inject <hex> [rssi] [snr]   a packet into the LoRa Scanner as if received (nothing is sent)
+lora tx <hex>       sends a packet on the mesh, as it is: region confirmed, MeshCore's setting, within the hour's airtime
 sd fill <folder> <count>   makes that many small files there, to test a crowded folder
 coredump get      (Debug Console only) send the raw core dump: use scripts/rdbg.py coredump
 reset             (Debug Console only) restart at once, even if the main loop is stuck

@@ -12,6 +12,16 @@
 #include "platform/pins.h"
 #include "platform/shared_spi.h"
 
+// RadioLib keeps the chip's GetStatus and GetDeviceErrors protected: what a failed transmission
+// needs to say why (M5 step 1).
+class Sx1262 : public SX1262 {
+   public:
+    using SX1262::SX1262;
+    using SX126x::getStatus;
+    using SX126x::getDeviceErrors;
+    using SX126x::clearDeviceErrors;
+};
+
 namespace roro {
 
 namespace {
@@ -55,7 +65,7 @@ void RadioService::start() {
     // SPI transactions take the bus lock the SD card uses; the HAL doesn't re-begin the bus.
     hal_.reset(new ArduinoHal(sharedSpi(), SPISettings(8000000, MSBFIRST, SPI_MODE0)));
     module_.reset(new Module(hal_.get(), pins::kLoraCs, pins::kLoraIrq, pins::kLoraReset, pins::kLoraBusy));
-    radio_.reset(new SX1262(module_.get()));
+    radio_.reset(new Sx1262(module_.get()));
     // Above the main loop and the other Services' tasks, so a packet is read before the next.
     xTaskCreatePinnedToCore(taskEntry, "radio", 4096, this, 2, &task_, 1);  // peak 2.0 KB (M3 step 3)
 }
@@ -75,19 +85,20 @@ void RadioService::wake(Notify why) {
 bool RadioService::beginRadio(Print* report) {
     Config c = tuned();
     float mhz = c.frequencyHz / 1e6f;
-    int16_t state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, 0, c.preamble,
-                                  tcxo_, ldo_);
+    int16_t state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, kTxPowerDbm,
+                                  c.preamble, tcxo_, ldo_);
     if (state != RADIOLIB_ERR_NONE && tcxo_ > 0) {  // Meshtastic's TCXO_OPTIONAL: fall back to the crystal
         if (report) report->printf("lora probe: begin with TCXO %.1f V: error %d, trying the crystal\n", tcxo_, state);
         tcxo_ = 0;
-        state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, 0, c.preamble, tcxo_,
-                              ldo_);
+        state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, kTxPowerDbm,
+                              c.preamble, tcxo_, ldo_);
     }
     if (state != RADIOLIB_ERR_NONE) {
         if (report) report->printf("lora probe: error %d, no SX1262 found\n", state);
         return false;
     }
     radio_->setDio2AsRfSwitch(true);       // DIO2 selects TX or RX in the switch, as in Meshtastic
+    radio_->setCurrentLimit(140);          // +22 dBm needs 140 mA; RadioLib leaves 60 (Q315)
     radio_->setRxBoostedGainMode(boostedGain_);  // about 2 dB more sensitivity for about 2 mA
     return true;
 }
@@ -115,6 +126,7 @@ void RadioService::run() {
                                {scanner.frequencyHz, scanner.bandwidthKHz, scanner.spreadingFactor,
                                 scanner.codingRate, scanner.syncWord, scanner.preamble}));
         if (listening_ && (bits & kIrq)) readPacket();
+        if (txPending_) sendPending();
         if (listening_ && millis() - lastNoiseMs_ >= kNoiseEveryMs) sampleNoise();
     }
 }
@@ -203,6 +215,105 @@ void RadioService::stopListening() {
     ring_.reset();  // listening again starts a fresh list; idle costs nothing (Q100, Q103)
     xSemaphoreGive(lock_);
     console.println("radio: asleep");
+}
+
+const char* RadioService::txResultText(TxResult r) {
+    switch (r) {
+        case TxResult::Queued: return "sending";
+        case TxResult::NotAllowed: return "not allowed: confirm the region in Settings first";
+        case TxResult::NoRadio: return "no radio";
+        case TxResult::NotOnMesh: return "the radio isn't on the mesh (off, or the Scanner has it)";
+        case TxResult::Busy: return "a packet is going out already";
+        case TxResult::BadLength: return "1 to 255 bytes";
+        case TxResult::OverBudget: return "over the hour's airtime";
+    }
+    return "?";
+}
+
+// Everything that would make the radio transmit comes through here (M5): checked, counted against
+// the hour, and handed to the radio task. The budget is taken now, so two calls can't both fit.
+RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, uint32_t* waitMs) {
+    if (waitMs) *waitMs = 0;
+    if (!present_) return TxResult::NoRadio;
+    if (!txAllowed_) return TxResult::NotAllowed;
+    if (len == 0 || len > sizeof txBuf_) return TxResult::BadLength;
+    if (!(clients_ & Mesh) || !listening_ || sweeping_ || meshPaused_) return TxResult::NotOnMesh;
+    Config c = tuned();
+    if (!lora::sameSettings({c.frequencyHz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, c.preamble},
+                            lora::meshSettings()))
+        return TxResult::NotOnMesh;
+    if (txPending_) return TxResult::Busy;
+    uint32_t airtime = lora::airtimeMs(len, c.spreadingFactor, c.bandwidthKHz, c.codingRate, c.preamble);
+    uint32_t now = millis();
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    bool fits = budget_.fits(now, airtime);
+    if (fits) budget_.record(now, airtime);
+    else if (waitMs) *waitMs = budget_.waitMs(now, airtime);
+    xSemaphoreGive(lock_);
+    if (!fits) {
+        ++txRefused_;
+        return TxResult::OverBudget;
+    }
+    std::copy(data, data + len, txBuf_);
+    txLen_ = static_cast<uint8_t>(len);
+    txPending_ = true;
+    wake(kRequest);
+    return TxResult::Queued;
+}
+
+uint32_t RadioService::airtimeUsedMs() const {
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    uint32_t used = budget_.usedMs(millis());
+    xSemaphoreGive(lock_);
+    return used;
+}
+
+uint32_t RadioService::airtimeWaitMs(uint32_t airtime) const {
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    uint32_t wait = budget_.waitMs(millis(), airtime);
+    xSemaphoreGive(lock_);
+    return wait;
+}
+
+// On the radio task: the packet goes out, then the radio listens again. A packet being received at
+// that moment is lost; MeshCore's own pacing keeps that rare.
+void RadioService::sendPending() {
+    if (!listening_ || sweeping_) {  // the mesh lost the radio meanwhile: nothing goes out
+        txPending_ = false;
+        ++txErrors_;
+        return;
+    }
+    radio_->clearPacketReceivedAction();
+    // Started here and waited for here, not with RadioLib's transmit(): on a timeout that clears the
+    // chip's flags before returning, and they are what says why.
+    Config c = tuned();
+    uint32_t expected = lora::airtimeMs(txLen_, c.spreadingFactor, c.bandwidthKHz, c.codingRate, c.preamble);
+    uint32_t t0 = millis();
+    int16_t state = radio_->startTransmit(txBuf_, txLen_);
+    bool done = false;
+    while (state == RADIOLIB_ERR_NONE && !(done = digitalRead(pins::kLoraIrq)) && millis() - t0 < 2 * expected + 200)
+        vTaskDelay(1);
+    uint32_t took = millis() - t0;
+    if (state == RADIOLIB_ERR_NONE && done) {
+        ++txSent_;
+    } else {
+        ++txErrors_;
+        uint8_t status = radio_->getStatus();  // bits 6-4: the chip's mode (2, 3 standby, 4 FS, 5 RX, 6 TX)
+        console.printf("radio: transmit failed (start %d) after %lu ms of %lu expected: IRQ 0x%04X, mode %u, "
+                       "command status %u, device errors 0x%04X, BUSY %d\n",
+                       state, (unsigned long)took, (unsigned long)expected, (unsigned)radio_->getIrqFlags(),
+                       (status >> 4) & 7, (status >> 1) & 7, (unsigned)radio_->getDeviceErrors(),
+                       digitalRead(pins::kLoraBusy));
+        radio_->clearDeviceErrors();
+    }
+    radio_->finishTransmit();
+    lastTxMs_ = took;
+    radio_->setPacketReceivedAction(onDio1);
+    xTaskNotifyStateClear(nullptr);  // the end of the transmission raised DIO1: not a packet
+    ulTaskNotifyValueClear(nullptr, UINT32_MAX);
+    if (receive() != RADIOLIB_ERR_NONE) ++radioErrors_;
+    ++restarts_;
+    txPending_ = false;
 }
 
 void RadioService::readPacket() {
@@ -487,6 +598,11 @@ void RadioService::printStatus(Print& out) const {
     if (listening_)
         out.printf("radio: noise floor %.1f dBm%s\n", noise_.load(),
                    noise_ < kDeafBelow ? " (deaf? the antenna path looks open)" : "");
+    out.printf("radio: transmit %s, +%d dBm; %lu sent, %lu refused for airtime, %lu failed; the last took %lu ms\n",
+               txAllowed_ ? "allowed" : "not allowed (region not confirmed)", kTxPowerDbm, (unsigned long)txSent_.load(),
+               (unsigned long)txRefused_.load(), (unsigned long)txErrors_.load(), (unsigned long)lastTxMs_.load());
+    out.printf("radio: airtime %.1f s of %.1f s in the last hour (%d.%d%%)\n", airtimeUsedMs() / 1000.0,
+               lora::kAirtimeBudgetMs / 1000.0, MESH_AIRTIME_CAP_PERMILLE / 10, MESH_AIRTIME_CAP_PERMILLE % 10);
     if (task_) out.printf("radio: task stack %u B free\n", (unsigned)uxTaskGetStackHighWaterMark(task_));
 }
 

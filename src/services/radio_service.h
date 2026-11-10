@@ -9,12 +9,13 @@
 #include <cstdint>
 #include <memory>
 
+#include "airtime.h"
 #include "loratap.h"
 #include "radio_plan.h"
 #include "scan_presets.h"
 #include "service.h"
 
-class SX1262;
+class Sx1262;  // RadioLib's SX1262, with its status and error commands reachable (radio_service.cpp)
 class Module;
 class ArduinoHal;
 
@@ -43,8 +44,12 @@ struct SweepFrame {
 
 // The LoRa radio on the Cap (CONTEXT.md: Radio Service; docs/milestones/M3.md). One task owns the
 // SX1262 and does all its SPI traffic, behind the bus lock the SD card uses (Q93); the main loop
-// only posts requests, and DIO1's interrupt only wakes the task. **Receive only (Q94): there is
-// no way to transmit.** The radio listens while someone asks it to (Q100) and sleeps otherwise.
+// only posts requests, and DIO1's interrupt only wakes the task. The radio listens while someone
+// asks it to (Q100) and sleeps otherwise.
+//
+// **Transmitting (M5)** goes through transmit() and nothing else: only once the region is confirmed
+// (allowTransmit), only on MeshCore's settings while the mesh has the radio, at +22 dBm (Q315), and
+// never past MESH_AIRTIME_CAP_PERMILLE of any hour (Q305), whatever asks.
 //
 // Two kinds of users share it (M4, Q291): the Scanner's (its App, a Capture, `lora rx`), on the
 // settings the Scanner chose, and the Mesh Service, always on MeshCore's (Q292). On the same settings
@@ -80,6 +85,18 @@ class RadioService : public Service {
     void listen(Client client, bool on);
     Config config() const;  // the Scanner's chosen settings
     Config tuned() const;   // what the radio listens on now: the Scanner's, or the mesh's
+
+    // Transmitting (M5, Q305, Q315). From the main loop; the radio task sends it, then listens again.
+    static constexpr int8_t kTxPowerDbm = 22;  // Q315: the SX1262's most, inside 500 mW e.r.p.
+    enum class TxResult : uint8_t { Queued, NotAllowed, NoRadio, NotOnMesh, Busy, BadLength, OverBudget };
+    static const char* txResultText(TxResult r);
+    TxResult transmit(const uint8_t* data, size_t len, uint32_t* waitMs = nullptr);
+    bool txBusy() const { return txPending_; }  // queued or going out
+    uint32_t txSent() const { return txSent_; }  // packets that went out
+    void allowTransmit(bool on) { txAllowed_ = on; }  // the region is confirmed (Settings)
+    bool transmitAllowed() const { return txAllowed_; }
+    uint32_t airtimeUsedMs() const;  // in the last hour
+    uint32_t airtimeWaitMs(uint32_t airtime) const;  // until that much more fits
     bool meshPaused() const { return meshPaused_; }  // the mesh wants the radio and doesn't have it
     void setPreset(const lora::ScanPreset& preset);
     void setConfig(const Config& config);  // custom settings (Q95), named "Custom"
@@ -138,13 +155,14 @@ class RadioService : public Service {
     void endSweep();
     void wake(Notify why);
     void follow(const lora::RadioPlan& plan);
+    void sendPending();
     void setMeshPaused(bool paused);
     void resizeRing(size_t n);
     static Config meshConfig();
 
     std::unique_ptr<ArduinoHal> hal_;
     std::unique_ptr<Module> module_;
-    std::unique_ptr<SX1262> radio_;
+    std::unique_ptr<Sx1262> radio_;
     TaskHandle_t task_ = nullptr;
     mutable SemaphoreHandle_t lock_;  // the ring and the config
     std::unique_ptr<RadioPacket[]> ring_;
@@ -163,6 +181,11 @@ class RadioService : public Service {
     std::atomic<bool> sweepWanted_{false}, sweeping_{false};
     std::atomic<uint32_t> sweepFrom_{863000000}, sweepTo_{870000000}, sweepStep_{100000}, sweepSeq_{0};
     SweepFrame frame_;  // under lock_
+    lora::AirtimeBudget budget_;  // under lock_
+    uint8_t txBuf_[255];
+    uint8_t txLen_ = 0;
+    std::atomic<bool> txPending_{false}, txAllowed_{false};
+    std::atomic<uint32_t> txSent_{0}, txErrors_{0}, txRefused_{0}, lastTxMs_{0};
     std::atomic<float> noise_{0};
     uint32_t lastNoiseMs_ = 0, echoed_ = 0, sweepEchoMs_ = 0;
     bool sweepEcho_ = false;
