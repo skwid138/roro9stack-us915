@@ -431,6 +431,13 @@ std::string MeshService::sendable() const {
     if (!keyed_) return "no key yet";
     if (const_cast<MeshService*>(this)->utc() == 0) return "waiting for the time (Wi-Fi or a GNSS fix)";
     if (radio_.meshPaused()) return "the LoRa Scanner has the radio";
+    // Q305: when the hour's airtime is spent, sending waits, and says how long. Asked for the
+    // longest message, so a message that goes now doesn't stop at the Radio Service after all.
+    uint32_t wait = radio_.airtimeWaitMs(const_cast<MeshService*>(this)->airtimeFor(MAX_TRANS_UNIT));
+    if (wait) {
+        uint32_t minutes = (wait + 59999) / 60000;
+        return "the hour's airtime is spent: " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes") + " to wait";
+    }
     return "";
 }
 
@@ -531,6 +538,8 @@ void MeshService::printStatus(Print& out) const {
                (unsigned long)c.verified, (unsigned long)c.forged(), (unsigned long)c.replays);
     out.printf("mesh: channel messages %lu, read %lu, on channels not followed %lu\n", (unsigned long)c.channelTexts,
                (unsigned long)c.channelRead, (unsigned long)c.undecodable());
+    out.printf("mesh: airtime %.1f s of %.1f s in the last hour%s\n", radio_.airtimeUsedMs() / 1000.0,
+               lora::kAirtimeBudgetMs / 1000.0, sendable().rfind("the hour's", 0) == 0 ? ": spent, sending waits" : "");
     out.printf("mesh: %u nodes in RAM (at most %d); sent %lu, refused %lu (%lu for want of the time)\n",
                (unsigned)node_->nodes().size(), MAX_CONTACTS, (unsigned long)c.sent, (unsigned long)c.sendsRefused,
                (unsigned long)clockRefused_);

@@ -323,7 +323,10 @@ void MeshApp::draw(Canvas& c) {
     if (!message_.empty() && millis() - messageMs_ < kMessageMs) {
         c.setFont(&fonts::small);
         c.setTextColor(theme::kWarning);
-        c.drawString(message_.c_str(), 4, area.y + area.h - 9);
+        // Above the line being written, where there is one, not over it.
+        int y = view_ == View::Messages ? area.y + area.h - (theme::kLineHeight + 4) - 10 : area.y + area.h - 9;
+        if (view_ == View::Messages) c.fillRect(0, y - 1, area.w, 10, theme::kBackground);
+        c.drawString(message_.c_str(), 4, y);
     }
     if (dialog_ && advertDialog_) {
         widgets::dialog(c, "Advertise", "Tell the whole mesh about this device? Every repeater in range passes it on.",
