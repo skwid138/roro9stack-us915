@@ -12,7 +12,7 @@ Press **<kbd>Fn</kbd> + <kbd>h</kbd>**, on any screen: it lists the keys that wo
 
 ## Can I send messages over the mesh?
 
-**Not yet: it reads them.** The [Mesh App](/guide/mesh/) follows **MeshCore** channels (Public, hashtag channels, private ones whose key you have) and lists the nodes around, but nothing is transmitted. Sending, with the device's own key and within the airtime the band allows, is the next milestone.
+**Yes, once you choose to.** The [Mesh App](/guide/mesh/) follows **MeshCore** channels (Public, hashtag channels, private ones whose key you have) and lists the nodes around. With **Settings → GNSS and radio → Mesh** on **Sending** (Listening is the default), it posts on channels, sends private messages that come back marked delivered, and advertises the device, signed with a key it makes for itself.
 
 ## Is this Meshtastic?
 
@@ -20,7 +20,7 @@ No. roro9stack is its own firmware, written from scratch. Its mesh is **MeshCore
 
 ## Does it ever transmit on LoRa?
 
-No. The radio is receive-only in the current firmware. Nothing will transmit until you have confirmed your region in Settings, and the region's limits (frequencies, power, duty cycle) will bound anything that does.
+Only the mesh, and only once you set **Mesh** to **Sending**, with your **Region** confirmed in Settings. Then it transmits at +22 dBm on MeshCore's European frequency, and never more than **10% of any hour**, the band's limit: a count built into the firmware, which no setting changes. The LoRa Scanner never transmits.
 
 ## What do I need?
 

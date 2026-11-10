@@ -8,7 +8,7 @@ page_template = "guide-page.html"
 
 This guide says what the firmware does **today** and nothing else. Start with the basics (the keys, the Launcher, the first start), then read the page of any App. **On the device itself, <kbd>Fn</kbd> + <kbd>h</kbd> lists the keys of whatever screen you are on:** nothing else on a screen names them. It describes the latest release; the numbers and key names come from the firmware's own source.
 
-**The mesh is read, not written to yet.** The [Mesh App](/guide/mesh/) follows MeshCore channels and lists the nodes around, in the background, but the device sends nothing: sending is the next milestone.
+**The mesh listens by default, and sends once you choose.** The [Mesh App](/guide/mesh/) follows MeshCore channels and lists the nodes around, in the background; with **Settings → GNSS and radio → Mesh** on Sending, it also sends messages, private ones with a receipt, and its own advert, within 10% of the air.
 
 **Three things work on every screen:** <kbd>Fn</kbd> + <kbd>h</kbd> for the keys, <kbd>Fn</kbd> + <kbd>p</kbd> for a screenshot, and <kbd>Fn</kbd> + <kbd>`</kbd> to go back to the Launcher.
 

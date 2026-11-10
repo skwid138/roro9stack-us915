@@ -1,31 +1,74 @@
 +++
 title = "Mesh"
-description = "Read the MeshCore mesh: the channels you follow, and the nodes around. It only listens, for now."
+description = "MeshCore on the Cardputer: the channels you follow, private conversations, and the nodes around. It listens by default, and sends once you choose."
 weight = 16
 [extra]
 tag = "Mesh"
 screens = ["mesh-channels.png", "mesh-channel.png"]
 +++
 
-The Mesh App reads **MeshCore**, the mesh heard most around here, with the **Cap LoRa-1262**. It **never transmits** yet: it follows channels and lists nodes, but can't send, and nobody can write to it. Sending comes with the next version of the mesh.
+The Mesh App is **MeshCore**, the mesh heard most around here, on the **Cap LoRa-1262**. It reads channels and lists the nodes around, and once you let it, it **sends**: messages on channels, private messages with a receipt, and its own advert.
 
-It listens **in the background**, whatever App is open and with the screen off, while **Settings → GNSS and radio → Mesh** is on (the default). It uses MeshCore's European setting, "EU/UK (Narrow)": 869.618 MHz, 62.5 kHz wide, SF8, coding rate 4/8. The radio's `L` in the Status Bar shows it is listening, and flashes on each packet.
+**Settings → GNSS and radio → Mesh** says how much it does:
 
-When the [LoRa Scanner](/guide/lora-scanner/) listens on another setting, or sweeps, it has the radio: the mesh is **paused**, and the Mesh App says so. On the MeshCore preset both hear the same packets.
+| Mesh | Does |
+|---|---|
+| **Off** | Nothing: the radio sleeps unless the LoRa Scanner wants it |
+| **Listening** (the default) | Hears the mesh in the background, whatever App is open and with the screen off. **Transmits nothing** |
+| **Sending** | Listens, and sends. Needs the **Region** confirmed in Settings. The first time, the device makes its own key, and keeps it |
 
-## Channels
+It uses MeshCore's European setting, "EU/UK (Narrow)": 869.618 MHz, 62.5 kHz wide, SF8, coding rate 4/8. The radio's `L` in the Status Bar shows it is listening, and flashes on each packet; the Mesh App says **Sending** at the top while it may send.
 
-The first view lists the channels you follow, with how many new messages each has. <kbd>Enter</kbd> reads one, newest at the bottom.
+When the [LoRa Scanner](/guide/lora-scanner/) listens on another setting, or sweeps, it has the radio: the mesh is **paused**, sends nothing, and the Mesh App says so. On the MeshCore preset both hear the same packets.
+
+## Channels and conversations
+
+The first view lists the channels you follow, then your **private conversations** (`@ name`), with how many new messages each has. <kbd>Enter</kbd> opens one, newest at the bottom.
 
 | Kind | Is |
 |---|---|
 | **Public** | The channel every MeshCore node has. Its key is published: anyone can read it. Always there. |
-| **Hashtag**, `#name` | A channel whose key is worked out from its name: anyone who knows or guesses the name reads it. Follow one by typing `#` and its name. |
-| **Private** | A channel with a secret key, which whoever made it shares. Follow one by typing its name, a space, and the secret as 32 hex digits. |
+| **Hashtag**, `#name` | A channel whose key is worked out from its name: anyone who knows or guesses the name reads it. Follow one with <kbd>a</kbd>, typing `#` and its name. |
+| **Private** | A channel with a secret key, which whoever made it shares. Follow one with <kbd>a</kbd>, typing its name, a space, and the secret as 32 hex digits. |
 
-Eight at most, Public included. The name a message shows before the `:` is what its sender wrote: it isn't signed, and anyone can use any name.
+Eight channels at most, Public included; <kbd>d</kbd> stops following one. The name a message shows before the `:` is what its sender wrote: it isn't signed, and anyone can use any name.
 
-A message on a channel that isn't open adds to its count, puts a dot after the `L` in the Status Bar, and shows as a Notification, **silently**: **Settings → GNSS and radio → Mesh sound** makes it sound like any other.
+A new message on a channel or a conversation that isn't open adds to its count, puts a dot after the `L` in the Status Bar, and shows as a Notification, **silently**: **Settings → GNSS and radio → Mesh sound** makes it sound like any other.
+
+## Sending
+
+With Mesh on **Sending**, a channel or a conversation has a line to write in at the bottom: type, and <kbd>Enter</kbd> sends. 160 bytes at most, your name included on a channel (it is the **Long name** from Settings).
+
+Your own messages say where they are:
+
+| State | Means |
+|---|---|
+| `sending` | Waiting for its turn: private messages go one at a time |
+| `sent` | On the air |
+| `delivered` | A private message the other node acknowledged |
+| `failed` | A private message with no acknowledgement after 3 tries. <kbd>Ctrl</kbd>+<kbd>r</kbd> sends the last failed one again |
+| `heard repeated` | A channel message a repeater was heard passing on |
+
+A **private message** goes to a chat node in the node list: open its page and press <kbd>m</kbd>. Only that node can read it. The first one goes everywhere the mesh reaches (flood), and the answer tells the device the way to it: the next ones go straight there. Only nodes that have heard your advert can answer you.
+
+A channel message has no receipt: anyone with the channel's key reads it.
+
+## Your advert
+
+A node is known to the others by its **advert**: its name, its key and, if you say so, where it is, signed with its key. The device sends one by itself each time the mesh starts Sending, **zero-hop**: only nodes in direct range hear it, and no repeater passes it on. On the node list, <kbd>a</kbd> asks, then sends a **flood** advert, which every repeater in range passes on: the whole mesh around then knows your device.
+
+**Settings → GNSS and radio → Mesh position** says what an advert gives of where you are: **Not sent** (the default), **Exact**, or **Rounded** to 0.01° (about 1 km). Without a GNSS fix it gives nothing.
+
+## Rules it keeps
+
+- **10% of the air, at most.** The band (869.4 to 869.65 MHz) allows a device to transmit 10% of any hour: 360 seconds. The device counts, and when the hour's share is spent, sending waits: the App says how many minutes. MeshCore paces itself well before that. Nothing can change the 10%: it is built into the firmware.
+- **+22 dBm**, the radio's most, well within the band's 500 mW.
+- **No sending without the time** (from Wi-Fi or a GNSS fix): adverts and messages carry it, and the mesh ignores a node that thinks it is 1970.
+- **It never relays** other nodes' packets: it is a chat node, not a repeater.
+
+## Your key
+
+The device's key is made on the device, kept in it (not on the card: changing cards changes nothing) and never shown. `mesh key` in the Shell shows its public half. To keep it across a full erase, `mesh key export` prints it and `mesh key import <hex>` takes one back: **over USB or in the device's own Shell only**. Whoever has it can be your device on the mesh.
 
 ## Nodes
 
@@ -35,9 +78,9 @@ A node is listed once its **advert** is heard and its signature checks out: a no
 
 ## What is kept, and where
 
-Everything heard goes to the SD card, in `/mesh/`, as **plain text**: `nodes.log` for the nodes, and a file per channel for its messages. Anyone holding the card can read them. Removing a channel stops following it; what it had stays on the card.
+Everything heard and sent goes to the SD card, in `/mesh/`, as **plain text**: `nodes.log` for the nodes, a file per channel, and `dm-<key>.log` per private conversation. Anyone holding the card can read them. Removing a channel stops following it; what it had stays on the card.
 
-Without a card, or with a card over 90 % full, nothing is saved: the App says **not saved**, and keeps the newest messages in memory until the device restarts. The App shows the messages kept in memory, 50 a channel at most: older ones are on the card.
+Without a card, or with a card over 90 % full, nothing is saved: the App says **not saved**, and keeps the newest messages in memory until the device restarts. The App shows the messages kept in memory, 50 a channel or conversation at most: older ones are on the card.
 
 When memory is short (the VPN, IRC and an SSH session all open, say), the mesh waits to start, and the App says **Waiting for memory**.
 
@@ -45,16 +88,20 @@ When memory is short (the VPN, IRC and an SSH session all open, say), the mesh w
 
 | Command | Does |
 |---|---|
-| `mesh status` | Listening or paused; packets heard; adverts verified, forged and replayed; messages read and on channels not followed; where the history goes |
+| `mesh status` | Listening, sending or paused; the device's key, name and what its adverts give; the hour's airtime; packets, adverts and messages |
 | `mesh nodes` | The nodes, with their signal, hops and position |
 | `mesh channels` | The channels followed, and their files |
-| `mesh channel add #name` | Follows a hashtag channel |
-| `mesh channel remove <name>` | Stops following a channel |
+| `mesh channel add #name` / `mesh channel remove <name>` | Follows a hashtag channel, or stops |
+| `mesh send <channel number> <text>` | A message on a channel (`mesh channels` numbers them) |
+| `mesh dm <key's start or name> <text>` / `mesh dms` | A private message; the conversations |
+| `mesh advert` / `mesh advert flood` | The device's advert, zero-hop or flood |
+| `mesh key` | The device's public key |
+| `mesh send on` / `mesh send off` | Mesh: Sending, or back to Listening |
 | `mesh rx on` / `mesh rx off` | Each node and message on the console as it is heard |
-| `mesh on` / `mesh off` | The same as the Settings switch |
+| `mesh on` / `mesh off` | Mesh: Listening, or Off |
 
 ## The keys, as the device lists them
 
 What <kbd>Fn</kbd> + <kbd>h</kbd> shows on these screens. These tables are generated from the firmware's own lists, so they are always the current ones.
 
-{{ keys(scopes=["mesh", "mesh-channel", "mesh-nodes", "mesh-node", "mesh-add"]) }}
+{{ keys(scopes=["mesh", "mesh-channel", "mesh-direct", "mesh-nodes", "mesh-node", "mesh-add"]) }}
