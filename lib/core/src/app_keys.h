@@ -244,6 +244,7 @@ inline constexpr KeyHelp kMeshChannel[] = {
 inline constexpr KeyHelp kMeshNodes[] = {
     {"; .", "up, down"},
     {"Enter", "the node's page"},
+    {"a", "advertise this device to the whole mesh"},
     {"Tab", "the channels"},
 };
 

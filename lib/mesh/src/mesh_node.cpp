@@ -7,7 +7,7 @@ namespace roro::mesh {
 
 namespace detail {
 
-bool ReceiveOnlyRadio::push(const uint8_t* data, size_t len, float rssi, float snr) {
+bool HostRadio::push(const uint8_t* data, size_t len, float rssi, float snr) {
     if (queue_.size() >= kQueue || len == 0 || len > sizeof(Frame::data)) return false;
     Frame f;
     f.len = static_cast<uint8_t>(len);
@@ -18,7 +18,7 @@ bool ReceiveOnlyRadio::push(const uint8_t* data, size_t len, float rssi, float s
     return true;
 }
 
-int ReceiveOnlyRadio::recvRaw(uint8_t* bytes, int sz) {
+int HostRadio::recvRaw(uint8_t* bytes, int sz) {
     if (queue_.empty()) return 0;
     const Frame& f = queue_.front();
     int n = std::min<int>(f.len, sz);
@@ -54,6 +54,14 @@ void MeshNode::setChannels(const std::vector<ChannelSpec>& channels) {
         }
         setChannel(static_cast<int>(i), d);
     }
+}
+
+bool MeshNode::advertise(bool flood, const std::string& name, bool hasPosition, double lat, double lon) {
+    ::mesh::Packet* pkt = hasPosition ? createSelfAdvert(name.c_str(), lat, lon) : createSelfAdvert(name.c_str());
+    if (!pkt) return false;
+    if (flood) sendFlood(pkt);
+    else sendZeroHop(pkt);
+    return true;
 }
 
 bool MeshNode::receive(const uint8_t* data, size_t len, float rssi, float snr) {
@@ -195,6 +203,7 @@ std::vector<NodeRecord> MeshNode::nodes() const {
 Counters MeshNode::counters() const {
     Counters c = counters_;
     c.sendsRefused = radio.refused;
+    c.sent = radio.sent;
     return c;
 }
 

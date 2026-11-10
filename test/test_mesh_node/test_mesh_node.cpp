@@ -333,16 +333,93 @@ void test_meshcore_paces_itself_at_the_cap() {  // M5, Q305
     TEST_ASSERT_EQUAL_FLOAT(9.0f, peek.factor());  // 1 / (1 + 9) = 10%
 }
 
+// A host that sends: what upstream hands it, kept for the test to look at (M5).
+struct SendingHost : FakeHost {
+    bool allow = true;
+    std::vector<std::vector<uint8_t>> sent;
+    bool send(const uint8_t* data, size_t len) override {
+        if (!allow) return false;
+        sent.emplace_back(data, data + len);
+        return true;
+    }
+    uint32_t airtimeFor(size_t len) override { return 10 + static_cast<uint32_t>(len); }
+};
+
+// Upstream sends once its clock has moved on, a pass of its loop at a time: as the Mesh Service runs
+// it, every 100 ms.
+static void pump(MeshNode& node, FakeHost& host, int passes = 5) {
+    for (int i = 0; i < passes; ++i) {
+        host.ms += 100;
+        node.loop();
+    }
+}
+
+void test_advert_zero_hop_and_flood() {  // M5, Q309
+    SendingHost host;
+    Recorder events;
+    MeshNode node(host, events);
+    SodiumRng rng;
+    ::mesh::LocalIdentity me(&rng);
+    node.begin(&me);
+    TEST_ASSERT_TRUE(node.advertise(false, "roro9stack", true, 50.85, 4.35));
+    pump(node, host);
+    TEST_ASSERT_EQUAL_size_t(1, host.sent.size());
+    ::mesh::Packet p;
+    TEST_ASSERT_TRUE(p.readFrom(host.sent[0].data(), static_cast<uint8_t>(host.sent[0].size())));
+    TEST_ASSERT_EQUAL_UINT8(PAYLOAD_TYPE_ADVERT, p.getPayloadType());
+    TEST_ASSERT_TRUE(p.isRouteDirect());  // zero-hop: direct, no path: no repeater passes it on
+    TEST_ASSERT_EQUAL_UINT8(0, p.getPathHashCount());
+    TEST_ASSERT_EQUAL_UINT32(1, node.counters().sent);
+
+    // Another node hears it: signed by our key, our name, the position given.
+    Fixture other;
+    other.hear(host.sent[0]);
+    TEST_ASSERT_EQUAL_size_t(1, other.events.nodes.size());
+    NodeRecord n = other.events.nodes[0].first;
+    TEST_ASSERT_EQUAL_STRING("roro9stack", n.name.c_str());
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(me.pub_key, n.key, 32);
+    TEST_ASSERT_TRUE(n.hasLocation);
+    TEST_ASSERT_EQUAL_INT32(50850000, n.lat);
+    TEST_ASSERT_EQUAL_UINT8(ADV_TYPE_CHAT, n.type);
+
+    host.now += 60;  // a newer advert: a newer timestamp, so not a replay
+    host.ms += 600000;
+    TEST_ASSERT_TRUE(node.advertise(true, "roro9stack"));
+    pump(node, host);
+    TEST_ASSERT_EQUAL_size_t(2, host.sent.size());
+    TEST_ASSERT_TRUE(p.readFrom(host.sent[1].data(), static_cast<uint8_t>(host.sent[1].size())));
+    TEST_ASSERT_TRUE(p.isRouteFlood());  // every repeater passes it on
+    other.hear(host.sent[1]);
+    TEST_ASSERT_EQUAL_size_t(2, other.events.nodes.size());
+    TEST_ASSERT_FALSE(other.events.nodes[1].second);  // an update of the same node
+    TEST_ASSERT_FALSE(other.events.nodes[1].first.hasLocation && other.events.nodes[1].first.lat != 50850000);
+}
+
+void test_refused_sends_are_dropped() {
+    SendingHost host;
+    host.allow = false;  // listening only, no clock, over the hour...
+    Recorder events;
+    MeshNode node(host, events);
+    node.begin();
+    TEST_ASSERT_TRUE(node.advertise(false, "roro9stack"));
+    pump(node, host);
+    TEST_ASSERT_TRUE(host.sent.empty());
+    TEST_ASSERT_EQUAL_UINT32(1, node.counters().sendsRefused);
+    host.allow = true;
+    pump(node, host);
+    TEST_ASSERT_TRUE(host.sent.empty());  // dropped, not kept for later
+}
+
 void test_queue_full() {
     Fixture f;
     ::mesh::LocalIdentity alice(&f.rng);
     auto raw = advert(alice, 1000, "Alice");
-    for (size_t i = 0; i < detail::ReceiveOnlyRadio::kQueue; ++i) TEST_ASSERT_TRUE(f.node.receive(raw.data(), raw.size(), -90, 5));
+    for (size_t i = 0; i < detail::HostRadio::kQueue; ++i) TEST_ASSERT_TRUE(f.node.receive(raw.data(), raw.size(), -90, 5));
     TEST_ASSERT_FALSE(f.node.receive(raw.data(), raw.size(), -90, 5));
     TEST_ASSERT_EQUAL_UINT32(1, f.node.counters().dropped);
     f.node.loop();  // all read in one go
     TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
-    TEST_ASSERT_EQUAL_UINT32(detail::ReceiveOnlyRadio::kQueue, f.node.counters().packets);
+    TEST_ASSERT_EQUAL_UINT32(detail::HostRadio::kQueue, f.node.counters().packets);
 }
 
 // Five messages a Heltec V4 sent with upstream's own companion firmware (2026-11-10), captured by
@@ -399,6 +476,8 @@ int main() {
     RUN_TEST(test_table_full_least_recently_heard_dropped);
     RUN_TEST(test_restored_nodes);
     RUN_TEST(test_queue_full);
+    RUN_TEST(test_advert_zero_hop_and_flood);
+    RUN_TEST(test_refused_sends_are_dropped);
     RUN_TEST(test_meshcore_paces_itself_at_the_cap);
     RUN_TEST(test_real_packets_from_upstream);
     return UNITY_END();

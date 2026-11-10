@@ -78,6 +78,7 @@ void MeshService::enable(uint32_t nowMs) {
     channelText_.clear();
     applyChannels();
     readSeq_ = radio_.received();  // from now on
+    advertised_ = false;
     restored_ = false;
     loadDone_ = false;
     loaded_.clear();
@@ -257,6 +258,8 @@ void MeshService::tick(uint32_t nowMs) {
         loaded_.shrink_to_fit();
         restored_ = true;
     }
+    // This start's advert (Q309): zero-hop, once Sending with a key and the time known.
+    if (!advertised_ && keyed_ && sending() && utc() != 0 && !radio_.meshPaused()) advertised_ = advertise(false).empty();
     readRadio();
     node_->loop();
 }
@@ -278,6 +281,47 @@ void MeshService::readRadio() {
         node_->receive(p.data, p.len, p.rx.rssi, p.rx.snr);
     }
     readSeq_ = newest;
+}
+
+// What upstream would transmit: only while Mesh is Sending (Q316), never without the time (Q308: a
+// node that thinks it is 1970 is ignored, then looks like a replay), and through the Radio Service,
+// which holds the hour's airtime (Q305).
+bool MeshService::send(const uint8_t* data, size_t len) {
+    if (!sending()) return false;
+    if (utc() == 0) {
+        ++clockRefused_;
+        return false;
+    }
+    uint32_t wait = 0;
+    RadioService::TxResult r = radio_.transmit(data, len, &wait);
+    if (r != RadioService::TxResult::Queued)
+        console.printf("mesh: not sent, %s\n", RadioService::txResultText(r));
+    return r == RadioService::TxResult::Queued;
+}
+
+bool MeshService::sendDone() { return !radio_.txBusy(); }
+
+uint32_t MeshService::airtimeFor(size_t len) {
+    lora::RadioSettings m = lora::meshSettings();
+    return lora::airtimeMs(len, m.sf, m.bwKHz, m.cr, m.preamble);
+}
+
+std::string MeshService::advertise(bool flood) {
+    if (!node_) return "the mesh is off";
+    if (!settings_.getBool(Setting::MeshSend)) return "Mesh is Listening: choose Sending in Settings first";
+    if (!sending()) return "confirm the Region in Settings first";
+    if (!keyed_) return "no key yet";
+    if (utc() == 0) return "waiting for the time (Wi-Fi or a GNSS fix): adverts carry it";
+    double lat = 0, lon = 0;
+    const gnss::GnssState& g = gnss_.state();
+    bool known = gnss_.on() && g.positionValid && g.fix != gnss::FixType::None;
+    bool hasPosition = mesh::advertPosition(static_cast<mesh::AdvertPosition>(settings_.getInt(Setting::MeshPosition)),
+                                            known, g.latitude, g.longitude, lat, lon);
+    if (!node_->advertise(flood, settings_.getString(Setting::LongName), hasPosition, lat, lon))
+        return "no packet free: try again";
+    console.printf("mesh: advert queued, %s%s\n", flood ? "flood (every repeater passes it on)" : "zero-hop",
+                   hasPosition ? ", with a position" : "");
+    return "";
 }
 
 uint32_t MeshService::millis() { return ::millis(); }
@@ -394,8 +438,9 @@ void MeshService::printStatus(Print& out) const {
                (unsigned long)c.verified, (unsigned long)c.forged(), (unsigned long)c.replays);
     out.printf("mesh: channel messages %lu, read %lu, on channels not followed %lu\n", (unsigned long)c.channelTexts,
                (unsigned long)c.channelRead, (unsigned long)c.undecodable());
-    out.printf("mesh: %u nodes in RAM (at most %d); sends refused %lu\n", (unsigned)node_->nodes().size(), MAX_CONTACTS,
-               (unsigned long)c.sendsRefused);
+    out.printf("mesh: %u nodes in RAM (at most %d); sent %lu, refused %lu (%lu for want of the time)\n",
+               (unsigned)node_->nodes().size(), MAX_CONTACTS, (unsigned long)c.sent, (unsigned long)c.sendsRefused,
+               (unsigned long)clockRefused_);
     StorageState card = storage_.state();
     out.printf("mesh: history %s; %lu node lines and %lu messages written this session; %u B of messages in RAM\n",
                card.present ? (card.logsAllowed ? "on the card, /mesh/" : "NOT SAVED: the card is over 90 % full")

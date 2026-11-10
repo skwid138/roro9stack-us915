@@ -69,6 +69,14 @@ bool MeshApp::onKey(const KeyEvent& e) {
         int result = dialog_->result();
         if (result == DialogModel::kPending) return true;
         dialog_.reset();
+        if (advertDialog_) {
+            advertDialog_ = false;
+            if (result == 1) {
+                std::string why = mesh_.advertise(true);
+                say(why.empty() ? "Advert sent to the whole mesh" : why);
+            }
+            return true;
+        }
         if (result == 1) {
             std::vector<mesh::ChannelSpec> list = mesh_.channels();
             int i = channels_.selected();
@@ -97,7 +105,13 @@ bool MeshApp::onKey(const KeyEvent& e) {
             if (e.key == Key::Up) nodes_.up();
             else if (e.key == Key::Down) nodes_.down();
             else if (e.key == Key::Tab) open(View::Channels);
-            else if (e.key == Key::Select) {
+            else if (e.key == Key::Char && (e.ch == 'a' || e.ch == 'A')) {  // Q309: a flood advert, asked first
+                if (!mesh_.sending()) say("Mesh is Listening: Settings > GNSS and radio > Mesh");
+                else {
+                    advertDialog_ = true;
+                    dialog_.reset(new DialogModel({"Cancel", "Send"}));
+                }
+            } else if (e.key == Key::Select) {
                 int i = nodes_.selected();
                 if (i < 0 || i >= static_cast<int>(nodeList_.size())) return true;
                 node_ = nodeList_[i];
@@ -238,7 +252,10 @@ void MeshApp::draw(Canvas& c) {
         c.setTextColor(theme::kWarning);
         c.drawString(message_.c_str(), 4, area.y + area.h - 9);
     }
-    if (dialog_) {
+    if (dialog_ && advertDialog_) {
+        widgets::dialog(c, "Advertise", "Tell the whole mesh about this device? Every repeater in range passes it on.",
+                        *dialog_);
+    } else if (dialog_) {
         std::vector<mesh::ChannelSpec> list = mesh_.channels();
         int i = channels_.selected();
         std::string name = i >= 0 && i < static_cast<int>(list.size()) ? list[i].name : "";
