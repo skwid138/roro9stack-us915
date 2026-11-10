@@ -48,6 +48,9 @@ enum class Setting : uint8_t {
     MeshEnabled,      // bool: the Mesh Service listens in the background (M4, Q290: on by default)
     MeshChannels,     // string: the channels added to Public, one a line: "#name", or "name<TAB>32 hex digits" (mesh_channels.h)
     MeshSound,        // bool: a message on a mesh channel sounds like any other (Q301: off, it only shows)
+    MeshSend,         // bool: the mesh sends as well as listens (M5, Q316: off; Mesh is then "Sending")
+    MeshKey,          // string: this device's MeshCore key, 192 hex digits (mesh_identity.h): never shown
+    MeshPosition,     // int: where adverts say it is: 0 nowhere, 1 exactly, 2 rounded to 0.01 degree (Q307, Q317)
     Count
 };
 

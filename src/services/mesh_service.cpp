@@ -3,12 +3,17 @@
 #include <Arduino.h>
 #include <SD.h>
 #include <esp_random.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #include <algorithm>
+#include <functional>
 #include <cstring>
 #include <map>
 #include <new>
 
+#include "mesh_identity.h"
 #include "platform/console.h"
 #include "radio_plan.h"
 
@@ -18,6 +23,11 @@ namespace {
 
 constexpr const char* kNodesFile = "/mesh/nodes.log";
 constexpr size_t kNodesRead = 256;  // distinct nodes kept while reading the card; the best go to RAM
+
+// The chip's hardware generator, for making the device's key.
+struct EspRng : ::mesh::RNG {
+    void random(uint8_t* dest, size_t len) override { esp_fill_random(dest, len); }
+};
 
 bool onMeshSettings(const lora::RxInfo& rx) {
     lora::RadioSettings m = lora::meshSettings();
@@ -62,7 +72,9 @@ void MeshService::enable(uint32_t nowMs) {
     }
     short_ = false;
     lastTryMs_ = 0;
-    node_->begin();
+    ::mesh::LocalIdentity own;
+    keyed_ = storedIdentity(own);
+    node_->begin(keyed_ ? &own : nullptr);
     channelText_.clear();
     applyChannels();
     readSeq_ = radio_.received();  // from now on
@@ -71,7 +83,69 @@ void MeshService::enable(uint32_t nowMs) {
     loaded_.clear();
     storage_.runJob([this]() { loadNodes(); });
     radio_.listen(RadioService::Mesh, true);
-    console.println("mesh: listening (MeshCore, receive only)");
+    console.printf("mesh: listening (MeshCore)%s\n", keyed_ ? ", with this device's key" : ", receive only");
+}
+
+// Runs `job` on a task of its own with an 8 KB stack, and waits: upstream's key check and making a
+// key take more stack than the main loop has to spare (M5 step 2: it overflowed). As the SSH App
+// makes its key.
+static bool onOwnStack(const std::function<void()>& job) {
+    struct Ctx {
+        std::function<void()> job;
+        SemaphoreHandle_t done;
+    };
+    Ctx* ctx = new (std::nothrow) Ctx{job, xSemaphoreCreateBinary()};
+    if (!ctx || !ctx->done) return false;
+    auto entry = [](void* p) {
+        Ctx* c = static_cast<Ctx*>(p);
+        c->job();
+        xSemaphoreGive(c->done);
+        vTaskDelete(nullptr);
+    };
+    if (xTaskCreatePinnedToCore(entry, "meshkey", 8192, ctx, 1, nullptr, 1) != pdPASS) {
+        vSemaphoreDelete(ctx->done);
+        delete ctx;
+        return false;
+    }
+    xSemaphoreTake(ctx->done, portMAX_DELAY);
+    vSemaphoreDelete(ctx->done);
+    delete ctx;
+    return true;
+}
+
+bool MeshService::storedIdentity(::mesh::LocalIdentity& out) const {
+    const std::string& hex = settings_.getString(Setting::MeshKey);
+    if (hex.empty()) return false;
+    std::string why;
+    if (mesh::decodeIdentity(hex, out, &why, false)) return true;
+    console.printf("mesh: the stored key can't be used (%s)\n", why.c_str());
+    return false;
+}
+
+void MeshService::restart() {
+    if (!node_) return;
+    disable();
+    enable(::millis());
+}
+
+bool MeshService::sending() const {
+    return node_ && settings_.getBool(Setting::MeshSend) && settings_.canTransmit();
+}
+
+std::string MeshService::publicKey() const { return mesh::storedPublicKey(settings_.getString(Setting::MeshKey)); }
+
+std::string MeshService::exportKey() const { return settings_.getString(Setting::MeshKey); }
+
+std::string MeshService::importKey(const std::string& hex) {
+    ::mesh::LocalIdentity id;
+    std::string why;
+    bool ok = false;
+    if (!onOwnStack([&]() { ok = mesh::decodeIdentity(hex, id, &why); })) return "not enough memory to check it";
+    if (!ok) return why;
+    if (!settings_.setString(Setting::MeshKey, mesh::encodeIdentity(id))) return "it couldn't be kept";
+    console.printf("mesh: this device is now %s\n", mesh::publicKeyHex(id).substr(0, 16).c_str());
+    restart();
+    return "";
 }
 
 void MeshService::disable() {
@@ -159,6 +233,23 @@ void MeshService::tick(uint32_t nowMs) {
     }
     if (!node_) return;
     if (settings_.getString(Setting::MeshChannels) != channelText_) applyChannels();
+    // The first time Mesh is "Sending" (Q306, Q316): the device's key is made, kept, and used from now on.
+    if (sending() && !hasIdentity()) {
+        ::mesh::LocalIdentity id;
+        if (!onOwnStack([&]() {
+                EspRng rng;
+                id = mesh::makeIdentity(rng);
+            }))
+            return;  // no memory for the task now: next tick
+        settings_.setString(Setting::MeshKey, mesh::encodeIdentity(id));
+        console.printf("mesh: this device's key made: %s\n", mesh::publicKeyHex(id).substr(0, 16).c_str());
+        restart();
+        return;
+    }
+    if (node_ && hasIdentity() && !keyed_) {  // a key came in some other way while running
+        restart();
+        return;
+    }
     if (!restored_ && loadDone_.load(std::memory_order_acquire)) {
         for (const mesh::NodeRecord& n : loaded_) node_->restore(n);
         if (!loaded_.empty()) console.printf("mesh: %u nodes from the card\n", (unsigned)loaded_.size());
@@ -290,8 +381,13 @@ void MeshService::printStatus(Print& out) const {
         return;
     }
     mesh::Counters c = node_->counters();
-    out.printf("mesh: listening on MeshCore, receive only%s\n",
+    out.printf("mesh: %s on MeshCore%s\n", sending() ? "sending and listening" : "listening, receive only",
                radio_.meshPaused() ? "; PAUSED, the Scanner has the radio" : "");
+    std::string key = publicKey();
+    const char* where[] = {"no position", "its exact position", "its position rounded to 0.01 degree"};
+    out.printf("mesh: this device: %s, \"%s\", adverts give %s\n",
+               key.empty() ? "no key yet (made when Mesh is first Sending)" : ("key " + key.substr(0, 16) + "...").c_str(),
+               settings_.getString(Setting::LongName).c_str(), where[settings_.getInt(Setting::MeshPosition) % 3]);
     out.printf("mesh: %lu packets, %lu not MeshCore's settings, %lu bad CRC, %lu dropped (queue full)\n",
                (unsigned long)c.packets, (unsigned long)wrongSettings_, (unsigned long)badCrc_, (unsigned long)c.dropped);
     out.printf("mesh: adverts %lu, verified %lu, forged %lu, replays %lu\n", (unsigned long)c.adverts,

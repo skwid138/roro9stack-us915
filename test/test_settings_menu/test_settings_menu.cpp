@@ -67,7 +67,7 @@ void test_every_setting_is_in_one_group() {
         total += f.menu.count();
         f.menu.close();
     }
-    TEST_ASSERT_EQUAL(24, total);
+    TEST_ASSERT_EQUAL(25, total);
     int i = -1;
     TEST_ASSERT_TRUE(f.menu.reveal(SettingsMenu::Row::Vpn, i));
     TEST_ASSERT_EQUAL_STRING("Network", f.menu.title().c_str());
@@ -237,17 +237,34 @@ void test_gnss_and_coordinate_rows_toggle() {
     TEST_ASSERT_EQUAL_STRING("Deg min sec", f.menu.value(coords).c_str());
 }
 
-void test_mesh_rows_toggle() {  // M4, Q290 and Q301
+void test_mesh_rows() {  // M4 Q290, Q301; M5 Q316, Q307, Q317
     Fixture f;
-    int mesh = f.row(SettingsMenu::Row::Mesh), sound = f.row(SettingsMenu::Row::MeshSound);
+    int mesh = f.row(SettingsMenu::Row::Mesh), sound = f.row(SettingsMenu::Row::MeshSound),
+        position = f.row(SettingsMenu::Row::MeshPosition);
     TEST_ASSERT_EQUAL_STRING("Mesh", f.menu.label(mesh).c_str());
-    TEST_ASSERT_EQUAL_STRING("Listening", f.menu.value(mesh).c_str());  // on by default
+    TEST_ASSERT_EQUAL_STRING("Listening", f.menu.value(mesh).c_str());  // on, and sending nothing, by default
     TEST_ASSERT_EQUAL_STRING("Silent", f.menu.value(sound).c_str());    // shown, not heard
-    f.menu.toggle(mesh);
-    f.menu.toggle(sound);
+    TEST_ASSERT_EQUAL_STRING("Not sent", f.menu.value(position).c_str());
+    TEST_ASSERT_EQUAL_size_t(3, f.menu.choices(mesh).size());
+
+    f.settings.setBool(Setting::RegionConfirmed, false);
+    TEST_ASSERT_EQUAL_STRING("Confirm the Region first: nothing transmits before", f.menu.choose(mesh, 2).c_str());
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::MeshSend));
+    f.settings.setBool(Setting::RegionConfirmed, true);
+    TEST_ASSERT_EQUAL_STRING("", f.menu.choose(mesh, 2).c_str());
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshEnabled));
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshSend));
+    TEST_ASSERT_EQUAL_STRING("Sending", f.menu.value(mesh).c_str());
+    f.menu.choose(mesh, 0);
     TEST_ASSERT_FALSE(f.settings.getBool(Setting::MeshEnabled));
-    TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshSound));
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::MeshSend));
     TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(mesh).c_str());
+
+    f.menu.choose(position, 2);
+    TEST_ASSERT_EQUAL_INT(2, f.settings.getInt(Setting::MeshPosition));
+    TEST_ASSERT_EQUAL_STRING("Rounded, ~1 km", f.menu.value(position).c_str());
+    f.menu.toggle(sound);
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshSound));
 }
 
 int main() {
@@ -270,7 +287,7 @@ int main() {
     RUN_TEST(test_check_for_updates_is_on_by_default);
     RUN_TEST(test_installing_updates_by_itself_is_off_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
-    RUN_TEST(test_mesh_rows_toggle);
+    RUN_TEST(test_mesh_rows);
     RUN_TEST(test_the_debug_console_is_a_page_that_says_off);
     return UNITY_END();
 }

@@ -34,10 +34,10 @@ int ReceiveOnlyRadio::recvRaw(uint8_t* bytes, int sz) {
 MeshNode::MeshNode(Host& host, Listener& listener)
     : detail::Parts(host), BaseChatMesh(radio, clock, rng, rtc, pool, tables), host_(host), listener_(listener) {}
 
-void MeshNode::begin() {
-    // An identity of its own, which upstream needs to tell packets for it from the rest. Made at
-    // each start and never sent: nobody can address this node in M4 (Q288). M5 gives it a lasting one.
-    self_id = ::mesh::LocalIdentity(&rng);
+void MeshNode::begin(const ::mesh::LocalIdentity* identity) {
+    // An identity of its own, which upstream needs to tell packets for it from the rest: the device's
+    // (M5), or one made for this start and never sent, which nobody can address (M4, Q288).
+    self_id = identity ? *identity : ::mesh::LocalIdentity(&rng);
     Mesh::begin();
     setChannels({publicChannel()});
 }
