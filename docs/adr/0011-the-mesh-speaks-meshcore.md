@@ -10,7 +10,7 @@ ADR 0001 chose Meshtastic because it was the obvious network to join, and kept "
 - **This isn't the fork ADR 0001 rejected.** That was a whole node firmware, built around being one thing. This is a protocol library under our own services and UI, like RadioLib under the Radio Service.
 - **Bumped by hand.** Each bump is its own pull request with upstream's changes summarised and the test vectors re-run. Our changes to upstream files stay in the adapters; anything else is listed in `PATCHES.md` next to the code.
 - **Ed25519 and X25519 come from libsodium**, already linked for WireGuard, instead of upstream's bundled orlp/ed25519 and its 98 KB table. Signatures and shared secrets are proven byte-identical to upstream's by host tests on vectors taken from upstream.
-- **A chat node only** until M6: it never relays, like upstream's own companion nodes (`disable_fwd`).
+- **A chat node only** until M7: it never relays, like upstream's own companion nodes (`disable_fwd`).
 - **Meshtastic stays in the LoRa Scanner**: its presets and its header decoder. Nothing more.
 
 ## Consequences
@@ -19,4 +19,4 @@ ADR 0001 chose Meshtastic because it was the obvious network to join, and kept "
 - Upstream's code is Arduino-flavoured (`Arduino.h`, `Stream`); a small shim lets it build for the host tests (test/ reaches lib/ only).
 - Swapping its crypto for libsodium is a patch we carry. The test vectors are what make it safe; a bump that changes `Identity` re-checks them.
 - Meshtastic users can't message the device. The Scanner still shows their packets.
-- The phone companion protocol, repeater and room-server modes are left for M6.
+- The phone companion protocol is left for M6, the repeater and room-server modes for M7.
