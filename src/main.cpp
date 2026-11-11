@@ -991,6 +991,10 @@ static void debugCommand(const String& args, bool fromSerial) {
     } else console.println("debug: status | off [seconds] | on | token <16 to 64 characters> | token new");
 }
 
+#ifdef RORO_BLE_PROBE
+bool bleProbeCommand(const String& line);
+#endif
+
 static void runCommand(String line, bool fromSerial = false) {
     line.trim();
     if (line.isEmpty()) return;
@@ -1007,6 +1011,9 @@ static void runCommand(String line, bool fromSerial = false) {
         else console.println("Not now: Setup is running");
         return;
     }
+#ifdef RORO_BLE_PROBE
+    if (line.startsWith("ble ") && bleProbeCommand(line)) return;
+#endif
     if (netTools.command(line.c_str())) return;
     if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
     if (line == "uname" || line == "uname -a") return (void)console.println(unameString().c_str());
