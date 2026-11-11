@@ -9,6 +9,11 @@
 
 using roro::console;
 
+// Arduino's BLE library doesn't override this: without it, initArduino() releases the controller's
+// memory at boot (btMemRelease(BT_MODE_BLE)) and BLEDevice::init() then crashes in the controller's
+// ROM init (interrupt watchdog, task btController). Keeping it costs heap from boot on.
+extern "C" bool bleInUse(void) { return true; }
+
 namespace {
 const char* kService = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 const char* kRx = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
