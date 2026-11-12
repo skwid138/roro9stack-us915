@@ -1,6 +1,6 @@
 #include <unity.h>
 
-#include "base64.h"
+#include "irc_base64.h"
 #include "irc_message.h"
 #include "reconnect_policy.h"
 

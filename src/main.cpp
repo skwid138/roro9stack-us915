@@ -77,6 +77,10 @@ using namespace roro;
 
 static EventBus bus;
 static NvsStore nvs;
+#ifdef RORO_BLE_PROBE
+bool bleProbeCommand(const String& line, KeyValueStore& nvs);
+void bleProbeAtBoot(KeyValueStore& nvs);
+#endif
 static Settings settings(nvs, bus);
 static ServiceManager services;
 static KeyMapper keyMapper;
@@ -194,6 +198,9 @@ static int shellCount(const std::string& pattern, bool& more);
 
 void setup() {
     nvs.begin();
+#ifdef RORO_BLE_PROBE
+    bleProbeAtBoot(nvs);
+#endif
     UpdateService::bootGuard(nvs);  // first: before anything that could crash on new firmware
     int crashes = crash_report::noteBoot(nvs);
     safeMode = SafeMode::active(crashes);
@@ -991,9 +998,6 @@ static void debugCommand(const String& args, bool fromSerial) {
     } else console.println("debug: status | off [seconds] | on | token <16 to 64 characters> | token new");
 }
 
-#ifdef RORO_BLE_PROBE
-bool bleProbeCommand(const String& line);
-#endif
 
 static void runCommand(String line, bool fromSerial = false) {
     line.trim();
@@ -1012,7 +1016,7 @@ static void runCommand(String line, bool fromSerial = false) {
         return;
     }
 #ifdef RORO_BLE_PROBE
-    if (line.startsWith("ble ") && bleProbeCommand(line)) return;
+    if (line.startsWith("ble ") && bleProbeCommand(line, nvs)) return;
 #endif
     if (netTools.command(line.c_str())) return;
     if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
