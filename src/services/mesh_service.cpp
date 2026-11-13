@@ -337,6 +337,7 @@ void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
     ++revision_;
     storage_.appendLine(kNodesFile, mesh::formatNodeLine(node));
     ++nodesSaved_;
+    if (observer_) observer_->meshNode(node);
     if (echo_ || isNew)
         console.printf("mesh: %s %s \"%s\" (%s), %d dBm, SNR %.1f, %u hops%s\n", isNew ? "new node" : "node",
                        node.shortKey().c_str(), node.name.c_str(), mesh::nodeTypeName(node.type), node.rssi, node.snr,
@@ -351,6 +352,7 @@ void MeshService::notify(const std::string& text) {
 void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
     history_.add(message);
     ++revision_;
+    if (observer_) observer_->meshChannelMessage(message);
     std::vector<mesh::ChannelSpec> list = node_->channels();
     if (message.channel < unread_.size() && static_cast<int>(message.channel) != viewing_) {
         ++unread_[message.channel];
@@ -398,6 +400,7 @@ void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
     ++revision_;
     storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(message.peer), mesh::formatMessageLine(m));
     if (!open) notify(message.peerName + " (private): " + message.text);
+    if (observer_) observer_->meshDirectMessage(message);
     if (echo_)
         console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.peerName.c_str(), message.text.c_str(),
                        message.rssi, message.hops);
@@ -409,10 +412,25 @@ void MeshService::onSendUpdate(const mesh::SendUpdate& update) {
                            : update.state == mesh::SendState::Failed    ? mesh::MessageState::Failed
                                                                         : mesh::MessageState::Repeated;
     if (history_.update(update.id, s) || dms_.update(update.id, s)) ++revision_;
+    if (observer_) observer_->meshSendUpdate(update);
     if (echo_ || s == mesh::MessageState::Failed)
         console.printf("mesh: message %lu %s%s\n", (unsigned long)update.id, mesh::messageStateText(s),
                        s == mesh::MessageState::Sent && update.attempt ? (", attempt " + std::to_string(update.attempt + 1)).c_str() : "");
 }
+
+void MeshService::onPathUpdated(const uint8_t key[32]) {
+    if (observer_) observer_->meshPathUpdated(key);
+}
+
+bool MeshService::route(const uint8_t key[32], mesh::Route& out) const { return node_ && node_->route(key, out); }
+
+bool MeshService::forget(const uint8_t key[32]) {
+    if (!node_ || !node_->forget(key)) return false;
+    ++revision_;
+    return true;
+}
+
+bool MeshService::forgetRoute(const uint8_t key[32]) { return node_ && node_->forgetRoute(key); }
 
 void MeshService::viewingDirect(const uint8_t* peer) {
     viewingDm_ = peer != nullptr;
@@ -462,11 +480,12 @@ std::string MeshService::sendChannel(size_t channel, const std::string& text) {
     return "";
 }
 
-std::string MeshService::sendDirect(const uint8_t peer[32], const std::string& text) {
+std::string MeshService::sendDirect(const uint8_t peer[32], const std::string& text, uint32_t* idOut) {
     std::string why = sendable();
     if (!why.empty()) return why;
     uint32_t id = node_->sendDirect(peer, text, &why);  // queued: it goes at the next loop()
     if (!id) return why;
+    if (idOut) *idOut = id;
     mesh::ChannelMessage m;
     m.own = true;
     m.id = id;

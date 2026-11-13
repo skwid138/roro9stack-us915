@@ -1,0 +1,103 @@
+#pragma once
+
+#include <Print.h>
+
+#include <deque>
+#include <string>
+#include <vector>
+
+#include "companion.h"
+#include "platform/ble_link.h"
+#include "service.h"
+#include "services/battery_service.h"
+#include "services/clock_service.h"
+#include "services/gnss_service.h"
+#include "services/mesh_service.h"
+#include "services/storage_service.h"
+#include "settings.h"
+
+namespace roro {
+
+// The MeshCore app, over Bluetooth (M6): the link (BleLink) carries the app's frames, lib/companion answers
+// them, and this is the device behind it (Q320): the Mesh Service's node, channels and messages, the
+// Clock, the battery and the card. The device's rules hold for the app (Q323): what it refuses, the app
+// gets the protocol's error for.
+//
+// Bluetooth is on from boot only (ADR 0012): switching it on asks for a restart; off stops it at once,
+// and Wi-Fi comes back (Q331).
+class CompanionService : public Service, private companion::Device, private companion::Sink, private MeshObserver {
+   public:
+    CompanionService(MeshService& mesh, ClockService& clock, BatteryService& battery, StorageService& storage,
+                     GnssService& gnss, Settings& settings)
+        : mesh_(mesh), clock_(clock), battery_(battery), storage_(storage), gnss_(gnss), settings_(settings) {}
+    const char* name() const override { return "companion"; }
+    uint32_t tickIntervalMs() const override { return 20; }
+    void start() override;  // Bluetooth starts here, if it is on: before Wi-Fi or the mesh take memory
+    void tick(uint32_t nowMs) override;
+
+    bool on() const { return link_.running(); }  // Wi-Fi stays off while it is (Q331)
+    // On in Settings, but off until a restart: switched on since the last one, or it wouldn't start.
+    bool waitingForRestart() const { return settings_.getBool(Setting::Bluetooth) && !link_.running(); }
+    BleLink::State state() const { return link_.state(); }
+    bool connected() const { return link_.state() == BleLink::State::Ready; }
+    uint32_t pin() const { return link_.pin(); }  // while a phone pairs: the 6 digits to show (Q322)
+    std::string bondedPhone() const { return link_.bondedPhone(); }
+    bool forgetPhone() { return link_.forgetBond(); }
+    std::string advertisedName() const;
+    const std::string& startError() const { return startError_; }
+    void printStatus(Print& out) const;
+
+    static constexpr uint32_t kStartFloor = 60 * 1024;  // BLE takes about 50 KB running (ADR 0012)
+
+   private:
+    // companion::Device
+    companion::Self self() override;
+    companion::About about() override;
+    std::vector<companion::Contact> contacts() override;
+    companion::Err removeContact(const uint8_t key[32]) override;
+    companion::Err resetPath(const uint8_t key[32]) override;
+    companion::ChannelSlot channel(size_t index) override;
+    companion::Err setChannel(size_t index, const companion::ChannelSlot& slot) override;
+    companion::Err sendDirect(const uint8_t prefix[6], uint32_t timestamp, const std::string& text,
+                              companion::Sending& out) override;
+    companion::Err sendChannel(size_t index, const std::string& text) override;
+    companion::Err advertise(bool flood) override;
+    uint32_t utc() override;
+    companion::Err setTime(uint32_t utc) override;
+    uint16_t batteryMv() override;
+    void storageKb(uint32_t& used, uint32_t& total) override;
+    // companion::Sink
+    void send(const uint8_t* frame, size_t len) override;
+    // MeshObserver
+    void meshChannelMessage(const mesh::ChannelMessage& message) override;
+    void meshDirectMessage(const mesh::DirectMessage& message) override;
+    void meshNode(const mesh::NodeRecord& node) override;
+    void meshPathUpdated(const uint8_t key[32]) override;
+    void meshSendUpdate(const mesh::SendUpdate& update) override;
+
+    bool findNode(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const;
+    uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;
+
+    MeshService& mesh_;
+    ClockService& clock_;
+    BatteryService& battery_;
+    StorageService& storage_;
+    GnssService& gnss_;
+    Settings& settings_;
+    BleLink link_;
+    companion::Companion companion_{*this, *this};
+    bool wasReady_ = false;
+    std::string startError_;
+    // Frames for the phone, sent one at a time: NimBLE has 8 buffers, and a burst would run out.
+    static constexpr size_t kOutQueue = 8;
+    static constexpr uint32_t kSendGapMs = 30;
+    std::deque<std::vector<uint8_t>> out_;
+    uint32_t lastSentMs_ = 0;
+    uint32_t outDropped_ = 0;
+    struct Pending {  // a private message from the app, until it is delivered: for the round trip
+        uint32_t id, sentMs;
+    };
+    std::deque<Pending> pending_;
+};
+
+}  // namespace roro

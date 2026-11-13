@@ -19,6 +19,18 @@
 
 namespace roro {
 
+// Who else hears what the mesh does, as it happens: the companion app over Bluetooth (M6). Called on the
+// main loop, from inside the Mesh Service's tick.
+class MeshObserver {
+   public:
+    virtual ~MeshObserver() = default;
+    virtual void meshChannelMessage(const mesh::ChannelMessage& message) { (void)message; }
+    virtual void meshDirectMessage(const mesh::DirectMessage& message) { (void)message; }
+    virtual void meshNode(const mesh::NodeRecord& node) { (void)node; }
+    virtual void meshPathUpdated(const uint8_t key[32]) { (void)key; }
+    virtual void meshSendUpdate(const mesh::SendUpdate& update) { (void)update; }
+};
+
 // The MeshCore mesh, listening (docs/milestones/M4.md, ADR 0011). While Settings > Mesh is on (the
 // default, Q290) it holds the radio on MeshCore's settings (Q292), hands what it hears to a
 // receive-only chat node (lib/mesh), keeps the nodes and the channels' messages on the card under
@@ -71,7 +83,13 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     // Sending (M5, Q310, Q311): "" when it is on its way, otherwise why not. Only while Mesh is
     // Sending and the time is known. Its state follows in the history.
     std::string sendChannel(size_t channel, const std::string& text);
-    std::string sendDirect(const uint8_t peer[32], const std::string& text);
+    // `id`, when given, is the message's in the updates that follow (MeshObserver::meshSendUpdate).
+    std::string sendDirect(const uint8_t peer[32], const std::string& text, uint32_t* id = nullptr);
+    // What the companion app may ask of the node list (M6, Q326).
+    bool route(const uint8_t key[32], mesh::Route& out) const;
+    bool forget(const uint8_t key[32]);  // until its next advert
+    bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
+    void setObserver(MeshObserver* observer) { observer_ = observer; }
     int totalUnread() const;
     void viewing(int channel);  // -1: none
     uint32_t revision() const { return revision_; }  // changes with each message and node heard
@@ -98,6 +116,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void onChannelMessage(const mesh::ChannelMessage& message) override;
     void onDirectMessage(const mesh::DirectMessage& message) override;
     void onSendUpdate(const mesh::SendUpdate& update) override;
+    void onPathUpdated(const uint8_t key[32]) override;
     std::string sendable() const;  // "" when a message can go now
     void notify(const std::string& text);
 
@@ -139,6 +158,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     uint32_t lastTryMs_ = 0;
     bool short_ = false;  // the last try found too little memory: said once, retried quietly
     bool keyed_ = false;  // the node runs with the device's own key
+    MeshObserver* observer_ = nullptr;
 };
 
 }  // namespace roro

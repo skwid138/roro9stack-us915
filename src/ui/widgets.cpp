@@ -48,6 +48,11 @@ void statusBar(Canvas& c, const StatusInfo& info) {
         case StatusInfo::Wifi::Monitoring: right("MON", kAccent); break;
         case StatusInfo::Wifi::None: break;
     }
+    switch (info.ble) {  // Q328: there while Bluetooth is on, bright with a phone connected
+        case StatusInfo::Ble::On: right("B", kBarMuted); break;
+        case StatusInfo::Ble::Connected: right("B", kAccent); break;
+        case StatusInfo::Ble::Off: break;
+    }
     switch (info.vpn) {  // Q252: there while the tunnel is wanted, bright once the peer has answered
         case StatusInfo::Vpn::Trying: right("VPN", kBarMuted); break;
         case StatusInfo::Vpn::Up: right("VPN", kAccent); break;

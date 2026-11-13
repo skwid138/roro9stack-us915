@@ -13,6 +13,7 @@
 #include "services/battery_service.h"
 #include "services/clock_service.h"
 #include "services/storage_service.h"
+#include "apps/bluetooth_page.h"
 #include "apps/debug_console_page.h"
 #include "apps/vpn_page.h"
 #include "apps/firmware_page.h"
@@ -33,9 +34,10 @@ struct SettingsAppDeps {
     SavedNetworks& savedNetworks;
     UpdateService& update;
     VpnService& vpn;
+    CompanionService& companion;
 };
 
-// Settings: every user-facing setting, in groups, plus the Wi-Fi, VPN, Firmware, Debug Console and About pages.
+// Settings: every user-facing setting, in groups, plus the Wi-Fi, VPN, Bluetooth, Firmware, Debug Console and About pages.
 class SettingsApp : public App {
    public:
     explicit SettingsApp(const SettingsAppDeps& deps)
@@ -44,7 +46,8 @@ class SettingsApp : public App {
           wifiPage_(deps.settings, deps.savedNetworks, deps.wifi, deps.bus),
           firmwarePage_(deps.update, deps.wifi, deps.storage),
           debugPage_(deps.settings, deps.wifi),
-          vpnPage_(deps.settings, deps.vpn, deps.storage, deps.clock) {}
+          vpnPage_(deps.settings, deps.vpn, deps.storage, deps.clock),
+          bluetoothPage_(deps.settings, deps.companion) {}
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
@@ -58,7 +61,7 @@ class SettingsApp : public App {
     bool showsSecret() const override { return page_ == Page::Debug; }  // the Debug Console's token
 
    private:
-    enum class Page { Menu, Text, Choice, About, Wifi, Firmware, Debug, Vpn };
+    enum class Page { Menu, Text, Choice, About, Wifi, Firmware, Debug, Vpn, Bluetooth };
 
     bool onMenuKey(const KeyEvent& e);
     bool onTextKey(const KeyEvent& e);
@@ -73,6 +76,7 @@ class SettingsApp : public App {
     FirmwarePage firmwarePage_;
     DebugConsolePage debugPage_;
     VpnPage vpnPage_;
+    BluetoothPage bluetoothPage_;
     Page page_ = Page::Menu;
     ListModel list_{theme::kContent.h / theme::kLineHeight};
     ListModel choices_{theme::kContent.h / theme::kLineHeight};

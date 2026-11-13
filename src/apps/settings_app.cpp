@@ -40,6 +40,9 @@ bool SettingsApp::onKey(const KeyEvent& e) {
         case Page::Vpn:
             if (!vpnPage_.onKey(e)) page_ = Page::Menu;
             return true;
+        case Page::Bluetooth:
+            if (!bluetoothPage_.onKey(e)) page_ = Page::Menu;
+            return true;
         case Page::Debug:
             if (!debugPage_.onKey(e)) page_ = Page::Menu;
             return true;
@@ -97,6 +100,10 @@ bool SettingsApp::onMenuKey(const KeyEvent& e) {
                 case Row::Vpn:
                     page_ = Page::Vpn;
                     vpnPage_.enter();
+                    break;
+                case Row::Bluetooth:
+                    page_ = Page::Bluetooth;
+                    bluetoothPage_.enter();
                     break;
                 case Row::DebugConsole:
                     page_ = Page::Debug;
@@ -158,6 +165,7 @@ void SettingsApp::help(std::vector<KeyHelp>& out) const {
         case Page::Wifi: wifiPage_.help(out); break;
         case Page::Firmware: firmwarePage_.help(out); break;
         case Page::Debug: debugPage_.help(out); break;
+        case Page::Bluetooth: bluetoothPage_.help(out); break;
         case Page::Vpn: vpnPage_.help(out); break;
     }
 }
@@ -168,6 +176,7 @@ const char* SettingsApp::helpTitle() const {
         case Page::Firmware: return firmwarePage_.helpTitle();
         case Page::Debug: return debugPage_.helpTitle();
         case Page::Vpn: return "VPN";
+        case Page::Bluetooth: return "Bluetooth";
         case Page::About: return "About";
         default: return nullptr;
     }
@@ -175,7 +184,7 @@ const char* SettingsApp::helpTitle() const {
 
 void SettingsApp::update(uint32_t nowMs) {
     // Live values on About and Firmware.
-    bool live = page_ == Page::About || page_ == Page::Firmware || page_ == Page::Debug || page_ == Page::Vpn ||
+    bool live = page_ == Page::About || page_ == Page::Firmware || page_ == Page::Debug || page_ == Page::Vpn || page_ == Page::Bluetooth ||
                 (page_ == Page::Wifi && wifiPage_.live());
     if (live && nowMs - lastRefreshMs_ >= 500) {
         lastRefreshMs_ = nowMs;
@@ -245,6 +254,7 @@ void SettingsApp::draw(Canvas& c) {
         case Page::Wifi: wifiPage_.draw(c); break;
         case Page::Firmware: firmwarePage_.draw(c); break;
         case Page::Debug: debugPage_.draw(c); break;
+        case Page::Bluetooth: bluetoothPage_.draw(c); break;
         case Page::Vpn: vpnPage_.draw(c); break;
     }
 }

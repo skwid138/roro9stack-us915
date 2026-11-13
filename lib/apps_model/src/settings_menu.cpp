@@ -50,6 +50,7 @@ const Member kRows[] = {
     {2, {Row::ProbeMacs, Kind::Toggle, "Probe MACs"}},
     {3, {Row::Wifi, Kind::Page, "Wi-Fi"}},
     {3, {Row::Vpn, Kind::Page, "VPN"}},
+    {3, {Row::Bluetooth, Kind::Page, "Bluetooth"}},
     {4, {Row::CheckUpdates, Kind::Toggle, "Check for updates"}},
     {4, {Row::InstallUpdates, Kind::Toggle, "Install updates"}},
     {4, {Row::Firmware, Kind::Page, "Firmware"}},
@@ -167,6 +168,7 @@ std::string SettingsMenu::value(int i) const {
         case Row::Coordinates: return settings_.getBool(Setting::CoordinatesDms) ? "Deg min sec" : "Decimal";
         case Row::ProbeMacs: return settings_.getBool(Setting::ProbeMacRaw) ? "Raw" : "Pseudonymised";
         case Row::Wifi: return settings_.getBool(Setting::WifiEnabled) ? "On" : "Off";
+        case Row::Bluetooth: return settings_.getBool(Setting::Bluetooth) ? "On" : "Off";
         case Row::Vpn: return settings_.getString(Setting::VpnConfig).empty() ? "Not set" : settings_.getBool(Setting::VpnAuto) ? "With Wi-Fi" : "By hand";
         case Row::DebugConsole: return settings_.getBool(Setting::DebugConsole) ? "On" : "Off";
         default: return "";

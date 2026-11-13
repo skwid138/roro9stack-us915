@@ -33,13 +33,14 @@ struct StatusInfo {
     enum class Debug { Off, On, Client } debug = Debug::Off;  // the Debug Console listens (ADR 0010, Q190)
     enum class Vpn { Off, Trying, Up } vpn = Vpn::Off;        // the WireGuard tunnel (issue #8, Q252)
     bool ssh = false;                                         // an SSH session is open (issue #2, Q260)
+    enum class Ble { Off, On, Connected } ble = Ble::Off;     // Bluetooth (M6, Q328): bright with the app connected
     bool meshUnread = false;  // a mesh channel has messages not read yet (M4, Q301): a dot by the radio mark
 
     bool operator==(const StatusInfo& o) const {
         return title == o.title && batteryPercent == o.batteryPercent && clock == o.clock &&
                sdPresent == o.sdPresent && sdLevel == o.sdLevel && compose == o.compose && wifi == o.wifi &&
                wifiBars == o.wifiBars && unread == o.unread && gnss == o.gnss && gnssSatellites == o.gnssSatellites &&
-               tracking == o.tracking && radio == o.radio && capturing == o.capturing && debug == o.debug && vpn == o.vpn && ssh == o.ssh && meshUnread == o.meshUnread;
+               tracking == o.tracking && radio == o.radio && capturing == o.capturing && debug == o.debug && vpn == o.vpn && ssh == o.ssh && meshUnread == o.meshUnread && ble == o.ble;
     }
     bool operator!=(const StatusInfo& o) const { return !(*this == o); }
 };
