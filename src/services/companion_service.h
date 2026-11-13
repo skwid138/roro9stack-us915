@@ -3,6 +3,7 @@
 #include <Print.h>
 
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -85,19 +86,25 @@ class CompanionService : public Service, private companion::Device, private comp
     GnssService& gnss_;
     Settings& settings_;
     BleLink link_;
-    companion::Companion companion_{*this, *this};
     bool wasReady_ = false;
     std::string startError_;
     // Frames for the phone, sent one at a time: NimBLE has 8 buffers, and a burst would run out.
     static constexpr size_t kOutQueue = 8;
     static constexpr uint32_t kSendGapMs = 30;
-    std::deque<std::vector<uint8_t>> out_;
     uint32_t lastSentMs_ = 0;
     uint32_t outDropped_ = 0;
     struct Pending {  // a private message from the app, until it is delivered: for the round trip
         uint32_t id, sentMs;
     };
-    std::deque<Pending> pending_;
+    // Only while Bluetooth runs: an std::deque takes half a kilobyte even empty, and with Bluetooth off
+    // every kilobyte is IRC's (Q334).
+    struct Session {
+        explicit Session(CompanionService& s) : companion(s, s) {}
+        companion::Companion companion;
+        std::deque<std::vector<uint8_t>> out;
+        std::deque<Pending> pending;
+    };
+    std::unique_ptr<Session> session_;
 };
 
 }  // namespace roro

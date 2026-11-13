@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include <algorithm>
+#include <new>
 #include <cstdlib>
 #include <cstring>
 
@@ -68,7 +69,9 @@ void CompanionService::start() {
         console.printf("bluetooth: not started, %s\n", startError_.c_str());
         return;
     }
-    if (!link_.begin(advertisedName())) {
+    session_.reset(new (std::nothrow) Session(*this));
+    if (!session_ || !link_.begin(advertisedName())) {
+        session_.reset();
         startError_ = "Bluetooth wouldn't start";
         console.println("bluetooth: the stack wouldn't start");
         return;
@@ -81,10 +84,10 @@ void CompanionService::tick(uint32_t nowMs) {
     if (!link_.running()) return;
     if (!settings_.getBool(Setting::Bluetooth)) {  // off: at once, and its memory back (on again takes a restart)
         mesh_.setObserver(nullptr);
-        if (wasReady_) companion_.connected(false);
+        if (wasReady_) session_->companion.connected(false);
         wasReady_ = false;
-        out_.clear();
         link_.end();
+        session_.reset();
         startError_ = "restart to switch it on";
         console.println("bluetooth: off; Wi-Fi comes back");
         return;
@@ -93,28 +96,28 @@ void CompanionService::tick(uint32_t nowMs) {
     bool ready = link_.state() == BleLink::State::Ready;
     if (ready != wasReady_) {
         wasReady_ = ready;
-        out_.clear();
-        companion_.connected(ready);
+        session_->out.clear();
+        session_->companion.connected(ready);
         console.printf("bluetooth: %s\n", ready ? "the app is connected" : "the app went away");
     }
     if (!ready) return;
     uint8_t frame[BleLink::kMaxFrame];
     size_t len = 0;
-    for (int i = 0; i < 4 && link_.receive(frame, len); i++) companion_.handle(frame, len);
-    if (out_.empty() && companion_.streaming()) companion_.poll();  // the contacts, one at a time
-    if (!out_.empty() && nowMs - lastSentMs_ >= kSendGapMs) {
-        if (link_.send(out_.front().data(), out_.front().size())) lastSentMs_ = nowMs;
+    for (int i = 0; i < 4 && link_.receive(frame, len); i++) session_->companion.handle(frame, len);
+    if (session_->out.empty() && session_->companion.streaming()) session_->companion.poll();  // the contacts, one at a time
+    if (!session_->out.empty() && nowMs - lastSentMs_ >= kSendGapMs) {
+        if (link_.send(session_->out.front().data(), session_->out.front().size())) lastSentMs_ = nowMs;
         else outDropped_++;  // too long for the phone's MTU, or it just went
-        out_.pop_front();
+        session_->out.pop_front();
     }
 }
 
 void CompanionService::send(const uint8_t* frame, size_t len) {
-    if (out_.size() >= kOutQueue) {
+    if (session_->out.size() >= kOutQueue) {
         outDropped_++;
         return;
     }
-    out_.emplace_back(frame, frame + len);
+    session_->out.emplace_back(frame, frame + len);
 }
 
 companion::Self CompanionService::self() {
@@ -234,8 +237,8 @@ Err CompanionService::sendDirect(const uint8_t prefix[6], uint32_t, const std::s
     out.id = id;
     out.flood = !routed;
     out.timeoutMs = sendTimeoutMs(out.flood, routed ? (r.len & 63) : 0);
-    pending_.push_back({id, ::millis()});
-    if (pending_.size() > 8) pending_.pop_front();
+    session_->pending.push_back({id, ::millis()});
+    if (session_->pending.size() > 8) session_->pending.pop_front();
     return Err::None;
 }
 
@@ -281,7 +284,7 @@ void CompanionService::meshChannelMessage(const mesh::ChannelMessage& m) {
     r.timestamp = m.senderTimestamp;
     r.snr = m.snr;
     r.text = m.text;
-    companion_.received(r);
+    session_->companion.received(r);
 }
 
 void CompanionService::meshDirectMessage(const mesh::DirectMessage& m) {
@@ -291,19 +294,19 @@ void CompanionService::meshDirectMessage(const mesh::DirectMessage& m) {
     r.timestamp = m.senderTimestamp;
     r.snr = m.snr;
     r.text = m.text;
-    companion_.received(r);
+    session_->companion.received(r);
 }
 
-void CompanionService::meshNode(const mesh::NodeRecord& node) { companion_.advertHeard(node.key); }
+void CompanionService::meshNode(const mesh::NodeRecord& node) { session_->companion.advertHeard(node.key); }
 
-void CompanionService::meshPathUpdated(const uint8_t key[32]) { companion_.pathUpdated(key); }
+void CompanionService::meshPathUpdated(const uint8_t key[32]) { session_->companion.pathUpdated(key); }
 
 void CompanionService::meshSendUpdate(const mesh::SendUpdate& update) {
     if (update.state != mesh::SendState::Delivered) return;
-    for (auto it = pending_.begin(); it != pending_.end(); ++it)
+    for (auto it = session_->pending.begin(); it != session_->pending.end(); ++it)
         if (it->id == update.id) {
-            companion_.delivered(update.id, ::millis() - it->sentMs);
-            pending_.erase(it);
+            session_->companion.delivered(update.id, ::millis() - it->sentMs);
+            session_->pending.erase(it);
             return;
         }
 }
@@ -318,14 +321,14 @@ void CompanionService::printStatus(Print& out) const {
     out.printf("bluetooth: phone %s, MTU %u; bonded: %s\n", peer.empty() ? "-" : peer.c_str(), (unsigned)link_.mtu(),
                bonded.empty() ? "none" : bonded.c_str());
     const BleLink::Stats& s = link_.stats();
-    const companion::Companion::Stats& c = companion_.stats();
+    const companion::Companion::Stats& c = session_->companion.stats();
     out.printf("bluetooth: %lu connections, %lu pairings (%lu failed); frames in %lu, out %lu, dropped in %lu, out %lu\n",
                (unsigned long)s.connects.load(), (unsigned long)s.pairings.load(), (unsigned long)s.pairingsFailed.load(),
                (unsigned long)s.framesIn.load(), (unsigned long)s.framesOut.load(), (unsigned long)s.droppedIn.load(),
                (unsigned long)outDropped_);
     out.printf("bluetooth: app protocol v%u; %lu commands, %lu refused; %u messages waiting for it (%lu dropped)\n",
-               (unsigned)companion_.appVersion(), (unsigned long)c.framesIn, (unsigned long)c.refused,
-               (unsigned)companion_.waiting(), (unsigned long)c.dropped);
+               (unsigned)session_->companion.appVersion(), (unsigned long)c.framesIn, (unsigned long)c.refused,
+               (unsigned)session_->companion.waiting(), (unsigned long)c.dropped);
 }
 
 }  // namespace roro
