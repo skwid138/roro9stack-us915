@@ -6,6 +6,7 @@
 #include <esp_ota_ops.h>
 
 #include <memory>
+#include <new>
 
 #include <ctime>
 
@@ -175,7 +176,18 @@ void UpdateService::start() {
         store_.putString("ota_pending", "");
     }
 
-    if (!task_) xTaskCreate(taskEntry, "update", 7168, this, 1, &task_);  // peak 5.4 KB: TLS to Gitea and the signature check (#6)
+    server_.reset(new NetworkServer(kPort));
+}
+
+bool UpdateService::spawn() {
+    bool expected = false;
+    if (!working_.compare_exchange_strong(expected, true)) return true;  // there already
+    // Peak 5.4 KB: TLS to Gitea and the signature check (#6).
+    if (xTaskCreate(taskEntry, "update", 7168, this, 1, nullptr) != pdPASS) {
+        working_ = false;
+        return false;
+    }
+    return true;
 }
 
 void UpdateService::bootGuard(KeyValueStore& store) {
@@ -194,6 +206,13 @@ void UpdateService::bootGuard(KeyValueStore& store) {
 
 void UpdateService::tick(uint32_t nowMs) {
     scheduleDailyCheck(nowMs);
+    listen();
+    if (request_ != Request::None && !spawn()) {
+        Request r = request_;
+        request_ = Request::None;
+        gitea_.fail("Not enough memory: close a Gemini page");
+        if (r == Request::Install) notify("Update refused: not enough memory", NotificationLevel::Warning);
+    }
     if (!probation_) return;
     bool wifiConfigured = settings_.getBool(Setting::WifiEnabled) && saved_.count() > 0;
     bool wifiUp = wifi_.state() == WifiController::State::Connected;
@@ -227,7 +246,13 @@ void UpdateService::install(UpdateSource& source, const char* via) {
     EcdsaVerifier verifier;
     EspOtaSink sink;
     UpdateParser parser(verifier, sink, sink.capacity(), versionString());
-    std::unique_ptr<uint8_t[]> buf(new uint8_t[kChunk]);
+    // Not `new`: it throws when the heap is short, and an exception here ends in abort() (seen in M6 step 1,
+    // an Update File pushed while IRC was taking the memory). Refused instead.
+    std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[kChunk]);
+    if (!buf) {
+        notify("Update refused: not enough memory", NotificationLevel::Warning);
+        return;
+    }
     incoming_.clear();
     percent_ = 0;
     phase_ = Phase::Receiving;
@@ -412,21 +437,32 @@ void UpdateService::installFromGitea(const release::Release& r) {
     if (phase_ != Phase::Installed && !source.why().empty()) notify("Download gave up: " + source.why(), NotificationLevel::Warning);
 }
 
-void UpdateService::taskEntry(void* self) { static_cast<UpdateService*>(self)->listen(); }
+void UpdateService::taskEntry(void* self) { static_cast<UpdateService*>(self)->work(); }
 
 void UpdateService::listen() {
-    NetworkServer server(kPort);
-    bool listening = false;
+    if (!server_) return;
+    bool connected = wifi_.state() == WifiController::State::Connected;
+    if (connected && !listening_) {
+        server_->begin();
+        listening_ = true;
+    } else if (!connected && listening_) {
+        server_->end();
+        listening_ = false;
+    }
+    if (!listening_ || working_ || phase_ != Phase::Idle) return;  // one at a time: the next waits in the backlog
+    NetworkClient client = server_->accept();
+    if (!client) return;
+    pushed_.reset(new Counted<NetworkClient>(client, net::User::Updates));
+    if (!spawn()) {
+        pushed_->stop();
+        pushed_.reset();
+        notify("Update refused: not enough memory", NotificationLevel::Warning);
+    }
+}
+
+void UpdateService::work() {
     uint32_t installedAt = 0;
     for (;;) {
-        bool connected = wifi_.state() == WifiController::State::Connected;
-        if (connected && !listening) {
-            server.begin();
-            listening = true;
-        } else if (!connected && listening) {
-            server.end();
-            listening = false;
-        }
         // The main loop restarts into an installed update when it's safe. If it never does (stuck,
         // or waiting on someone typing for too long), restart from here: the update must not wait.
         if (phase_ == Phase::Installed) {
@@ -435,20 +471,26 @@ void UpdateService::listen() {
                 ESP_LOGW("update", "the main loop never restarted into the update: restarting");
                 esp_restart();
             }
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
         }
-        if (phase_ == Phase::Idle) serve();
-        if (listening && phase_ == Phase::Idle) {
-            Counted<NetworkClient> client(server.accept(), net::User::Updates);
-            if (client) {
-                client.setNoDelay(true);
-                NetSource src(client);
-                install(src, "Wi-Fi");
-                delay(50);
-                client.stop();
-            }
+        if (phase_ == Phase::Idle && request_ != Request::None) {
+            serve();
+            continue;
         }
-        vTaskDelay(pdMS_TO_TICKS(200));
+        if (pushed_ && phase_ == Phase::Idle) {
+            std::unique_ptr<NetworkClient> client(std::move(pushed_));
+            client->setNoDelay(true);
+            NetSource src(*client);
+            install(src, "Wi-Fi");
+            delay(50);
+            client->stop();
+            continue;
+        }
+        break;  // nothing left: the stack goes back to the heap
     }
+    working_ = false;
+    vTaskDelete(nullptr);
 }
 
 }  // namespace roro

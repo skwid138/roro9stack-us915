@@ -77,6 +77,11 @@ using namespace roro;
 
 static EventBus bus;
 static NvsStore nvs;
+#ifdef RORO_BLE_PROBE
+bool bleProbeCommand(const String& line, KeyValueStore& nvs);
+void bleProbeTrialStart(uint32_t seconds, std::function<void(bool)> wifiPause);
+void bleProbeTick();
+#endif
 static Settings settings(nvs, bus);
 static ServiceManager services;
 static KeyMapper keyMapper;
@@ -991,6 +996,7 @@ static void debugCommand(const String& args, bool fromSerial) {
     } else console.println("debug: status | off [seconds] | on | token <16 to 64 characters> | token new");
 }
 
+
 static void runCommand(String line, bool fromSerial = false) {
     line.trim();
     if (line.isEmpty()) return;
@@ -1007,6 +1013,17 @@ static void runCommand(String line, bool fromSerial = false) {
         else console.println("Not now: Setup is running");
         return;
     }
+#ifdef RORO_BLE_PROBE
+    if (line.startsWith("ble trial ")) {
+        uint32_t seconds = line.substring(10).toInt();
+        if (seconds < 10 || seconds > 600) return (void)console.println("ble trial <10 to 600 seconds>");
+        console.printf("ble probe: Wi-Fi off, BLE on for %lu s, then Wi-Fi back; `ble log` then\n", (unsigned long)seconds);
+        delay(300);
+        bleProbeTrialStart(seconds, [](bool paused) { wifi->debugPause(paused); });
+        return;
+    }
+    if (line.startsWith("ble ") && bleProbeCommand(line, nvs)) return;
+#endif
     if (netTools.command(line.c_str())) return;
     if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
     if (line == "uname" || line == "uname -a") return (void)console.println(unameString().c_str());
@@ -1674,6 +1691,9 @@ constexpr uint32_t kLoopRestScreenOffMs = 20;
 static void loopPass();
 
 void loop() {
+#ifdef RORO_BLE_PROBE
+    bleProbeTick();
+#endif
     loopPasses++;
     if (safeMode) {
         loopSafeMode();

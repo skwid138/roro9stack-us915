@@ -101,7 +101,8 @@ void DebugConsole::apply() {
     if (!console.openRing()) return (void)console.println("debug: no memory for the console");
     console.captureEspLogs();
     TaskHandle_t made = nullptr;
-    if (xTaskCreate(taskEntry, "debug", 6144, this, 1, &made) == pdPASS) task_ = made;
+    // Peak 3.1 KB: put, get, a screenshot, the crash report (M6 step 1).
+    if (xTaskCreate(taskEntry, "debug", 4608, this, 1, &made) == pdPASS) task_ = made;
     else console.closeRing();
 }
 

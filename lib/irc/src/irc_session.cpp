@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
-#include "base64.h"
+#include "irc_base64.h"
 #include "version.h"
 
 namespace roro {
