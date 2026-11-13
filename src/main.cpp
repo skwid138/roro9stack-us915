@@ -79,7 +79,8 @@ static EventBus bus;
 static NvsStore nvs;
 #ifdef RORO_BLE_PROBE
 bool bleProbeCommand(const String& line, KeyValueStore& nvs);
-void bleProbeAtBoot(KeyValueStore& nvs);
+void bleProbeTrialStart(uint32_t seconds, std::function<void(bool)> wifiPause);
+void bleProbeTick();
 #endif
 static Settings settings(nvs, bus);
 static ServiceManager services;
@@ -198,9 +199,6 @@ static int shellCount(const std::string& pattern, bool& more);
 
 void setup() {
     nvs.begin();
-#ifdef RORO_BLE_PROBE
-    bleProbeAtBoot(nvs);
-#endif
     UpdateService::bootGuard(nvs);  // first: before anything that could crash on new firmware
     int crashes = crash_report::noteBoot(nvs);
     safeMode = SafeMode::active(crashes);
@@ -1016,6 +1014,14 @@ static void runCommand(String line, bool fromSerial = false) {
         return;
     }
 #ifdef RORO_BLE_PROBE
+    if (line.startsWith("ble trial ")) {
+        uint32_t seconds = line.substring(10).toInt();
+        if (seconds < 10 || seconds > 600) return (void)console.println("ble trial <10 to 600 seconds>");
+        console.printf("ble probe: Wi-Fi off, BLE on for %lu s, then Wi-Fi back; `ble log` then\n", (unsigned long)seconds);
+        delay(300);
+        bleProbeTrialStart(seconds, [](bool paused) { wifi->debugPause(paused); });
+        return;
+    }
     if (line.startsWith("ble ") && bleProbeCommand(line, nvs)) return;
 #endif
     if (netTools.command(line.c_str())) return;
@@ -1685,6 +1691,9 @@ constexpr uint32_t kLoopRestScreenOffMs = 20;
 static void loopPass();
 
 void loop() {
+#ifdef RORO_BLE_PROBE
+    bleProbeTick();
+#endif
     loopPasses++;
     if (safeMode) {
         loopSafeMode();

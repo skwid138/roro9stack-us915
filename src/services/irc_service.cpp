@@ -89,9 +89,7 @@ bool IrcService::open() {
     if (settings.tls) {
         tlsClient_.setTimeout(15);  // seconds, for the handshake
         if (pinning) tlsClient_.setInsecure();
-#ifndef RORO_BLE_PROBE_OLD_CORE
         else tlsClient_.useBuiltinCACertBundle();
-#endif
     }
     if (!conn_->connect(settings.host.c_str(), settings.port)) return false;
 

@@ -1,4 +1,5 @@
-// Dev-only (probe-ble-heap branch): what starting BLE costs in internal heap. Built only with -DRORO_BLE_PROBE.
+// Dev-only (M6 step 1): what BLE costs in internal heap, started and stopped. Built only with -DRORO_BLE_PROBE
+// (env cardputer-adv-ble-probe, never released); step 3 replaces it with the real link.
 #ifdef RORO_BLE_PROBE
 #include <Arduino.h>
 #include <BLEDevice.h>
@@ -9,6 +10,9 @@
 #include <esp32s3/rom/rom_layout.h>
 #include <multi_heap.h>
 #include <esp_rom_sys.h>
+#include <esp_attr.h>
+#include <SD.h>
+#include <functional>
 #include "platform/console.h"
 #include "platform/nvs_store.h"
 
@@ -44,10 +48,6 @@ void heapLine(const char* when) {
 }
 }  // namespace
 
-// `ble boot`: start BLE once, at the next boot, right after the display and before any service (Wi-Fi,
-// the LoRa radio): does the controller start on this board at all? The flag is cleared before trying,
-// so a crash boots normally next time.
-static const char* kBootFlag = "bleProbeBoot";
 static volatile size_t failedSize[8];
 static volatile uint32_t failedCaps[8];
 static volatile int failedN;
@@ -60,34 +60,72 @@ static void onAllocFailed(size_t size, uint32_t caps, const char*) {
     failedN = i + 1;
 }
 
-// The controller explains itself with the ROM's printf, which goes to USB: caught here meanwhile.
-static char romOut[1024];
-static volatile size_t romLen;
+// The controller explains itself with the ROM's printf, which goes to USB: caught here meanwhile, with
+// ESP-IDF's own log lines, in RTC memory, which a watchdog reset keeps. `ble log` shows it after the reset
+// and copies it to /ble-probe.log on the card.
+static constexpr uint32_t kRtcMagic = 0x424c4531;  // "BLE1"
+RTC_NOINIT_ATTR static uint32_t rtcMagic;
+RTC_NOINIT_ATTR static uint32_t rtcLen;
+RTC_NOINIT_ATTR static char romOut[3072];
 static void romPutc(char c) {
-    if (romLen < sizeof(romOut) - 1) romOut[romLen++] = c;
+    if (rtcLen < sizeof(romOut) - 1) romOut[rtcLen++] = c;
+}
+static int logToRtc(const char* fmt, va_list args) {
+    char line[160];
+    int n = vsnprintf(line, sizeof(line), fmt, args);
+    for (int i = 0; i < n && line[i]; i++) romPutc(line[i]);
+    return n;
+}
+static void mark(const char* what) {
+    for (const char* p = what; *p; p++) romPutc(*p);
+    romPutc('\n');
+}
+static void markHeap(const char* when) {
+    char line[160];
+    snprintf(line, sizeof(line), "%lu ms, %s: internal free %u, largest %u, min ever %u", (unsigned long)millis(), when,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    mark(line);
 }
 
-static void startAdvertising() {
+class TrialCallbacks : public BLEServerCallbacks {
+    void onConnect(BLEServer*) override { mark("a central connected"); markHeap("connected"); }
+    void onDisconnect(BLEServer* s) override {
+        mark("the central disconnected");
+        s->getAdvertising()->start();
+    }
+};
+
+static bool startAdvertising(bool keepLog = false) {
     uint32_t t0 = millis();
-    romLen = 0;
+    if (!keepLog) {
+        rtcMagic = kRtcMagic;
+        rtcLen = 0;
+    }
+    mark("probe: before BLEDevice::init");
     esp_rom_install_channel_putc(2, romPutc);
+    vprintf_like_t before = esp_log_set_vprintf(logToRtc);
     failedN = 0;
     heap_caps_register_failed_alloc_callback(onAllocFailed);
     console.printf("ble probe: controller %s\n", btdm_controller_get_compile_version());
-    esp_log_level_set("*", ESP_LOG_DEBUG);
+    esp_log_level_set("*", ESP_LOG_INFO);
     esp_log_level_set("wifi", ESP_LOG_WARN);
     BLEDevice::init("roro-probe");
     bool ok = BLEDevice::getInitialized();
     esp_log_level_set("*", ESP_LOG_WARN);
+    esp_log_set_vprintf(before);
     esp_rom_install_channel_putc(2, nullptr);
-    romOut[romLen] = 0;
-    console.printf("ble probe: ROM said (%u bytes):\n%s\n", (unsigned)romLen, romOut);
+    mark("probe: BLEDevice::init returned");
+    romOut[rtcLen] = 0;
+    console.printf("ble probe: ROM said (%u bytes):\n%s\n", (unsigned)rtcLen, romOut);
     heapLine("after init");
     for (int i = 0; i < failedN && i < 8; i++)
         console.printf("ble probe: allocation failed: %u bytes, caps %08x\n", (unsigned)failedSize[i], (unsigned)failedCaps[i]);
     console.printf("ble probe: %d failed allocations\n", (int)failedN);
-    if (!ok) return (void)console.println("ble probe: init failed, stopping there");
+    if (!ok) return console.println("ble probe: init failed, stopping there"), false;
     BLEServer* server = BLEDevice::createServer();
+    server->setCallbacks(new TrialCallbacks());
     BLEService* service = server->createService(kService);
     service->createCharacteristic(kRx, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
     service->createCharacteristic(kTx, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
@@ -97,26 +135,71 @@ static void startAdvertising() {
     adv->start();
     started = true;
     console.printf("ble probe: advertising as roro-probe (%lu ms)\n", (unsigned long)(millis() - t0));
+    mark("advertising as roro-probe");
+    return true;
 }
 
-void bleProbeAtBoot(KeyValueStore& nvs) {
-    int32_t want = 0;
-    if (!nvs.getInt(kBootFlag, want) || want != 1) return;
-    nvs.putInt(kBootFlag, 0);
-    heapLine("boot, before");
-    startAdvertising();
-    heapLine("boot, after advertising");
+// `ble trial <seconds>`: Wi-Fi off (and with it the VPN, IRC, the Debug Console), BLE on and advertising
+// for that long, then BLE off and Wi-Fi back: what it costs where Q331 puts it. Everything goes to the
+// RTC log, read with `ble log` once Wi-Fi is back.
+static std::function<void(bool)> trialWifiPause;
+static int trialState;  // 0 idle, 1 Wi-Fi going, 2 advertising, 3 Wi-Fi coming back
+static uint32_t trialAt, trialSeconds;
+
+void bleProbeTrialStart(uint32_t seconds, std::function<void(bool)> wifiPause) {
+    trialWifiPause = wifiPause;
+    trialSeconds = seconds;
+    rtcMagic = kRtcMagic;
+    rtcLen = 0;
+    markHeap("trial, before Wi-Fi off");
+    trialWifiPause(true);
+    trialAt = millis();
+    trialState = 1;
+}
+
+void bleProbeTick() {
+    uint32_t now = millis();
+    if (trialState == 1 && now - trialAt > 8000) {
+        markHeap("Wi-Fi off");
+        bool ok = startAdvertising(true);
+        markHeap(ok ? "advertising" : "BLE failed");
+        trialAt = now;
+        trialState = 2;
+        if (!ok) trialSeconds = 0;
+    } else if (trialState == 2 && now - trialAt > trialSeconds * 1000) {
+        markHeap("before BLE off");
+        BLEDevice::deinit(false);
+        started = false;
+        markHeap("BLE off");
+        trialWifiPause(false);
+        trialAt = now;
+        trialState = 3;
+    } else if (trialState == 3 && now - trialAt > 20000) {
+        markHeap("Wi-Fi back, 20 s later");
+        trialState = 0;
+    } else if (trialState == 2 && (now / 10000) != ((now - 50) / 10000)) {
+        static uint32_t lastMarked;
+        if (now - lastMarked > 9000) {
+            lastMarked = now;
+            markHeap("advertising");
+        }
+    }
 }
 
 bool bleProbeCommand(const String& line, KeyValueStore& nvs) {
-    if (line == "ble boot") {
-        nvs.putInt(kBootFlag, 1);
-        console.println("ble probe: BLE starts at the next boot; restarting");
-        delay(200);
-        ESP.restart();
+    if (line == "ble heap") return heapLine("now"), true;
+    if (line == "ble log") {
+        if (rtcMagic != kRtcMagic || rtcLen >= sizeof(romOut)) return console.println("ble probe: nothing kept"), true;
+        romOut[rtcLen] = 0;
+        console.printf("ble probe: kept from the last try (%u bytes):\n%s\n", (unsigned)rtcLen, romOut);
+        File f = SD.open("/ble-probe.log", FILE_APPEND);
+        if (f) {
+            f.printf("--- %lu ms after boot\n%s\n", (unsigned long)millis(), romOut);
+            f.close();
+            console.println("ble probe: copied to /ble-probe.log");
+        } else console.println("ble probe: card not writable, not copied");
         return true;
     }
-    if (line == "ble heap") return heapLine("now"), true;
     if (line == "ble layout") {
         const ets_rom_layout_t* l = ets_rom_layout_p;
         console.printf("rom btdm data %08x-%08x bss %08x-%08x\n", (unsigned)(intptr_t)l->data_start_btdm,
