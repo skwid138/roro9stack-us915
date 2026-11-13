@@ -1,8 +1,12 @@
 #pragma once
 
+#include <NetworkClient.h>
+#include <NetworkServer.h>
 #include <freertos/FreeRTOS.h>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "update_check.h"
@@ -88,7 +92,9 @@ class UpdateService : public Service {
     void installFromGitea(const release::Release& release);
     void scheduleDailyCheck(uint32_t nowMs);  // from tick()
     static void taskEntry(void* self);
-    void listen();
+    void work();  // the task's: requests, a pushed Update File, then it ends (M6 step 1)
+    bool spawn();  // the task, if it isn't there; false when there's no memory for it
+    void listen();  // from tick(): the port open while Wi-Fi is up, a connection taken
     void install(class UpdateSource& source, const char* via);
     void notify(const std::string& text, NotificationLevel level);
     void record(const std::string& what);
@@ -99,7 +105,15 @@ class UpdateService : public Service {
     StorageService& storage_;
     EventBus& bus_;
     const Settings& settings_;
-    TaskHandle_t task_ = nullptr;
+    // The task (7 KB of stack) lives only while there is work: a request, an Update File pushed, an
+    // installed update waiting for its restart. The main loop listens (M6 step 1: room for Bluetooth).
+    // Set before the task is made and cleared by the task as it ends: a handle set after xTaskCreate()
+    // returns can name a task that has already ended (a request refused at once), and nothing would
+    // ever be accepted again.
+    std::atomic<bool> working_{false};
+    std::unique_ptr<NetworkServer> server_;
+    bool listening_ = false;
+    std::unique_ptr<NetworkClient> pushed_;  // accepted by listen(), for work()
     volatile Phase phase_ = Phase::Idle;
     volatile int percent_ = 0;
     std::string incoming_;
