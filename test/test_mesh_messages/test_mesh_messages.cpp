@@ -41,6 +41,8 @@ struct Recorder : Listener {
     void onChannelMessage(const ChannelMessage& m) override { channel.push_back(m); }
     void onDirectMessage(const DirectMessage& m) override { direct.push_back(m); }
     void onSendUpdate(const SendUpdate& u) override { updates.push_back(u); }
+    std::vector<std::vector<uint8_t>> paths;
+    void onPathUpdated(const uint8_t key[32]) override { paths.emplace_back(key, key + 32); }
     bool last(uint32_t id, SendState s) const {
         for (auto it = updates.rbegin(); it != updates.rend(); ++it)
             if (it->id == id) return it->state == s;
@@ -190,8 +192,45 @@ void test_channel_message_and_its_echo() {
     TEST_ASSERT_EQUAL_size_t(0, p.a.events.channel.size());  // its own message isn't read back as news
 }
 
+// What the companion app reads and changes (M6): a node's route, whether a message came direct, a
+// node forgotten until its next advert (Q326).
+void test_routes_learned_forgotten_and_nodes_forgotten() {
+    Pair p;
+    p.meet();
+    Route r;
+    TEST_ASSERT_TRUE(p.a.node.route(p.b.id.pub_key, r));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, r.len);  // heard, never answered: no route yet
+    uint8_t stranger[32] = {1, 2, 3};
+    TEST_ASSERT_FALSE(p.a.node.route(stranger, r));
+
+    p.a.node.sendDirect(p.b.id.pub_key, "hello Bob");  // flood; Bob's answer brings the way back
+    p.run();
+    TEST_ASSERT_FALSE(p.b.events.direct.at(0).direct);
+    TEST_ASSERT_TRUE(p.a.node.route(p.b.id.pub_key, r));
+    TEST_ASSERT_EQUAL_HEX8(0, r.len);  // zero hops: direct, the two hear each other
+    TEST_ASSERT_EQUAL_size_t(1, p.a.events.paths.size());
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(p.b.id.pub_key, p.a.events.paths[0].data(), 32);
+    p.a.node.sendDirect(p.b.id.pub_key, "again");
+    p.run();
+    TEST_ASSERT_TRUE(p.b.events.direct.at(1).direct);
+
+    TEST_ASSERT_TRUE(p.a.node.forgetRoute(p.b.id.pub_key));
+    TEST_ASSERT_TRUE(p.a.node.route(p.b.id.pub_key, r));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, r.len);
+
+    TEST_ASSERT_TRUE(p.a.node.forget(p.b.id.pub_key));
+    TEST_ASSERT_TRUE(p.a.node.nodes().empty());
+    TEST_ASSERT_FALSE(p.a.node.forget(p.b.id.pub_key));
+    TEST_ASSERT_EQUAL_UINT32(0, p.a.node.sendDirect(p.b.id.pub_key, "gone"));
+    p.b.host.now += 60;  // its next advert brings it back
+    p.b.node.advertise(false, "Bob");
+    p.run(10);
+    TEST_ASSERT_EQUAL_size_t(1, p.a.node.nodes().size());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_routes_learned_forgotten_and_nodes_forgotten);
     TEST_ASSERT_TRUE(sodium_init() >= 0);
     RUN_TEST(test_they_meet);
     RUN_TEST(test_private_message_delivered_then_direct);

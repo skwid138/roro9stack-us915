@@ -44,6 +44,7 @@ struct DirectMessage {
     int16_t rssi = 0;
     float snr = 0;
     uint8_t hops = 0;
+    bool direct = false;  // came along a route, not by flood (the companion app shows which, M6)
     std::string text;
 };
 
@@ -65,6 +66,14 @@ class Listener {
     virtual void onChannelMessage(const ChannelMessage& message) = 0;
     virtual void onDirectMessage(const DirectMessage& message) { (void)message; }
     virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
+    virtual void onPathUpdated(const uint8_t key[32]) { (void)key; }  // a route to that node was learned (M6)
+};
+
+// A node's route, as upstream keeps it (M6: the companion app's contact record).
+struct Route {
+    uint8_t len = 0xFF;  // upstream's encoded path length; 0xFF: none known, sent by flood
+    uint8_t path[64] = {};
+    uint32_t lastmod = 0;  // when it was last heard of, by upstream's clock for it
 };
 
 struct Counters {
@@ -197,6 +206,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     size_t directQueued() const { return dms_.size(); }
 
     void restore(const NodeRecord& node);  // from the card at start: no event
+    bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
+    bool forget(const uint8_t key[32]);  // off the list until its next advert (M6, Q326)
+    bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
     std::vector<NodeRecord> nodes() const;  // most recently heard first
     Counters counters() const;
 
@@ -213,7 +225,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void onContactOverwrite(const uint8_t* pub_key) override;
     void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
     ContactInfo* processAck(const uint8_t* data) override;
-    void onContactPathUpdated(const ContactInfo&) override {}
+    void onContactPathUpdated(const ContactInfo& contact) override { listener_.onPathUpdated(contact.id.pub_key); }
     void onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) override;
     void onCommandDataRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*) override {}
     void onCLICommandRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*, char*) override {}

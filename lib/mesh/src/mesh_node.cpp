@@ -190,6 +190,7 @@ void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint3
     m.rssi = static_cast<int16_t>(radio.getLastRSSI());
     m.snr = radio.getLastSNR();
     m.hops = pkt->getPathHashCount();
+    m.direct = pkt->isRouteDirect();
     m.text = text;
     listener_.onDirectMessage(m);
 }
@@ -309,6 +310,31 @@ void MeshNode::restore(const NodeRecord& node) {
     h.snr = node.snr;
     h.hops = node.hops;
     heard_.push_back(h);
+}
+
+bool MeshNode::route(const uint8_t key[32], Route& out) {
+    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    if (!c || c->type == ADV_TYPE_NONE) return false;
+    out.len = c->out_path_len;
+    std::memcpy(out.path, c->out_path, sizeof out.path);
+    out.lastmod = c->lastmod;
+    return true;
+}
+
+bool MeshNode::forget(const uint8_t key[32]) {
+    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    if (!c || c->type == ADV_TYPE_NONE) return false;
+    // A message to it still waiting goes on without it, and fails: it can't be sent to a node not listed.
+    if (!removeContact(*c)) return false;
+    onContactOverwrite(key);
+    return true;
+}
+
+bool MeshNode::forgetRoute(const uint8_t key[32]) {
+    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    if (!c || c->type == ADV_TYPE_NONE) return false;
+    resetPathTo(*c);
+    return true;
 }
 
 std::vector<NodeRecord> MeshNode::nodes() const {
