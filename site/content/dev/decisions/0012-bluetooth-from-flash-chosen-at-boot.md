@@ -1,6 +1,6 @@
 +++
 title = "Bluetooth runs its controller from flash, is chosen at boot, and the firmware makes room for it"
-description = "M6 has the official MeshCore app drive the device over Bluetooth Low Energy. Linked as it comes, Bluetooth cost 27 KB of free heap and crashed the device when it started. The controller now runs from flash, is chosen at boot, and the firmware made room for it."
+description = "M6 has the official MeshCore app drive the device over Bluetooth Low Energy. The rebuilt framework (ADR 0006) already has NimBLE, ESP-IDF's BLE host, and Arduino's BLE library on top of it. Linked as it comes, it didn't fit (M6…"
 weight = 12
 
 [extra]
