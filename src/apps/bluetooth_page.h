@@ -15,7 +15,7 @@
 namespace roro {
 
 // Settings → Network → Bluetooth (M6, Q322, Q328): the switch, the phone it is bonded with, and forgetting
-// it. On takes a restart (ADR 0012), and Wi-Fi is off while it is (Q331); off is at once.
+// it. On takes a restart (ADR 0012); off is at once.
 class BluetoothPage {
    public:
     BluetoothPage(Settings& settings, CompanionService& companion) : settings_(settings), companion_(companion) {}

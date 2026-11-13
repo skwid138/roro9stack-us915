@@ -41,7 +41,7 @@ bool BluetoothPage::onKey(const KeyEvent& e) {
             if (list_.selected() == kSwitch) {
                 if (settings_.getBool(Setting::Bluetooth)) {
                     settings_.setBool(Setting::Bluetooth, false);
-                    said_ = "Off: Wi-Fi comes back";
+                    said_ = "Off: its memory is back";
                 } else {
                     ask_ = Ask::SwitchOn;
                     confirm_.reset(new DialogModel({"Cancel", "Restart"}));
@@ -105,13 +105,13 @@ void BluetoothPage::draw(Canvas& c) {
     }
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
-    c.drawString(!said_.empty() ? said_.c_str() : on ? "Wi-Fi is off while Bluetooth is on." : "On: Wi-Fi, the VPN, IRC and SSH go off.", 4,
+    c.drawString(!said_.empty() ? said_.c_str() : on ? "IRC, Gemini and update checks wait meanwhile." : "On, it takes the memory TLS needs.", 4,
                  area.y + area.h - 9);
 
     if (confirm_) {
         if (ask_ == Ask::SwitchOn)
             widgets::dialog(c, "Restart with Bluetooth?",
-                            "It starts with the device. Wi-Fi is off while it is on: the VPN, IRC, SSH and Gemini too.", *confirm_);
+                            "It starts with the device. Meanwhile there's no memory for TLS: IRC, Gemini and update checks wait.", *confirm_);
         else
             widgets::dialog(c, "Forget the phone?", "It has to pair again, with a new PIN. Forget the device on the phone too.",
                             *confirm_);

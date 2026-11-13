@@ -77,7 +77,7 @@ void CompanionService::start() {
         return;
     }
     mesh_.setObserver(this);
-    console.printf("bluetooth: on, as %s; Wi-Fi stays off meanwhile\n", advertisedName().c_str());
+    console.printf("bluetooth: on, as %s\n", advertisedName().c_str());
 }
 
 void CompanionService::tick(uint32_t nowMs) {
@@ -89,7 +89,7 @@ void CompanionService::tick(uint32_t nowMs) {
         link_.end();
         session_.reset();
         startError_ = "restart to switch it on";
-        console.println("bluetooth: off; Wi-Fi comes back");
+        console.println("bluetooth: off");
         return;
     }
     link_.loop();
@@ -316,7 +316,7 @@ void CompanionService::printStatus(Print& out) const {
         out.printf("bluetooth: off%s%s\n", startError_.empty() ? "" : ": ", startError_.c_str());
         return;
     }
-    out.printf("bluetooth: %s, as %s; Wi-Fi off meanwhile\n", stateText(link_.state()), advertisedName().c_str());
+    out.printf("bluetooth: %s, as %s\n", stateText(link_.state()), advertisedName().c_str());
     std::string peer = link_.peer(), bonded = link_.bondedPhone();
     out.printf("bluetooth: phone %s, MTU %u; bonded: %s\n", peer.empty() ? "-" : peer.c_str(), (unsigned)link_.mtu(),
                bonded.empty() ? "none" : bonded.c_str());

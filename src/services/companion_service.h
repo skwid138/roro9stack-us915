@@ -24,8 +24,8 @@ namespace roro {
 // Clock, the battery and the card. The device's rules hold for the app (Q323): what it refuses, the app
 // gets the protocol's error for.
 //
-// Bluetooth is on from boot only (ADR 0012): switching it on asks for a restart; off stops it at once,
-// and Wi-Fi comes back (Q331).
+// Bluetooth is on from boot only (ADR 0012): switching it on asks for a restart; off stops it at once.
+// Wi-Fi stays on beside it; what needs TLS (IRC, Gemini, update checks) finds too little memory meanwhile.
 class CompanionService : public Service, private companion::Device, private companion::Sink, private MeshObserver {
    public:
     CompanionService(MeshService& mesh, ClockService& clock, BatteryService& battery, StorageService& storage,
@@ -36,7 +36,7 @@ class CompanionService : public Service, private companion::Device, private comp
     void start() override;  // Bluetooth starts here, if it is on: before Wi-Fi or the mesh take memory
     void tick(uint32_t nowMs) override;
 
-    bool on() const { return link_.running(); }  // Wi-Fi stays off while it is (Q331)
+    bool on() const { return link_.running(); }
     // On in Settings, but off until a restart: switched on since the last one, or it wouldn't start.
     bool waitingForRestart() const { return settings_.getBool(Setting::Bluetooth) && !link_.running(); }
     BleLink::State state() const { return link_.state(); }

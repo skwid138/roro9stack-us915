@@ -51,7 +51,7 @@ enum class Setting : uint8_t {
     MeshSend,         // bool: the mesh sends as well as listens (M5, Q316: off; Mesh is then "Sending")
     MeshKey,          // string: this device's MeshCore key, 192 hex digits (mesh_identity.h): never shown
     MeshPosition,     // int: where adverts say it is: 0 nowhere, 1 exactly, 2 rounded to 0.01 degree (Q307, Q317)
-    Bluetooth,        // bool: the MeshCore app over Bluetooth, Wi-Fi off meanwhile (M6, Q322, Q331: off). Read before setup() too
+    Bluetooth,        // bool: the MeshCore app over Bluetooth (M6, Q322: off). Read before setup() too
     Count
 };
 

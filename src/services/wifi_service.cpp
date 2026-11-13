@@ -140,7 +140,6 @@ int WifiService::rssi() const {
 }
 
 void WifiService::startScan(int channel) {
-    if (bluetooth_) return;  // no Wi-Fi at all while Bluetooth is on (Q331): scans stay empty
     if (!radioInitialised_) {
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(false);  // the controller decides when to reconnect
@@ -261,7 +260,7 @@ void WifiService::tick(uint32_t nowMs) {
         apply(controller_.disconnected(nowMs));
     }
 
-    apply(controller_.update(nowMs, settings_.getBool(Setting::WifiEnabled) && !paused_ && !bluetooth_));
+    apply(controller_.update(nowMs, settings_.getBool(Setting::WifiEnabled) && !paused_));
 
     // Signed: serversCheckedMs_ can be newer than this pass's nowMs (set from millis() just above),
     // and the unsigned difference then ran the check again at once, at every join.

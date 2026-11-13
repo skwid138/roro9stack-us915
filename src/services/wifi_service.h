@@ -61,16 +61,11 @@ class WifiService : public Service {
     // The noise self-test switches the radio off for a few seconds. Not saved anywhere: a restart
     // during the test brings Wi-Fi back, which a changed setting wouldn't.
     void debugPause(bool paused) { paused_ = paused; }
-    // Bluetooth or Wi-Fi, not both (M6, Q331): off while Bluetooth is on, whatever the setting says.
-    void bluetoothHolds(bool held) { bluetooth_ = held; }
-    bool heldByBluetooth() const { return bluetooth_; }
 
     // A Saved Network was added: try it now rather than after the retry delay.
     void savedNetworksChanged() { controller_.retryNow(millis()); }
 
-    void requestMonitor() {
-        if (!bluetooth_) apply(controller_.requestMonitor());
-    }
+    void requestMonitor() { apply(controller_.requestMonitor()); }
     void releaseMonitor() { apply(controller_.releaseMonitor(settings_.getBool(Setting::WifiEnabled))); }
 
    private:
@@ -94,7 +89,6 @@ class WifiService : public Service {
     bool sntpStarted_ = false;
     bool radioInitialised_ = false;
     bool paused_ = false;          // Debug Builds: off for a moment, whatever the setting says
-    bool bluetooth_ = false;       // Bluetooth is on (Q331)
     bool fixed_ = false;           // the network in use has a Fixed address
     bool dnsFromSettings_ = false;
     bool dnsHeld_ = false;
