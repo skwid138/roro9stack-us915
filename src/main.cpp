@@ -226,7 +226,6 @@ void setup() {
     savedNetworks = new SavedNetworks(nvs);
     savedNetworks->load();
     wifi = new WifiService(settings, *savedNetworks, *clockService);
-    wifi->bluetoothHolds(settings.getBool(Setting::Bluetooth) && BleLink::wanted());  // Q331, until it is known to run
     update = new UpdateService(nvs, *wifi, *savedNetworks, *storageService, bus, settings);
     fileOps = new FileOps(*storageService, filesInUse);
     update->enableDailyCheck();
@@ -294,7 +293,6 @@ void setup() {
     if (!screen.begin()) console.println("frame buffer allocation failed");
     debugConsole->setFrame(screen.canvas());  // for `screenshot`
     services.startAll(millis());
-    wifi->bluetoothHolds(companionService->on());
     apps->begin();
     if (!settings.getBool(Setting::SetupDone)) apps->openModal("setup");
     // No screen names its keys any more (issue #69): Setup teaches the help key to a new device, and
@@ -720,7 +718,7 @@ static const char* const kHelp =
     "mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)\n"
     "mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept\n"
     "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
-    "ble status | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone\n"
+    "ble status | ble on|off | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
     "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
     "lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)\n"
@@ -1150,6 +1148,16 @@ static void runCommand(String line, bool fromSerial = false) {
     if ((line == "lora rx on" || line == "lora rx off") && radioService) radioService->setEcho(line.endsWith("on"));
     // Bluetooth (M6, Q328): on and off is Settings > Bluetooth, which takes a restart to switch on.
     if (companionService && line == "ble status") companionService->printStatus(console);
+    if (line == "ble on" && companionService && !companionService->on()) {  // as Settings does: on from a restart
+        settings.setBool(Setting::Bluetooth, true);
+        console.println("ble: on; restarting");
+        delay(300);
+        ESP.restart();
+    }
+    if (line == "ble off") {
+        settings.setBool(Setting::Bluetooth, false);
+        console.println("ble: off");
+    }
     if (companionService && line == "ble forget") console.println(companionService->forgetPhone() ? "ble: the phone is forgotten: it must pair again" : "ble: it couldn't be forgotten");
     // The mesh (M4, Q302): on and off is Settings > Mesh.
     if (meshService) {
@@ -1778,7 +1786,6 @@ static void loopPass() {
     }
     autoUpdateStep(now);
     pinStep();
-    wifi->bluetoothHolds(companionService->on());  // Bluetooth switched off: Wi-Fi comes back (Q331)
 
     if (now - lastLog > 10000) {
         lastLog = now;
