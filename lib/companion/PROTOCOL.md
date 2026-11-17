@@ -111,10 +111,10 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 23 | 0x17 | CMD_EXPORT_PRIVATE_KEY | |
 | 24 | 0x18 | CMD_IMPORT_PRIVATE_KEY | |
 | 25 | 0x19 | CMD_SEND_RAW_DATA | |
-| 26 | 0x1A | CMD_SEND_LOGIN | |
+| 26 | 0x1A | CMD_SEND_LOGIN | ✔ |
 | 27 | 0x1B | CMD_SEND_STATUS_REQ | |
-| 28 | 0x1C | CMD_HAS_CONNECTION | |
-| 29 | 0x1D | CMD_LOGOUT | |
+| 28 | 0x1C | CMD_HAS_CONNECTION | ✔ |
+| 29 | 0x1D | CMD_LOGOUT | ✔ |
 | 30 | 0x1E | CMD_GET_CONTACT_BY_KEY | ✔ |
 | 31 | 0x1F | CMD_GET_CHANNEL | ✔ |
 | 32 | 0x20 | CMD_SET_CHANNEL | ✔ |
@@ -715,5 +715,8 @@ Upstream's behaviour above is what the app was written against. Ours keeps the f
 | GET_CHANNEL's name: stale bytes after the NUL | Zero-padded | Quirk 6. |
 | GET_CONTACT_BY_KEY (`MyMesh.cpp:1371-1378`, `1E <key 32>` → the contact record or ERR 02): no length check, a short frame reads stale bytes | ERR 02 under 33 bytes | Quirk 2. Asked by app v1.51.1 for a contact it shows (M6 step 4). |
 | GET_ADVERT_PATH (`MyMesh.cpp:1893-1912`, `2A <reserved> <key 32>`, matched on 7 bytes → `16 <heard utc 4> <path_len> <path>`): a table of the last 16 adverts heard, by upstream's clock | Every node in the list whose advert was heard since the start, with our clock's time (0 while unknown); none from the card | The node list is the contacts (Q326); a path isn't kept on the card. |
+| SEND_LOGIN (`MyMesh.cpp:1577-1597`): any contact, a repeater's admin login too; the password as sent | Rooms only: `01 02` for a node not in the list, `01 04` for another kind of node or while Mesh is Listening; the password the room says yes to is kept on the device (Q341) | Rooms as a client are M6's step 5 (Q339); a repeater's administration is M7. |
+| LOGIN_SUCCESS: the newer form, with the server's time, ACL permissions and firmware level | The older form: `85 <permissions> <key 6>` | The app reads both; the device doesn't keep the rest. |
+| HAS_CONNECTION, LOGOUT: upstream's keep-alive connections | Whether the room let us in since the mesh started; logging out forgets that here only | Upstream's companion no longer sends keep-alives; the room keeps its own list. |
 | A contacts list survives a disconnect | It ends with the connection | The next connection asks again. |
 | PUSH_CODE_LOG_RX_DATA for every packet heard | Not sent | Outside Q324. |

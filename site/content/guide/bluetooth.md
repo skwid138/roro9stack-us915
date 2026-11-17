@@ -38,6 +38,7 @@ The app's **Configure your device** wizard fails at some steps (the device keeps
 | **Favourite** | Kept: a favourite stays on the list when it's full, and after a restart. It's the only change to a contact the device takes |
 | **Channels** | The device's channel list, Public first: the app can add, change and leave channels |
 | **Messages** | Channel and private messages, with **delivered** on private ones, as from the Mesh App |
+| **Rooms** | Logs in to a room server and posts, as the [Mesh App](/guide/mesh/#rooms) does; a password that works is kept on the device |
 | **Advert** | Sends the device's advert |
 | **Time** | The phone's clock sets the device's when neither Wi-Fi nor a GNSS fix has, so the device can send with neither |
 
