@@ -704,7 +704,8 @@ Upstream's behaviour above is what the app was written against. Ours keeps the f
 | `FIRMWARE_VER_CODE` 14 | 10: DEVICE_INFO with every field up to v10 | The commands added after v10 are outside Q324; answering 14 would invite the app to use them. To be checked against the app in step 4. |
 | DEVICE_INFO's PIN: the saved one, often 0 | Always 0 | The PIN is random, shown on the device, never set from the app (Q322). |
 | The app's contacts: its own table, auto-add configurable | The node list (24), every node heard (Q326); `manual_add_contacts` 0 | One node, two screens (Q320). |
-| ADD_UPDATE_CONTACT, SET_ADVERT_NAME, SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the name, the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
+| ADD_UPDATE_CONTACT: adds a contact or replaces every field of one | For a node in the list, only the favourite flag (bit 0 of `flags`, offset 34) is taken, `00`; the same flag (another change) or an unknown key: `01 01` | The node list is the contacts (Q326); a favourite stays on it when it's full, as upstream's (Q336). |
+| SET_ADVERT_NAME, SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the name, the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
 | REMOVE_CONTACT, SEND_CHANNEL_TXT_MSG shorter than their fields: read past the frame | `01 06` (illegal argument) | Quirk 2: refused rather than read from stale bytes. |
 | SEND_TXT_MSG: `txt_type` 0, 1 or 3; the app retries with `attempt` 1, 2… | Plain text only (`01 01` otherwise); a retry (same contact prefix, same timestamp) gets the first SENT again and nothing is sent | Remote commands are M7. Our node makes its own 3 attempts (M5, Q311), and SEND_CONFIRMED carries the attempt-0 ACK code the first SENT gave. |
 | SENT's timeout: one attempt's | The device's, for all its attempts | So the app doesn't retry while the node still is. |

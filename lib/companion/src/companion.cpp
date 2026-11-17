@@ -126,6 +126,17 @@ void Companion::handle(const uint8_t* f, size_t len) {
             if (Err e = device_.sendChannel(f[2], text); e != Err::None) return error(e);
             return ok();
         }
+        case kAddUpdateContact: {  // only a known node's favourite flag is taken (Q336): the rest is the device's
+            if (len < 36) break;
+            for (const Contact& c : device_.contacts())
+                if (memcmp(c.key, f + 1, 32) == 0) {
+                    bool favourite = (f[34] & 0x01) != 0;
+                    if (favourite == ((c.flags & 0x01) != 0)) return error(Err::Unsupported);  // another change
+                    if (Err e = device_.setFavourite(f + 1, favourite); e != Err::None) return error(e);
+                    return ok();
+                }
+            return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
+        }
         case kGetContactByKey: {  // upstream reads the key unguarded; a short frame finds nothing here
             if (len < 33) return error(Err::NotFound);
             for (const Contact& c : device_.contacts())

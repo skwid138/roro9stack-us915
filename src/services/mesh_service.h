@@ -88,6 +88,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     // What the companion app may ask of the node list (M6, Q326).
     bool route(const uint8_t key[32], mesh::Route& out) const;
     bool advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const;
+    bool setFavourite(const uint8_t key[32], bool on) { return node_ && node_->setFavourite(key, on); }
     bool forget(const uint8_t key[32]);  // until its next advert
     bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
     void setObserver(MeshObserver* observer) { observer_ = observer; }

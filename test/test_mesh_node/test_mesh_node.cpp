@@ -151,6 +151,17 @@ void test_log_lines() {
     TEST_ASSERT_EQUAL_INT16(-97, back.rssi);
     TEST_ASSERT_FLOAT_WITHIN(0.06f, -3.25f, back.snr);
     TEST_ASSERT_EQUAL_UINT8(2, back.hops);
+    TEST_ASSERT_FALSE(back.favourite);
+    TEST_ASSERT_TRUE(formatNodeLine(n).find("\tL\t") != std::string::npos);  // as before Q336: an older firmware reads it
+    n.favourite = true;
+    n.hasLocation = false;
+    TEST_ASSERT_TRUE(formatNodeLine(n).find("\t-F\t") != std::string::npos);
+    TEST_ASSERT_TRUE(parseNodeLine(formatNodeLine(n), back));
+    TEST_ASSERT_TRUE(back.favourite);
+    TEST_ASSERT_FALSE(back.hasLocation);
+    std::string odd = formatNodeLine(n);
+    odd.replace(odd.find("\t-F\t"), 4, "\t-X\t");
+    TEST_ASSERT_FALSE(parseNodeLine(odd, back));
     TEST_ASSERT_FALSE(parseNodeLine("garbage", back));
 
     ChannelMessage m;
@@ -358,6 +369,31 @@ void test_table_full_least_recently_heard_dropped() {  // MAX_CONTACTS: 24 (Q313
     TEST_ASSERT_EQUAL_UINT32(0, f.node.counters().sendsRefused);
 }
 
+void test_a_favourite_stays_when_the_table_is_full() {  // Q336, as upstream's contact flag
+    Fixture f;
+    std::vector<::mesh::LocalIdentity> ids;
+    ids.emplace_back(&f.rng);
+    f.hear(advert(ids.back(), 1000, "Node 0"));
+    TEST_ASSERT_TRUE(f.node.setFavourite(ids[0].pub_key, true));
+    TEST_ASSERT_EQUAL_size_t(2, f.events.nodes.size());  // an event, so the service saves it
+    TEST_ASSERT_TRUE(f.events.nodes[1].first.favourite);
+    for (int i = 1; i <= MAX_CONTACTS; ++i) {
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    std::vector<NodeRecord> all = f.node.nodes();
+    TEST_ASSERT_EQUAL_size_t(MAX_CONTACTS, all.size());
+    bool kept = false;
+    for (const NodeRecord& n : all) {
+        if (n.name == "Node 0") kept = n.favourite;
+        TEST_ASSERT_TRUE(n.name != "Node 1");  // the oldest that isn't a favourite went instead
+    }
+    TEST_ASSERT_TRUE(kept);
+    uint8_t stranger[32] = {};
+    TEST_ASSERT_FALSE(f.node.setFavourite(stranger, true));
+}
+
 void test_restored_nodes() {
     Fixture f;
     ::mesh::LocalIdentity alice(&f.rng);
@@ -536,6 +572,7 @@ int main() {
     RUN_TEST(test_replay_and_forgery_dropped);
     RUN_TEST(test_channels_read);
     RUN_TEST(test_table_full_least_recently_heard_dropped);
+    RUN_TEST(test_a_favourite_stays_when_the_table_is_full);
     RUN_TEST(test_restored_nodes);
     RUN_TEST(test_queue_full);
     RUN_TEST(test_advert_zero_hop_and_flood);

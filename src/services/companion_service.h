@@ -57,6 +57,7 @@ class CompanionService : public Service, private companion::Device, private comp
     std::vector<companion::Contact> contacts() override;
     companion::Err removeContact(const uint8_t key[32]) override;
     bool advertPath(const uint8_t prefix[7], companion::AdvertPath& out) override;
+    companion::Err setFavourite(const uint8_t key[32], bool on) override;
     companion::Err resetPath(const uint8_t key[32]) override;
     companion::ChannelSlot channel(size_t index) override;
     companion::Err setChannel(size_t index, const companion::ChannelSlot& slot) override;

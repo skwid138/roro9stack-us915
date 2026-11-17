@@ -74,18 +74,20 @@ const char* nodeTypeName(uint8_t type) {
     }
 }
 
-// heardUtc  key  advertTimestamp  type  lat  lon  L|-  rssi  snr  hops  name
+// heardUtc  key  advertTimestamp  type  lat  lon  L|-[F]  rssi  snr  hops  name
+// F: a favourite (Q336). A firmware from before it skips that line rather than misread it.
 std::string formatNodeLine(const NodeRecord& n) {
     char head[200];
-    std::snprintf(head, sizeof head, "%lu\t%s\t%lu\t%u\t%ld\t%ld\t%c\t%d\t%.1f\t%u\t", (unsigned long)n.heardUtc,
+    std::snprintf(head, sizeof head, "%lu\t%s\t%lu\t%u\t%ld\t%ld\t%c%s\t%d\t%.1f\t%u\t", (unsigned long)n.heardUtc,
                   n.keyHex().c_str(), (unsigned long)n.advertTimestamp, n.type, (long)n.lat, (long)n.lon,
-                  n.hasLocation ? 'L' : '-', n.rssi, n.snr, n.hops);
+                  n.hasLocation ? 'L' : '-', n.favourite ? "F" : "", n.rssi, n.snr, n.hops);
     return head + tidy(n.name);
 }
 
 bool parseNodeLine(const std::string& line, NodeRecord& out) {
     std::vector<std::string> f = fields(line, 11);
-    if (f.size() != 11 || f[1].size() != 64 || f[6].size() != 1) return false;
+    if (f.size() != 11 || f[1].size() != 64 || f[6].empty() || f[6].size() > 2) return false;
+    if (f[6].size() == 2 && f[6][1] != 'F') return false;
     NodeRecord n;
     for (size_t i = 0; i < 32; ++i) {
         int hi = hexValue(f[1][2 * i]), lo = hexValue(f[1][2 * i + 1]);
@@ -104,7 +106,8 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
     n.lon = static_cast<int32_t>(v[4]);
     n.rssi = static_cast<int16_t>(v[5]);
     n.hops = static_cast<uint8_t>(v[6]);
-    n.hasLocation = f[6] == "L";
+    n.hasLocation = f[6][0] == 'L';
+    n.favourite = f[6].size() == 2;
     n.name = f[10];
     out = n;
     return true;

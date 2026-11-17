@@ -135,6 +135,7 @@ class Device {
     virtual Err removeContact(const uint8_t key[32]) = 0;  // until its next advert (Q326)
     // The last advert's path of the node whose key starts with these 7 bytes; false if none was heard.
     virtual bool advertPath(const uint8_t prefix[7], AdvertPath& out) = 0;
+    virtual Err setFavourite(const uint8_t key[32], bool on) = 0;  // a node's, kept on the list when it's full (Q336)
     virtual Err resetPath(const uint8_t key[32]) = 0;
     virtual ChannelSlot channel(size_t index) = 0;  // index < kMaxChannels; an unused one has no name
     virtual Err setChannel(size_t index, const ChannelSlot& slot) = 0;  // no name: the channel is left

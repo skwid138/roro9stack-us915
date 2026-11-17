@@ -219,6 +219,8 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     bool advertRoute(const uint8_t prefix[7], AdvertRoute& out);
     bool forget(const uint8_t key[32]);  // off the list until its next advert (M6, Q326)
     bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
+    // Kept on the list when it's full, or not (Q336): a node event follows, so it is saved. False: not a node.
+    bool setFavourite(const uint8_t key[32], bool on);
     std::vector<NodeRecord> nodes() const;  // most recently heard first
     Counters counters() const;
 
