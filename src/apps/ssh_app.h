@@ -44,7 +44,7 @@ class SshApp : public App {
     static const Font kFonts[5];
 
     void grid(int& cols, int& rows) const;
-    void connect(const term::SshTarget& target);
+    std::string connect(const term::SshTarget& target);  // why not, or ""
     void setFont(int index);
     bool sessionKey(const KeyEvent& e);
     void drawHosts(Canvas& c);

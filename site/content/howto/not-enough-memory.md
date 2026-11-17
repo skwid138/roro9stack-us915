@@ -35,7 +35,7 @@ Small next to a secure connection, but they add up when memory is already short:
 | A LoRa capture, or the LoRa Scanner open | 7 KB more, for its list of 32 packets |
 | The VPN tunnel | under 2 KB |
 | [Bluetooth](/guide/bluetooth/), while it is on | about 50 KB: IRC, Gemini and update checks don't fit beside it. **Settings → Network → Bluetooth** off gives it back at once |
-| Showing a PNG | one free block of 32 KB, while it is decoded |
+| Showing a PNG | up to 32 KB while it is decoded, in pieces of 4 KB: it doesn't need one large free block |
 
 ## Why it happens
 

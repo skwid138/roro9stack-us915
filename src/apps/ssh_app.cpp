@@ -72,15 +72,19 @@ void SshApp::onEnter() {
     requestRedraw();
 }
 
-void SshApp::connect(const term::SshTarget& target) {
+std::string SshApp::connect(const term::SshTarget& target) {
     int cols, rows;
     grid(cols, rows);
     std::string why = ssh_.connect(target, cols, rows);
-    if (!why.empty()) return say(why);
+    if (!why.empty()) {
+        say(why);
+        return why;
+    }
     password_ = LineEditor(96);
     scroll_ = 0;
     view_ = View::Session;
     shownState_ = SshService::State::Idle;
+    return "";
 }
 
 std::string SshApp::connectTo(const std::string& text) {
@@ -88,10 +92,15 @@ std::string SshApp::connectTo(const std::string& text) {
     std::string why = term::parseSshTarget(text, target);
     if (!why.empty()) return why;
     if (ssh_.state() != SshService::State::Idle && ssh_.state() != SshService::State::Ended) return "a session is open already";
+    // An ended session still on the screen goes, as a key would make it: else it looked like the new one
+    // (the console said "connecting" and nothing happened).
+    if (ssh_.state() == SshService::State::Ended) {
+        ssh_.clear();
+        view_ = View::Hosts;
+    }
     font_ = settings_.getInt(Setting::SshFont);
     message_.clear();
-    connect(target);
-    return view_ == View::Session ? "" : message_;
+    return connect(target);
 }
 
 void SshApp::setFont(int index) {

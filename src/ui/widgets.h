@@ -50,6 +50,8 @@ namespace widgets {
 // Width in pixels of text in the body font.
 MeasureText bodyMeasure(Canvas& canvas);
 
+// `text` as it is if it fits in `width` pixels in the current font, else cut and ended with "..".
+std::string fitText(Canvas& c, const std::string& text, int width);
 void statusBar(Canvas& c, const StatusInfo& info);
 
 // A selectable list; `label(i)` gives row i's text and `value(i)`, if given, a right-aligned value.
