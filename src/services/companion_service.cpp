@@ -104,7 +104,17 @@ void CompanionService::tick(uint32_t nowMs) {
     if (!ready) return;
     uint8_t frame[BleLink::kMaxFrame];
     size_t len = 0;
-    for (int i = 0; i < 4 && link_.receive(frame, len); i++) session_->companion.handle(frame, len);
+    for (int i = 0; i < 4 && link_.receive(frame, len); i++) {
+        uint32_t refused = session_->companion.stats().refused;
+        session_->companion.handle(frame, len);
+        if (session_->companion.stats().refused != refused) {
+            static const char* const kWhy[] = {"-", "unsupported", "not found", "table full", "bad state", "file error", "illegal argument"};
+            const auto& r = session_->companion.lastRefusal();
+            uint8_t e = static_cast<uint8_t>(r.err);
+            console.printf("bluetooth: the app's command %u (%u bytes) refused: %s\n", (unsigned)r.command, (unsigned)len,
+                           e < sizeof kWhy / sizeof *kWhy ? kWhy[e] : "?");
+        }
+    }
     if (session_->out.empty() && session_->companion.streaming()) session_->companion.poll();  // the contacts, one at a time
     if (!session_->out.empty() && nowMs - lastSentMs_ >= kSendGapMs) {
         if (link_.send(session_->out.front().data(), session_->out.front().size())) lastSentMs_ = nowMs;

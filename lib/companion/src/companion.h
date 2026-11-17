@@ -181,6 +181,12 @@ class Companion {
         uint32_t framesIn = 0, framesOut = 0, refused = 0, dropped = 0;
     };
     const Stats& stats() const { return stats_; }
+    // The last command refused, and why: for the device's log (what the app asked that the device won't do).
+    struct Refusal {
+        uint8_t command = 0;
+        Err err = Err::None;
+    };
+    const Refusal& lastRefusal() const { return lastRefusal_; }
 
     // Upstream's ACK code for a private message: the first 4 bytes of SHA-256 over its timestamp, its
     // attempt (0 to 3), its text and the sender's key. The app matches SEND_CONFIRMED on it.
@@ -217,6 +223,8 @@ class Companion {
     };
     std::deque<AppSend> sends_;
     Stats stats_;
+    uint8_t command_ = 0;  // the one being handled
+    Refusal lastRefusal_;
 };
 
 }  // namespace roro::companion
