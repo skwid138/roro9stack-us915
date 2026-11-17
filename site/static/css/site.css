@@ -121,10 +121,7 @@ section { padding-top: 64px; padding-bottom: 64px; }
 
 /* Panels */
 .panel { background: var(--s2); padding: 32px; }
-.status-box { background: var(--s2); padding: 24px 32px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; }
-.status-box .eyebrow { color: var(--orangetext); }
-.status-box p { flex: 1 1 420px; min-width: 0; }
-.status-box a, .prose a, .steps a, .need a { color: var(--cyantext); text-decoration: underline; text-underline-offset: 4px; }
+.prose a, .steps a, .need a { color: var(--cyantext); text-decoration: underline; text-underline-offset: 4px; }
 
 .need { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; margin-top: 32px; }
 .need li { display: flex; flex-direction: column; gap: 4px; padding-left: 16px; border-left: 4px solid var(--cyan); }
