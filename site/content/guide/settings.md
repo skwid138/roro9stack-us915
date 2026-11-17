@@ -3,6 +3,7 @@ title = "Settings"
 description = "The device's names, region, screen, sound, GNSS, Wi-Fi and VPN, and where firmware updates are found."
 weight = 11
 [extra]
+screens = ["settings.png", "settings-display.png"]
 tag = "Settings"
 +++
 

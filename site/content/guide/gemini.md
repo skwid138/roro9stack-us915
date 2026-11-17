@@ -4,7 +4,7 @@ description = "Browse Geminispace: follow links, go back, bookmark pages and kee
 weight = 4
 [extra]
 tag = "Gemini"
-screens = ["gemini.png"]
+screens = ["gemini-start.png", "gemini.png"]
 +++
 
 [Gemini](https://geminiprotocol.net/) is a small, text-first protocol: pages are plain **gemtext**, served over an encrypted connection, from **capsules** instead of sites. It needs Wi-Fi.

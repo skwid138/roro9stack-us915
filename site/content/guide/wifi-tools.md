@@ -3,6 +3,7 @@ title = "Wi-Fi tools"
 description = "See the networks around you, which Wi-Fi channels are busy, and follow one network's signal as you move."
 weight = 6
 [extra]
+screens = ["wifi-tools.png"]
 tag = "Wi-Fi tools"
 +++
 

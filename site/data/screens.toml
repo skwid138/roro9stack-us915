@@ -1,4 +1,6 @@
-# Real screenshots (the Debug Console's `screenshot` command, 240 x 135 pixels, shown at twice that).
+# Real screenshots (the Debug Console's `screenshot` command, 240 x 135 pixels, shown at twice that), all
+# in the default theme (roro9stack, dark) and from the same release. The home page shows every one
+# but those with `home = false`; a guide page shows those its `screens` names.
 [[screen]]
 file = "sweep.png"
 alt = "The LoRa Scanner's Sweep view: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -100, 863.2 MHz at -89 dBm"
@@ -11,7 +13,7 @@ caption = "LoRa Scanner, packets"
 
 [[screen]]
 file = "sky.png"
-alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, and a legend counting them: GPS 7 of 10, GLONASS 5 of 5, Galileo 1 of 1, BeiDou 4 of 5, 3D Fix"
+alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, and a legend counting them: GPS 10 of 12, GLONASS 4 of 4, Galileo 2 of 2, BeiDou 3 of 3, 3D Fix"
 caption = "GNSS, sky"
 
 [[screen]]
@@ -21,27 +23,27 @@ caption = "Gemini"
 
 [[screen]]
 file = "system.png"
-alt = "The System App's overview: Core 0 at 47 percent, Core 1 at 64 percent, memory 49 KB free, network, battery 97 percent, uptime, and a graph of both cores over two minutes"
+alt = "The System App's overview: Core 0 at 9 percent, Core 1 at 22 percent, memory 74 KB free, network, battery 100 percent, uptime, and a graph of both cores over two minutes"
 caption = "System"
 
 [[screen]]
 file = "notes.png"
-alt = "The Notes editor on shopping-list.txt, 66 bytes, saved: Shopping list, milk, and a longer line that wraps on the screen"
+alt = "The Notes editor on before-the-trip.txt, 113 bytes, saved: Before the trip, charge the Cardputer, the Heltec and its antenna, and a spare SD card, with the maps copied to it, a line that wraps on the screen"
 caption = "Notes"
 
 [[screen]]
 file = "storage.png"
-alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, updates and wifi, and a Maintenance row, with 7.3 GB free"
+alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, mesh, notes, pictures and screenshots, with 15 GB free"
 caption = "Storage"
 
 [[screen]]
 file = "update.png"
-alt = "The full-screen progress of a firmware update: Receiving v0.10.0, a bar at 28 percent"
-caption = "A firmware update"
+alt = "Settings, System, Firmware: Version v0.28.2, Status confirmed, Push to 172.16.42.25 port 3232, Latest release not checked yet, Older releases, and No .ota files in /updates"
+caption = "Settings, Firmware"
 
 [[screen]]
 file = "shell.png"
-alt = "The Shell after rm -f /gt2/*: the command in blue, then rm: 5 match /gt2/* and five lines rm: ok 1 files, above an empty input line"
+alt = "The Shell after ls /mesh: the command in blue, then the size, date and name of each file in the mesh's folder, and ls: end of /mesh, above an empty input line"
 caption = "Shell"
 
 [[screen]]
@@ -51,17 +53,17 @@ caption = "Storage, a picture"
 
 [[screen]]
 file = "share.png"
-alt = "The Storage App's Share screen: a QR code, the address 172.16.42.25, the code 825 132, Nothing asked yet, Not encrypted, and the key that stops sharing"
+alt = "The Storage App's Share screen: a QR code, the address 172.16.42.25, the code 246 853, Nothing asked yet, Not encrypted, and the key that stops sharing"
 caption = "Storage, sharing with a browser"
 
 [[screen]]
 file = "vpn.png"
-alt = "Settings, VPN: VPN On, Start with Wi-Fi On, Import /vpn/wg0.conf, Forget it; then It is up, heard 66 s ago, the server's address, and This device 10.9.0.2, through it everything. VPN shows in the Status Bar"
+alt = "Settings, VPN: VPN On, Start with Wi-Fi On, Import /vpn/wg0.conf, Forget it; then It is up, heard 2 s ago, the server home.twis.la port 6666, and This device 10.9.0.2, through it everything. VPN shows in the Status Bar"
 caption = "Settings, VPN"
 
 [[screen]]
 file = "ssh.png"
-alt = "The SSH App's list: a saved host, tester at 172.16.42.249 port 2222, then New connection and This device's key"
+alt = "The SSH App's list: two saved hosts, tester at 172.16.42.249 port 2222 and twisla at 172.16.42.73, then New connection and This device's key"
 caption = "SSH, the hosts"
 
 [[screen]]
@@ -71,7 +73,7 @@ caption = "SSH, a server met for the first time"
 
 [[screen]]
 file = "ssh-terminal.png"
-alt = "The SSH App's terminal showing top on a remote machine: uptime, tasks, memory, then a reverse-video header and five processes. SSH shows in the Status Bar"
+alt = "The SSH App's terminal showing top on a remote machine: uptime, tasks, memory, then a reverse-video header and eight processes. SSH shows in the Status Bar"
 caption = "SSH, top on another machine"
 
 [[screen]]
@@ -86,5 +88,72 @@ caption = "SSH, a server whose key changed"
 
 [[screen]]
 file = "help.png"
-alt = "The help panel over the Launcher: Keys: Launcher, up and down, Enter opens the App, then Everywhere: back, home, the arrows, Fn h for these keys and Fn p for a screenshot"
+alt = "The help panel over the Launcher: Keys: Launcher, the four arrows move, Enter opens the App, then Everywhere: back, home, the arrows, Fn h for these keys and Fn p for a screenshot"
 caption = "The help panel (Fn+h)"
+
+[[screen]]
+file = "mesh-channels.png"
+alt = "The Mesh App's channels, Sending: Public, highlighted, public; #roro-test, hashtag; roro-private, private; and @ twisla, a private conversation"
+caption = "Mesh, the channels"
+
+[[screen]]
+file = "mesh-channel.png"
+alt = "The Mesh App on the roro-private channel, Sending: messages from roro9 marked sent, among them Test from ble, and two replies from twisla, Yes, received and Let!s test 3. Queued messages (as typed), above an empty line to write in"
+caption = "Mesh, a channel"
+
+[[screen]]
+file = "irc.png"
+alt = "The IRC App on #roro9stack-test, buffer 3 of 3: Joined #roro9stack-test, then two lines from roro9, Screenshots for the site, from v0.28.2, and The default theme, everywhere this time, and an empty line to type in"
+caption = "IRC"
+
+[[screen]]
+file = "wifi-tools.png"
+alt = "Wi-Fi Tools' channel occupancy: 10 networks, quietest of 1, 6 and 11: channel 11, with a bar for each channel from 1 to 13, channel 6 the tallest"
+caption = "Wi-Fi Tools, the channels"
+
+[[screen]]
+file = "position.png"
+alt = "The GNSS App's position: 3D Fix, 19 of 21 satellites, latitude 50.86918 N, longitude 4.25360 E, locator JO20du, altitude 55 m, speed 0.1 km/h, HDOP 0.7 and the time in UTC"
+caption = "GNSS, position"
+home = false
+
+[[screen]]
+file = "compass.png"
+alt = "The GNSS App's compass: a dial with N, E, S and W, the heading unknown; North is not known: walk, or aim at the sun and press s; No target: t; m marks this place; and a level showing the device tilted"
+caption = "GNSS, compass"
+home = false
+
+[[screen]]
+file = "gemini-start.png"
+alt = "The Gemini App's start page: Gemini, your bookmarks and Saved Pages, then a few places to start, and a saved page from bbs.geminispace.org selected"
+caption = "Gemini, the start page"
+home = false
+
+[[screen]]
+file = "notes-list.png"
+alt = "The Notes App listing the 3 notes in /notes, each under its first line, with its date: Before the trip, test the new theme and new card"
+caption = "Notes, the list"
+home = false
+
+[[screen]]
+file = "games.png"
+alt = "The Games App: six icons in a row, Pong chosen on a filled tile, and under them Pong and its longest rally, 9"
+caption = "Games"
+home = false
+
+[[screen]]
+file = "tetris.png"
+alt = "Tetris in the Games App: a few pieces at the bottom of the well, the next piece shown on the right, score 0, best 56, lines 0, level 1"
+caption = "Games, Tetris"
+
+[[screen]]
+file = "settings.png"
+alt = "Settings, in five groups: This device, Display, GNSS and radio, Network and System"
+caption = "Settings"
+home = false
+
+[[screen]]
+file = "settings-display.png"
+alt = "Settings, Display: Brightness 100 percent, Dim after 30 s, Screen off after 1 min, Theme roro9stack, Light or dark: Dark, Launcher: Grid"
+caption = "Settings, Display"
+home = false

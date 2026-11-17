@@ -4,7 +4,7 @@ description = "Where you are, which satellites you can see, and a compass that l
 weight = 3
 [extra]
 tag = "GNSS"
-screens = ["sky.png"]
+screens = ["position.png", "sky.png", "compass.png"]
 +++
 
 GNSS needs the **Cap LoRa-1262**, an antenna with a view of the sky, and **Settings → GNSS and radio → GNSS** switched **On**. Otherwise the App says `GNSS is off` (or `paused`, when "Pause GNSS for LoRa" has put the receiver on standby while the radio listens). A first fix outdoors can take a while: the App says how long it has been searching.

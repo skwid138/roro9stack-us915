@@ -4,7 +4,7 @@ description = "Plain text notes on the SD card, with no save key: the editor sav
 weight = 7
 [extra]
 tag = "Notes"
-screens = ["notes.png"]
+screens = ["notes-list.png", "notes.png"]
 +++
 
 Notes are plain text files in `/notes` on the SD card. They are ordinary `.txt` files: you can read them on a computer too.
