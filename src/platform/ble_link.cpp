@@ -238,12 +238,15 @@ bool BleLink::send(const uint8_t* frame, size_t len) {
 
 void BleLink::loop() {
     if (!prune_.exchange(false)) return;
-    // One bonded phone (Q328): the one that just paired stays, the others go.
+    // One bonded phone (Q328): the one that just paired stays, the others go. The phone is known by its identity
+    // address, which pairing just gave: not the private one it connected with (peer_), or the new bond would go too.
+    ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(handle_.load(), &desc) != 0) return;
     ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
     int n = 0;
     if (ble_store_util_bonded_peers(peers, &n, CONFIG_BT_NIMBLE_MAX_BONDS) != 0) return;
     for (int i = 0; i < n; i++)
-        if (std::memcmp(peers[i].val, peer_, 6) != 0) ble_gap_unpair(&peers[i]);
+        if (ble_addr_cmp(&peers[i], &desc.peer_id_addr) != 0) ble_gap_unpair(&peers[i]);
 }
 
 std::string BleLink::bondedPhone() const {
