@@ -283,6 +283,23 @@ rows = [
 ]
 
 [[scope]]
+id = "mesh-room"
+title = "Mesh, a room (M6, Q339)"
+rows = [
+    ["type, Enter", "post it (Mesh: Sending)"],
+    ["alt ; .", "older, newer"],
+    ["ctrl l", "log in again, with a new password"],
+]
+
+[[scope]]
+id = "mesh-password"
+title = "Mesh, a room's password"
+rows = [
+    ["Enter", "log in: kept if the room says yes"],
+    ["`", "back"],
+]
+
+[[scope]]
 id = "mesh-nodes"
 title = "Mesh, the nodes"
 rows = [
@@ -297,7 +314,7 @@ id = "mesh-node"
 title = "Mesh, a node"
 rows = [
     ["; .", "scroll"],
-    ["m", "a private conversation with it"],
+    ["m", "a private conversation with it, or its room"],
     ["Enter", "back to the nodes"],
 ]
 
