@@ -125,11 +125,35 @@ const char* messageStateText(MessageState s) {
     return "";
 }
 
-// heardUtc  senderTimestamp  rssi  snr  hops|me  text
+namespace {
+
+// The state's word in the files (Q338): stable, unlike messageStateText's.
+const char* stateWord(MessageState s) {
+    switch (s) {
+        case MessageState::Sending: return "sending";
+        case MessageState::Sent: return "sent";
+        case MessageState::Delivered: return "delivered";
+        case MessageState::Failed: return "failed";
+        case MessageState::Repeated: return "repeated";
+        default: return "";
+    }
+}
+
+bool stateOfWord(const std::string& w, MessageState& out) {
+    for (MessageState s : {MessageState::Sending, MessageState::Sent, MessageState::Delivered, MessageState::Failed,
+                           MessageState::Repeated})
+        if (w == stateWord(s)) return out = s, true;
+    return false;
+}
+
+}  // namespace
+
+// heardUtc  senderTimestamp  rssi  snr  hops|me[:state]|=state  text
 std::string formatMessageLine(const ChannelMessage& m) {
-    char head[80];
+    char head[96];
     if (m.own)
-        std::snprintf(head, sizeof head, "%lu\t%lu\t0\t0.0\tme\t", (unsigned long)m.heardUtc, (unsigned long)m.senderTimestamp);
+        std::snprintf(head, sizeof head, "%lu\t%lu\t0\t0.0\tme:%s\t", (unsigned long)m.heardUtc,
+                      (unsigned long)m.senderTimestamp, stateWord(m.state));
     else
         std::snprintf(head, sizeof head, "%lu\t%lu\t%d\t%.1f\t%u\t", (unsigned long)m.heardUtc,
                       (unsigned long)m.senderTimestamp, m.rssi, m.snr, m.hops);
@@ -147,11 +171,14 @@ bool parseMessageLine(const std::string& line, uint8_t channel, ChannelMessage& 
     if (f.size() != 6) return false;
     long long heard, sent, rssi, hops = 0;
     ChannelMessage m;
-    m.own = f[4] == "me";
+    m.own = f[4] == "me" || f[4].rfind("me:", 0) == 0;
     if (!number(f[0], heard) || !number(f[1], sent) || !number(f[2], rssi) || !decimal(f[3], m.snr) ||
         (!m.own && !number(f[4], hops)))
         return false;
-    if (m.own) m.state = MessageState::Sent;
+    if (m.own) {
+        m.state = MessageState::Sent;  // a bare "me", from before Q338
+        if (f[4].size() > 3 && !stateOfWord(f[4].substr(3), m.state)) return false;
+    }
     m.channel = channel;
     m.heardUtc = static_cast<uint32_t>(heard);
     m.senderTimestamp = static_cast<uint32_t>(sent);
@@ -160,6 +187,39 @@ bool parseMessageLine(const std::string& line, uint8_t channel, ChannelMessage& 
     m.text = f[5];
     out = m;
     return true;
+}
+
+std::string formatStatusLine(const ChannelMessage& m, uint32_t nowUtc) {
+    char line[64];
+    std::snprintf(line, sizeof line, "%lu\t%lu\t0\t0.0\t=%s\t", (unsigned long)nowUtc, (unsigned long)m.senderTimestamp,
+                  stateWord(m.state));
+    return line;
+}
+
+bool parseStatusLine(const std::string& line, uint32_t& senderTimestamp, MessageState& state) {
+    std::vector<std::string> f = fields(line, 6);
+    long long sent;
+    if (f.size() != 6 || f[4].size() < 2 || f[4][0] != '=' || !number(f[1], sent)) return false;
+    if (!stateOfWord(f[4].substr(1), state)) return false;
+    senderTimestamp = static_cast<uint32_t>(sent);
+    return true;
+}
+
+void HistoryReader::line(const std::string& line) {
+    uint32_t sent;
+    MessageState state;
+    if (parseStatusLine(line, sent, state)) {
+        for (auto it = messages_.rbegin(); it != messages_.rend(); ++it)
+            if (it->own && it->senderTimestamp == sent) {
+                it->state = state;
+                break;
+            }
+        return;
+    }
+    ChannelMessage m;
+    if (!parseMessageLine(line, channel_, m)) return;
+    messages_.push_back(std::move(m));
+    if (messages_.size() > keep_) messages_.pop_front();
 }
 
 MessageHistory::MessageHistory(size_t channels, size_t perChannel, size_t maxBytes)
@@ -204,12 +264,14 @@ void MessageHistory::add(const ChannelMessage& m) {
     while (bytes_ > maxBytes_) dropOldest();
 }
 
-bool MessageHistory::update(uint32_t id, MessageState state) {
+bool MessageHistory::update(uint32_t id, MessageState state, const ChannelMessage** found, size_t* channel) {
     if (!id) return false;
-    for (auto& list : lists_)
-        for (ChannelMessage& m : list)
+    for (size_t c = 0; c < lists_.size(); ++c)
+        for (ChannelMessage& m : lists_[c])
             if (m.own && m.id == id) {
                 m.state = state;
+                if (found) *found = &m;
+                if (channel) *channel = c;
                 return true;
             }
     return false;
@@ -246,12 +308,14 @@ void DirectHistory::add(const uint8_t peer[32], const std::string& name, const C
         }
 }
 
-bool DirectHistory::update(uint32_t id, MessageState state) {
+bool DirectHistory::update(uint32_t id, MessageState state, const ChannelMessage** found, const Thread** thread) {
     if (!id) return false;
     for (Thread& t : threads_)
         for (ChannelMessage& m : t.messages)
             if (m.own && m.id == id) {
                 m.state = state;
+                if (found) *found = &m;
+                if (thread) *thread = &t;
                 return true;
             }
     return false;

@@ -82,7 +82,9 @@ void MeshService::enable(uint32_t nowMs) {
     restored_ = false;
     loadDone_ = false;
     loaded_.clear();
-    storage_.runJob([this]() { loadNodes(); });
+    loadedMessages_.clear();
+    std::vector<mesh::ChannelSpec> channels = node_->channels();
+    storage_.runJob([this, channels]() { loadNodes(channels); });
     radio_.listen(RadioService::Mesh, true);
     console.printf("mesh: listening (MeshCore)%s\n", keyed_ ? ", with this device's key" : ", receive only");
 }
@@ -187,7 +189,7 @@ void MeshService::applyChannels() {
 
 // nodes.log has a line per advert; the newest for each node wins, and the most recently heard of
 // them (as many as upstream's table holds) are given to the node.
-void MeshService::loadNodes() {
+void MeshService::loadNodes(const std::vector<mesh::ChannelSpec>& channels) {
     std::map<std::string, mesh::NodeRecord> found;
     File f = SD.open(kNodesFile, FILE_READ);
     if (f) {
@@ -226,7 +228,86 @@ void MeshService::loadNodes() {
     if (out.size() > MAX_CONTACTS) out.resize(MAX_CONTACTS);
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.heardUtc < b.heardUtc; });  // oldest first: upstream fills its table in order
     loaded_ = std::move(out);
+    loadHistory(channels, found);
     loadDone_.store(true, std::memory_order_release);
+}
+
+namespace {
+
+// The lines of a file's last `tail` bytes, in order, to `each`: a conversation's newest messages.
+void readTail(const std::string& path, size_t tail, const std::function<void(const std::string&)>& each) {
+    File f = SD.open(path.c_str(), FILE_READ);
+    if (!f) return;
+    size_t size = f.size();
+    bool partial = size > tail;
+    if (partial) f.seek(size - tail);
+    std::string line;
+    while (f.available()) {
+        int c = f.read();
+        if (c < 0) break;
+        if (c != '\n') {
+            if (line.size() < 400) line += static_cast<char>(c);
+            continue;
+        }
+        if (!partial) each(line);
+        partial = false;  // the first line of a tail is cut: skipped
+        line.clear();
+    }
+    f.close();
+}
+
+}  // namespace
+
+void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
+                              const std::map<std::string, mesh::NodeRecord>& known) {
+    constexpr size_t kTail = 12 * 1024;  // 50 messages of up to 160 bytes and their status lines, and room
+    std::vector<Restored> out;
+    for (size_t i = 0; i < channels.size(); ++i) {
+        mesh::HistoryReader reader(static_cast<uint8_t>(i), kPerChannel);
+        readTail(std::string(kFolder) + "/" + mesh::channelFileName(channels[i]), kTail,
+                 [&](const std::string& line) { reader.line(line); });
+        for (mesh::ChannelMessage& m : reader.messages()) {
+            Restored r;
+            r.channel = channels[i].name;
+            r.message = std::move(m);
+            out.push_back(std::move(r));
+        }
+    }
+    // The private conversations most recently written to, as many as are kept in RAM; each named by the
+    // node on the card whose key starts as its file's name.
+    std::vector<std::pair<time_t, std::string>> files;
+    File dir = SD.open(kFolder);
+    if (dir && dir.isDirectory()) {
+        for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
+            std::string name = e.name();
+            size_t slash = name.rfind('/');
+            if (slash != std::string::npos) name = name.substr(slash + 1);
+            if (name.size() == 15 && name.rfind("dm-", 0) == 0 && name.substr(11) == ".log")
+                files.emplace_back(e.getLastWrite(), name);
+            e.close();
+        }
+    }
+    if (dir) dir.close();
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if (files.size() > mesh::DirectHistory::kThreads) files.resize(mesh::DirectHistory::kThreads);
+    for (const auto& file : files) {
+        const mesh::NodeRecord* node = nullptr;
+        for (const auto& kv : known)
+            if (kv.first.compare(0, 8, file.second, 3, 8) == 0) node = &kv.second;
+        if (!node) continue;  // no node with that key on the card: its messages stay in the file
+        mesh::HistoryReader reader(0, kPerChannel);
+        readTail(std::string(kFolder) + "/" + file.second, kTail, [&](const std::string& line) { reader.line(line); });
+        for (mesh::ChannelMessage& m : reader.messages()) {
+            Restored r;
+            std::memcpy(r.peer, node->key, 32);
+            r.peerName = node->name;
+            r.message = std::move(m);
+            out.push_back(std::move(r));
+        }
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const Restored& a, const Restored& b) { return a.message.heardUtc < b.message.heardUtc; });
+    loadedMessages_ = std::move(out);
 }
 
 void MeshService::tick(uint32_t nowMs) {
@@ -261,6 +342,27 @@ void MeshService::tick(uint32_t nowMs) {
         if (!loaded_.empty()) console.printf("mesh: %u nodes from the card\n", (unsigned)loaded_.size());
         loaded_.clear();
         loaded_.shrink_to_fit();
+        // The history, oldest first, as it came: each channel by name (the list may have changed meanwhile).
+        std::vector<mesh::ChannelSpec> list = node_->channels();
+        size_t restored = 0;
+        for (Restored& r : loadedMessages_) {
+            if (r.channel.empty()) {
+                dms_.add(r.peer, r.peerName, r.message, false);
+                ++restored;
+                continue;
+            }
+            for (size_t i = 0; i < list.size() && i < history_.channels(); ++i)
+                if (list[i].name == r.channel) {
+                    r.message.channel = static_cast<uint8_t>(i);
+                    history_.add(r.message);
+                    ++restored;
+                    break;
+                }
+        }
+        if (restored) console.printf("mesh: %u messages from the card\n", (unsigned)restored);
+        loadedMessages_.clear();
+        loadedMessages_.shrink_to_fit();
+        ++revision_;
         restored_ = true;
     }
     // This start's advert (Q309): zero-hop, once Sending with a key and the time known.
@@ -416,7 +518,20 @@ void MeshService::onSendUpdate(const mesh::SendUpdate& update) {
                            : update.state == mesh::SendState::Delivered ? mesh::MessageState::Delivered
                            : update.state == mesh::SendState::Failed    ? mesh::MessageState::Failed
                                                                         : mesh::MessageState::Repeated;
-    if (history_.update(update.id, s) || dms_.update(update.id, s)) ++revision_;
+    // The new state on the card too (Q338), as a status line after the message's.
+    const mesh::ChannelMessage* m = nullptr;
+    size_t channel = 0;
+    const mesh::DirectHistory::Thread* thread = nullptr;
+    if (history_.update(update.id, s, &m, &channel)) {
+        ++revision_;
+        std::vector<mesh::ChannelSpec> list = node_->channels();
+        if (channel < list.size())
+            storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[channel]),
+                                mesh::formatStatusLine(*m, utc()));
+    } else if (dms_.update(update.id, s, &m, &thread)) {
+        ++revision_;
+        storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(thread->peer), mesh::formatStatusLine(*m, utc()));
+    }
     if (observer_) observer_->meshSendUpdate(update);
     if (echo_ || s == mesh::MessageState::Failed)
         console.printf("mesh: message %lu %s%s\n", (unsigned long)update.id, mesh::messageStateText(s),

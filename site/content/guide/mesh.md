@@ -82,6 +82,8 @@ Everything heard and sent goes to the SD card, in `/mesh/`, as **plain text**: `
 
 Without a card, or with a card over 90 % full, nothing is saved: the App says **not saved**, and keeps the newest messages in memory until the device restarts. The App shows the messages kept in memory, 50 a channel or conversation at most: older ones are on the card.
 
+**After a restart, the App reads its history back** from the card: the newest messages of each channel, and of the 8 private conversations last written to, with your own messages' states (sent, delivered, failed). Messages sent from the [MeshCore app](/guide/bluetooth/) are among them.
+
 When memory is short (the VPN, IRC and an SSH session all open, say), the mesh waits to start, and the App says **Waiting for memory**.
 
 ## In the Shell

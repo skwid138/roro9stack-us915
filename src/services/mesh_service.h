@@ -3,6 +3,7 @@
 #include <Print.h>
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -127,7 +128,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool storedIdentity(::mesh::LocalIdentity& out) const;
     void disable();
     void applyChannels();
-    void loadNodes();  // on the storage task
+    void loadNodes(const std::vector<mesh::ChannelSpec>& channels);  // on the storage task: the nodes, then the history
+    // The conversations' files read back (Q337), the nodes on the card naming each private one.
+    void loadHistory(const std::vector<mesh::ChannelSpec>& channels, const std::map<std::string, mesh::NodeRecord>& known);
     void readRadio();
 
     RadioService& radio_;
@@ -155,6 +158,13 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool echo_ = false;
     // Nodes read from the card, handed from the storage task to the main loop.
     std::vector<mesh::NodeRecord> loaded_;
+    struct Restored {  // a message read back from the card (Q337)
+        std::string channel;  // its channel's name, or "" for a private one
+        uint8_t peer[32];
+        std::string peerName;
+        mesh::ChannelMessage message;
+    };
+    std::vector<Restored> loadedMessages_;
     std::atomic<bool> loadDone_{false};
     bool restored_ = false;
     uint32_t lastTryMs_ = 0;

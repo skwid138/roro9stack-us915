@@ -178,21 +178,69 @@ void test_log_lines() {
     TEST_ASSERT_EQUAL_UINT32(1791575000, mb.senderTimestamp);
 }
 
-void test_own_messages_on_the_card() {  // M5: "me" where the hops go; the state isn't written
+void test_own_messages_on_the_card() {  // M5, and their state since Q338
     ChannelMessage m;
     m.own = true;
-    m.state = MessageState::Delivered;
+    m.state = MessageState::Sending;
     m.heardUtc = m.senderTimestamp = 1794320000;
     m.text = "roro9stack: hello";
     std::string line = formatMessageLine(m);
-    TEST_ASSERT_TRUE(line.find("\tme\t") != std::string::npos);
+    TEST_ASSERT_TRUE(line.find("\tme:sending\t") != std::string::npos);
     ChannelMessage back;
     TEST_ASSERT_TRUE(parseMessageLine(line, 2, back));
     TEST_ASSERT_TRUE(back.own);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Sending), static_cast<int>(back.state));
     TEST_ASSERT_EQUAL_STRING("roro9stack: hello", back.text.c_str());
+    // A line from before Q338: a bare "me", read as sent.
+    TEST_ASSERT_TRUE(parseMessageLine("1794320000\t1794320000\t0\t0.0\tme\tolder", 2, back));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Sent), static_cast<int>(back.state));
+    TEST_ASSERT_FALSE(parseMessageLine("1794320000\t1794320000\t0\t0.0\tme:lost\tx", 2, back));
+    // A later state: a status line, the message's timestamp and no text; not a message.
+    m.state = MessageState::Delivered;
+    std::string status = formatStatusLine(m, 1794320030);
+    uint32_t ts = 0;
+    MessageState st = MessageState::Received;
+    TEST_ASSERT_TRUE(parseStatusLine(status, ts, st));
+    TEST_ASSERT_EQUAL_UINT32(1794320000, ts);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Delivered), static_cast<int>(st));
+    TEST_ASSERT_FALSE(parseMessageLine(status, 2, back));
+    TEST_ASSERT_FALSE(parseStatusLine(line, ts, st));
     uint8_t peer[32] = {0x30, 0x62, 0xd5, 0xca};
     TEST_ASSERT_EQUAL_STRING("dm-3062d5ca.log", directFileName(peer).c_str());
     TEST_ASSERT_EQUAL_STRING("heard repeated", messageStateText(MessageState::Repeated));
+}
+
+void test_history_read_back() {  // Q337: the newest messages, own ones in their last state
+    HistoryReader r(3, 2);
+    ChannelMessage heard;
+    heard.heardUtc = heard.senderTimestamp = 100;
+    heard.text = "Bob: first";
+    r.line(formatMessageLine(heard));
+    ChannelMessage mine;
+    mine.own = true;
+    mine.state = MessageState::Sending;
+    mine.heardUtc = mine.senderTimestamp = 200;
+    mine.text = "hello";
+    r.line(formatMessageLine(mine));
+    mine.state = MessageState::Sent;
+    r.line(formatStatusLine(mine, 201));
+    heard.heardUtc = heard.senderTimestamp = 250;
+    heard.text = "Bob: hi";
+    r.line(formatMessageLine(heard));
+    mine.state = MessageState::Delivered;
+    r.line(formatStatusLine(mine, 260));
+    r.line("a cut line, garbage");
+    ChannelMessage other = mine;
+    other.senderTimestamp = 999;  // a status for a message no longer kept: nothing happens
+    other.state = MessageState::Failed;
+    r.line(formatStatusLine(other, 270));
+    std::deque<ChannelMessage>& got = r.messages();
+    TEST_ASSERT_EQUAL_size_t(2, got.size());  // the newest 2: "Bob: first" went
+    TEST_ASSERT_EQUAL_STRING("hello", got[0].text.c_str());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Delivered), static_cast<int>(got[0].state));
+    TEST_ASSERT_EQUAL_UINT8(3, got[0].channel);
+    TEST_ASSERT_EQUAL_STRING("Bob: hi", got[1].text.c_str());
+    TEST_ASSERT_FALSE(got[1].own);
 }
 
 void test_direct_history() {
@@ -566,6 +614,7 @@ int main() {
     RUN_TEST(test_log_lines);
     RUN_TEST(test_history_caps);
     RUN_TEST(test_own_messages_on_the_card);
+    RUN_TEST(test_history_read_back);
     RUN_TEST(test_direct_history);
     RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
