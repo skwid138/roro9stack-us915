@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Turns the Launcher's icons (assets/icons/<App id>.png) into C arrays: src/ui/icons.h and icons.cpp.
+"""Turns the Launcher's icons (assets/icons/<App id>.png, folder-<id>.png) into C arrays: src/ui/icons.h and icons.cpp.
 
-An icon is 32 x 32 and one colour: a pixel is drawn where the picture is light and opaque, and left
+An icon is 16 x 16 and one colour, drawn at twice that (32 pixels) or three times (48, the Launcher's
+tiles, docs/milestones/U2.md Q367): a pixel is drawn where the picture is light and opaque, and left
 alone where it is dark or transparent. Any image editor's PNG will do (grey, RGB, palette, with or
 without alpha, 1 or 8 bits a channel, not interlaced). Run this after changing a picture:
 
@@ -16,7 +17,7 @@ import zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SOURCE = os.path.join(ROOT, "assets", "icons")
-SIZE = 32
+SIZE = 16
 
 
 def read_png(path):
@@ -82,8 +83,9 @@ def main():
     names = sorted(f[:-4] for f in os.listdir(SOURCE) if f.endswith(".png"))
     header = ["// Made by scripts/make_icons.py from assets/icons/*.png: change the pictures, not this file.", "#pragma once", "",
               "#include <cstdint>", "", "namespace roro::icons {", "",
-              "// One bit a pixel, the leftmost first, a row after another: what Canvas::drawBitmap takes.",
-              f"constexpr int kSize = {SIZE};", ""]
+              "// One bit a pixel, the leftmost first, a row after another, on a grid of kGrid x kGrid;",
+              "// widgets::icon() draws one at a scale: kSize pixels at 2, kLarge at 3.",
+              f"constexpr int kGrid = {SIZE};", "constexpr int kSize = 2 * kGrid;", "constexpr int kLarge = 3 * kGrid;", ""]
     body = ["// Made by scripts/make_icons.py from assets/icons/*.png: change the pictures, not this file.", '#include "icons.h"', "",
             "namespace roro::icons {", ""]
     for name in names:

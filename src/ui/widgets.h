@@ -52,6 +52,9 @@ MeasureText bodyMeasure(Canvas& canvas);
 
 // `text` as it is if it fits in `width` pixels in the current font, else cut and ended with "..".
 std::string fitText(Canvas& c, const std::string& text, int width);
+
+// An icon of ui/icons.h at its top-left corner, each of its pixels a square of `scale` (2: icons::kSize).
+void icon(Canvas& c, int x, int y, const uint8_t* bits, int scale, uint16_t color);
 void statusBar(Canvas& c, const StatusInfo& info);
 
 // A selectable list; `label(i)` gives row i's text and `value(i)`, if given, a right-aligned value.

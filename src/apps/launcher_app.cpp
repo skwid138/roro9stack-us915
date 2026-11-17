@@ -95,35 +95,54 @@ void LauncherApp::draw(Canvas& c) {
 
 void LauncherApp::drawGrid(Canvas& c) {
     using namespace theme;
-    auto& apps = entries_;
     int selected = grid_.selected();
+    c.setFont(&fonts::bold);
     for (int row = 0; row < kRows; ++row) {
         for (int col = 0; col < kCols; ++col) {
             int i = (grid_.firstVisibleRow() + row) * kCols + col;
-            if (i >= static_cast<int>(apps.size())) break;
+            if (i >= static_cast<int>(entries_.size())) break;
+            const LauncherEntry& e = entries_[i];
             int x = kContent.x + col * kTileW, y = kContent.y + row * kTileH;
-            int ix = x + (kTileW - icons::kSize) / 2, iy = y + (kTileH - icons::kSize) / 2;
+            int ix = x + 6, iy = y + (kTileH - icons::kLarge) / 2;
             // As on the website: cyan on black, and the chosen one on a cyan tile with notched corners,
             // in the Status Bar's slate.
             uint16_t ink = i == selected ? kFaint : kAccent;
             if (i == selected) {
-                int tx = ix - 6, tw = icons::kSize + 12;
-                c.fillRect(tx + 4, y, tw - 8, kTileH, kAccent);
-                c.fillRect(tx + 2, y + 2, tw - 4, kTileH - 4, kAccent);
-                c.fillRect(tx, y + 4, tw, kTileH - 8, kAccent);
+                int tx = x + 2, tw = kTileW - 4, ty = y + 1, th = kTileH - 2;
+                c.fillRect(tx + 4, ty, tw - 8, th, kAccent);
+                c.fillRect(tx + 2, ty + 2, tw - 4, th - 4, kAccent);
+                c.fillRect(tx, ty + 4, tw, th - 8, kAccent);
             }
-            if (apps[i].icon()) {
-                c.drawBitmap(ix, iy, apps[i].icon(), icons::kSize, icons::kSize, ink);
-            } else {  // an App without a picture: its first letter, framed
-                c.drawRect(ix + 2, iy + 2, icons::kSize - 4, icons::kSize - 4, ink);
+            if (e.icon()) {
+                widgets::icon(c, ix, iy, e.icon(), 3, ink);
+            } else {  // one without a picture: its first letter, framed
+                c.drawRect(ix + 3, iy + 3, icons::kLarge - 6, icons::kLarge - 6, ink);
                 c.setFont(&fonts::large);
                 c.setTextColor(ink);
                 c.setTextDatum(middle_center);
-                c.drawString(std::string(1, apps[i].title()[0]).c_str(), ix + icons::kSize / 2, iy + icons::kSize / 2);
+                c.drawString(std::string(1, e.title()[0]).c_str(), ix + icons::kLarge / 2, iy + icons::kLarge / 2);
+                c.setFont(&fonts::bold);
             }
             if (badges_ & (1u << i)) {  // a square dot on the icon's corner, with a margin to stand out from it
-                c.fillRect(ix + icons::kSize - 6, iy - 1, 10, 10, i == selected ? kAccent : kBackground);
-                c.fillRect(ix + icons::kSize - 4, iy + 1, 6, 6, kWarning);
+                c.fillRect(ix + icons::kLarge - 6, iy - 1, 10, 10, i == selected ? kAccent : kBackground);
+                c.fillRect(ix + icons::kLarge - 4, iy + 1, 6, 6, kWarning);
+            }
+            // The name beside the icon, on two lines at its first space when it is too wide for one.
+            int tx = ix + icons::kLarge + 6, tw = x + kTileW - 4 - tx;
+            std::string name = e.title(), second;
+            size_t space = name.find(' ');
+            if (c.textWidth(name.c_str()) > tw && space != std::string::npos) {
+                second = name.substr(space + 1);
+                name.resize(space);
+            }
+            c.setTextColor(i == selected ? kFaint : kText);
+            c.setTextDatum(middle_left);
+            int mid = y + kTileH / 2;
+            if (second.empty()) {
+                c.drawString(widgets::fitText(c, name, tw).c_str(), tx, mid);
+            } else {
+                c.drawString(widgets::fitText(c, name, tw).c_str(), tx, mid - kLineHeight / 2);
+                c.drawString(widgets::fitText(c, second, tw).c_str(), tx, mid + kLineHeight / 2);
             }
         }
     }
@@ -131,12 +150,6 @@ void LauncherApp::drawGrid(Canvas& c) {
     if (grid_.rows() > kRows) {
         int h = kRows * kTileH, barH = h * kRows / grid_.rows();
         c.fillRect(kContent.x + kContent.w - 2, kContent.y + (h - barH) * grid_.firstVisibleRow() / (grid_.rows() - kRows), 2, barH, kMuted);
-    }
-    if (selected >= 0) {
-        c.setFont(&fonts::bold);
-        c.setTextColor(kText);
-        c.setTextDatum(top_center);
-        c.drawString(apps[selected].title(), kContent.x + kContent.w / 2, kContent.y + kRows * kTileH + 1);
     }
     c.setTextDatum(top_left);
 }

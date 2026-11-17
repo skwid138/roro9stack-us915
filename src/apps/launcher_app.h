@@ -13,7 +13,7 @@
 
 namespace roro {
 
-// Home screen: the folders as a grid of icons, with the selected one's name under it, or as a list
+// Home screen: the folders as a grid of large icons, each with its name, or as a list
 // of names (Settings > Display > Launcher); a folder shows its Apps the same way (docs/milestones/U2.md).
 // Select opens one, Back leaves a folder. An App with something going on has a dot on its tile, and
 // so has its folder (App::badge, issue #9). Each level remembers its choice while the device is on.
@@ -28,8 +28,9 @@ class LauncherApp : public App {
     void help(std::vector<KeyHelp>& out) const override { keys::add(out, keys::kLauncher); }
 
    private:
-    static constexpr int kCols = 4, kRows = 3;
-    static constexpr int kTileW = theme::kWidth / kCols, kTileH = 36;
+    // Four tiles a screen, each a large icon with its name beside it (docs/milestones/U2.md, Q365, Q366).
+    static constexpr int kCols = 2, kRows = 2;
+    static constexpr int kTileW = theme::kWidth / kCols, kTileH = theme::kContent.h / kRows;
 
     bool asList() const { return settings_ && settings_->getBool(Setting::LauncherList); }
     uint32_t badges() const;  // one bit a tile
