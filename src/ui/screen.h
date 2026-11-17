@@ -14,6 +14,7 @@ class Screen {
     struct Question {
         std::string title, message;
         const DialogModel* dialog;
+        std::string big = {};  // under the message, large: a PIN to copy (Q322)
     };
     void render(AppManager& apps, const StatusInfo& status, const Toast* toast, const Question* question = nullptr);
     // Takes over the screen while a Firmware Update is received or about to restart.

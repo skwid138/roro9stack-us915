@@ -1837,8 +1837,8 @@ static void loopPass() {
         autoRedraw = false;
         if (pinDialog) {
             std::string pin = std::to_string(pinShown);
-            Screen::Question question{"Pair with the phone", "Type this PIN on the phone: " + pin.substr(0, 3) + " " + pin.substr(3),
-                                      pinDialog.get()};
+            Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", pinDialog.get(),
+                                      pin.substr(0, 3) + " " + pin.substr(3)};
             screen.render(*apps, status, toast, &question);
         } else if (autoDialog) {
             Screen::Question question{"Update to " + autoUpdate.tag() + "?",

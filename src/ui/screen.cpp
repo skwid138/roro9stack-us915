@@ -31,7 +31,7 @@ void Screen::render(AppManager& apps, const StatusInfo& status, const Toast* toa
     canvas_.setClipRect(area.x, area.y, area.w, area.h);
     app.draw(canvas_);
     if (apps.help().isOpen()) widgets::help(canvas_, apps.help());  // over the App, under the Status Bar
-    if (question) widgets::dialog(canvas_, question->title, question->message, *question->dialog);
+    if (question) widgets::dialog(canvas_, question->title, question->message, *question->dialog, question->big);
     canvas_.clearClipRect();
     widgets::statusBar(canvas_, status);
     if (toast) widgets::toast(canvas_, *toast);
