@@ -75,6 +75,7 @@ class BleLink {
     uint8_t peer_[6] = {};
     void* queue_ = nullptr;  // QueueHandle_t
     void* tx_ = nullptr;     // BLECharacteristic*
+    void* server_ = nullptr;  // BLEServer*
     Stats stats_;
     std::atomic<int> diag_[static_cast<size_t>(Diag::kCount)] = {{-1}, {-1}};
 };
