@@ -47,6 +47,7 @@ Inside a group, move with the arrows. On a toggle, a choice or a slider, left an
 |---|---|
 | **Wi-Fi** | The page below |
 | **VPN** | A WireGuard tunnel: its switch, "Start with Wi-Fi", and importing its configuration from the card. See [VPN](/guide/vpn/) |
+| **Bluetooth** | For the MeshCore app on a phone: the switch (on takes a restart), the paired phone, and forgetting it. See [Bluetooth](/guide/bluetooth/) |
 
 ### System
 

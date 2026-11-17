@@ -50,13 +50,14 @@ A strip at the top of every screen: the name of the App on the left, and on the 
 
 | Shows | Means |
 |---|---|
-| the time | The clock, once Wi-Fi or a GNSS fix has set it |
+| the time | The clock, once Wi-Fi, a GNSS fix or the [MeshCore app](/guide/bluetooth/) has set it |
 | `[3]` | Unread IRC messages that mention you, or private ones |
 | `97%` | The battery (in the warning colour at 15% and under) |
 | `SD` | A card is in; the warning colour at 80% full |
 | bars and `W` | Wi-Fi connected, with its signal; `W?` is searching; `MON` is the Wi-Fi radio in its monitoring mode, which pauses IRC |
 | `SSH` | An [SSH session](/guide/ssh/) is open, whatever App is in front |
 | `VPN` | The [WireGuard tunnel](/guide/vpn/) is wanted; brighter once the server has answered |
+| `B` | [Bluetooth](/guide/bluetooth/) is on, waiting for the phone; bright while the MeshCore app is connected |
 | `DBG` | The Debug Console is switched on (Settings → System → Debug Console); brighter while a PC is connected to it |
 | `REC` | A GNSS Track is being recorded |
 | `CAP` | A LoRa capture is being recorded |

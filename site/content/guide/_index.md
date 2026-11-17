@@ -12,6 +12,8 @@ This guide says what the firmware does **today** and nothing else. Start with th
 
 **Three things work on every screen:** <kbd>Fn</kbd> + <kbd>h</kbd> for the keys, <kbd>Fn</kbd> + <kbd>p</kbd> for a screenshot, and <kbd>Fn</kbd> + <kbd>`</kbd> to go back to the Launcher.
 
+**The MeshCore app on a phone can drive the mesh too**, over [Bluetooth](/guide/bluetooth/): the same node, its nodes, channels and messages, on the phone.
+
 **Three things keep running when you leave their App:** IRC stays connected, an [SSH](/guide/ssh/) session stays open, and the [mesh](/guide/mesh/) keeps listening.
 
 Looking for a recipe or a quick answer? There are [how-tos](/howto/) and a [FAQ](/faq/).
