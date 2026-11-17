@@ -89,7 +89,7 @@ class CompanionService : public Service, private companion::Device, private comp
     BleLink link_;
     bool wasReady_ = false;
     BleLink::State loggedState_ = BleLink::State::Off;
-    int loggedDiag_[static_cast<size_t>(BleLink::Diag::kCount)] = {-1, -1, -1, -1};
+    int loggedDiag_[static_cast<size_t>(BleLink::Diag::kCount)] = {-1, -1};
     std::string startError_;
     // Frames for the phone, sent one at a time: NimBLE has 8 buffers, and a burst would run out.
     static constexpr size_t kOutQueue = 8;

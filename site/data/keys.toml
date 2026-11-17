@@ -744,6 +744,15 @@ rows = [
 ]
 
 [[scope]]
+id = "bluetooth"
+title = "Settings, Bluetooth"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "switch, or forget the phone"],
+    [", /", "switch Bluetooth on or off"],
+]
+
+[[scope]]
 id = "demo"
 title = "The widget demo"
 rows = [

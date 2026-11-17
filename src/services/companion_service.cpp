@@ -123,14 +123,14 @@ void CompanionService::tick(uint32_t nowMs) {
     }
 }
 
-// Each step of a phone's connection and pairing, as it happens (M6 step 3, pairing being debugged).
+// Each step of a phone's connection and pairing, as it happens: what to read when a phone won't pair.
 void CompanionService::logLink() {
     BleLink::State st = link_.state();
     if (st != loggedState_) {
         loggedState_ = st;
         console.printf("bluetooth: %s, free heap %u\n", stateText(st), (unsigned)ESP.getFreeHeap());
     }
-    static const char* const kNames[] = {"passkey action", "pairing status", "encryption status", "disconnect reason"};
+    static const char* const kNames[] = {"encryption status", "disconnect reason"};
     for (size_t i = 0; i < static_cast<size_t>(BleLink::Diag::kCount); i++) {
         int v = link_.diag(static_cast<BleLink::Diag>(i));
         if (v != loggedDiag_[i]) {
@@ -354,8 +354,7 @@ void CompanionService::printStatus(Print& out) const {
                (unsigned long)s.connects.load(), (unsigned long)s.pairings.load(), (unsigned long)s.pairingsFailed.load(),
                (unsigned long)s.framesIn.load(), (unsigned long)s.framesOut.load(), (unsigned long)s.droppedIn.load(),
                (unsigned long)outDropped_);
-    out.printf("bluetooth: last passkey action %d, pairing status %d, encryption status %d, disconnect reason %d\n",
-               link_.diag(BleLink::Diag::PasskeyAction), link_.diag(BleLink::Diag::PairingComplete),
+    out.printf("bluetooth: last encryption status %d, disconnect reason %d (NimBLE's codes)\n",
                link_.diag(BleLink::Diag::EncChange), link_.diag(BleLink::Diag::Disconnect));
     out.printf("bluetooth: app protocol v%u; %lu commands, %lu refused; %u messages waiting for it (%lu dropped)\n",
                (unsigned)session_->companion.appVersion(), (unsigned long)c.framesIn, (unsigned long)c.refused,

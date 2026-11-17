@@ -52,8 +52,8 @@ class BleLink {
     };
     const Stats& stats() const { return stats_; }
 
-    // The last of each GAP event pairing goes through, with its code (-1: none yet): for `ble status`.
-    enum class Diag : uint8_t { PasskeyAction, PairingComplete, EncChange, Disconnect, kCount };
+    // The last encryption's status and the last disconnection's reason, NimBLE's codes (-1: none yet): for the log.
+    enum class Diag : uint8_t { EncChange, Disconnect, kCount };
     void noteDiag(Diag d, int code) { diag_[static_cast<size_t>(d)] = code; }
     int diag(Diag d) const { return diag_[static_cast<size_t>(d)].load(); }
 
@@ -76,7 +76,7 @@ class BleLink {
     void* queue_ = nullptr;  // QueueHandle_t
     void* tx_ = nullptr;     // BLECharacteristic*
     Stats stats_;
-    std::atomic<int> diag_[static_cast<size_t>(Diag::kCount)] = {{-1}, {-1}, {-1}, {-1}};
+    std::atomic<int> diag_[static_cast<size_t>(Diag::kCount)] = {{-1}, {-1}};
 };
 
 }  // namespace roro

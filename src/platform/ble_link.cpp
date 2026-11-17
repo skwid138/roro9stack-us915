@@ -34,13 +34,12 @@ struct Frame {
 
 BleLink* active = nullptr;  // the one NimBLE calls back
 
-// What the library's own handler logs but doesn't pass on (its logs aren't built in): why a pairing failed.
+// How the last encryption and the last link ended, which the library logs but doesn't pass on (its logs aren't
+// built in). NimBLE gives listeners neither the passkey nor the pairing's end: those go to the connection only.
 ble_gap_event_listener listener;
 int onGapEvent(ble_gap_event* event, void*) {
     if (!active) return 0;
     switch (event->type) {
-        case BLE_GAP_EVENT_PASSKEY_ACTION: active->noteDiag(BleLink::Diag::PasskeyAction, event->passkey.params.action); break;
-        case BLE_GAP_EVENT_PARING_COMPLETE: active->noteDiag(BleLink::Diag::PairingComplete, event->pairing_complete.status); break;
         case BLE_GAP_EVENT_ENC_CHANGE: active->noteDiag(BleLink::Diag::EncChange, event->enc_change.status); break;
         case BLE_GAP_EVENT_DISCONNECT: active->noteDiag(BleLink::Diag::Disconnect, event->disconnect.reason); break;
         default: break;
