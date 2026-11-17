@@ -273,6 +273,109 @@ void test_an_app_command_is_its_id_with_a_capital() {
     TEST_ASSERT_NULL(f.manager.byCommand("Nope"));
 }
 
+// The folders (docs/milestones/U2.md)
+struct Folders {
+    std::vector<std::string> log;
+    FakeApp launcher{&log, "launcher"};
+    FakeApp mesh{&log, "mesh"}, lora{&log, "lora"}, shell{&log, "shell"}, games{&log, "games"}, demo{&log, "demo"};
+    AppManager manager{launcher};
+
+    Folders() {
+        manager.registerFolder({"radio", "Radio"});
+        manager.registerFolder({"system", "System"});
+        manager.registerFolder({"empty", "Empty"});
+        manager.registerApp({"games", "Games", false, &games});
+        manager.registerApp({"mesh", "Mesh", false, &mesh, nullptr, "radio"});
+        manager.registerApp({"shell", "Shell", false, &shell, nullptr, "system"});
+        manager.registerApp({"lora", "LoRa", false, &lora, nullptr, "radio"});
+        manager.registerApp({"demo", "Demo", true, &demo, nullptr, "radio"});
+        manager.begin();
+        log.clear();
+    }
+    std::string titles() {
+        std::string out;
+        for (auto& e : manager.entries()) out += std::string(out.empty() ? "" : ",") + e.title();
+        return out;
+    }
+    void key(Key k) { manager.handleKey(KeyEvent::of(k)); }
+};
+
+void test_the_top_level_lists_the_folders_then_the_apps_outside_any() {
+    Folders f;
+    TEST_ASSERT_EQUAL_STRING("Radio,System,Games", f.titles().c_str());  // no empty folder
+    TEST_ASSERT_NULL(f.manager.foregroundTitle());
+}
+
+void test_a_folder_lists_its_visible_apps_and_names_the_screen() {
+    Folders f;
+    TEST_ASSERT_TRUE(f.manager.enterFolder("radio"));
+    TEST_ASSERT_EQUAL_STRING("Mesh,LoRa", f.titles().c_str());
+    TEST_ASSERT_EQUAL_STRING("Radio", f.manager.foregroundTitle());
+    TEST_ASSERT_EQUAL_STRING("enter launcher", f.log.back().c_str());  // the Launcher shows it again
+    TEST_ASSERT_TRUE(f.manager.takeRedraw());
+    TEST_ASSERT_FALSE(f.manager.enterFolder("nope"));
+}
+
+void test_a_folder_has_a_dot_when_any_of_its_apps_has_one() {
+    struct Badged : FakeApp {
+        using FakeApp::FakeApp;
+        bool badge() const override { return on; }
+        bool on = false;
+    };
+    std::vector<std::string> log;
+    FakeApp launcher(&log, "launcher");
+    Badged a(&log, "a"), b(&log, "b");
+    AppManager m(launcher);
+    m.registerFolder({"f", "F"});
+    m.registerApp({"a", "A", false, &a, nullptr, "f"});
+    m.registerApp({"b", "B", false, &b, nullptr, "f"});
+    TEST_ASSERT_FALSE(m.entries()[0].badge());
+    b.on = true;
+    TEST_ASSERT_TRUE(m.entries()[0].badge());
+}
+
+void test_back_from_an_app_returns_to_its_folder_with_it_chosen() {
+    Folders f;
+    f.manager.open("lora");  // as from a command: the top level was showing
+    f.key(Key::Back);
+    TEST_ASSERT_EQUAL_PTR(&f.launcher, &f.manager.foreground());
+    TEST_ASSERT_EQUAL_STRING("Radio", f.manager.openFolder()->title);
+    const AppInfo* back = f.manager.takeReturning();
+    TEST_ASSERT_NOT_NULL(back);
+    TEST_ASSERT_EQUAL_STRING("lora", back->id);
+    TEST_ASSERT_NULL(f.manager.takeReturning());  // once
+}
+
+void test_back_from_an_app_outside_any_folder_returns_to_the_top_level() {
+    Folders f;
+    f.manager.enterFolder("radio");
+    f.manager.open("games");
+    f.key(Key::Back);
+    TEST_ASSERT_NULL(f.manager.openFolder());
+}
+
+void test_home_returns_to_the_top_level_from_an_app_or_a_folder() {
+    Folders f;
+    f.manager.enterFolder("radio");
+    f.manager.open("mesh");
+    f.key(Key::Home);
+    TEST_ASSERT_EQUAL_PTR(&f.launcher, &f.manager.foreground());
+    TEST_ASSERT_NULL(f.manager.openFolder());
+    f.manager.enterFolder("system");
+    f.log.clear();
+    f.key(Key::Home);
+    TEST_ASSERT_NULL(f.manager.openFolder());
+    TEST_ASSERT_EQUAL_STRING("enter launcher", f.log.back().c_str());
+}
+
+void test_leaving_a_folder_shows_the_top_level() {
+    Folders f;
+    f.manager.enterFolder("radio");
+    f.manager.leaveFolder();
+    TEST_ASSERT_NULL(f.manager.openFolder());
+    TEST_ASSERT_EQUAL_STRING("Radio,System,Games", f.titles().c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_launcher_is_in_foreground_after_begin);
@@ -297,5 +400,12 @@ int main() {
     RUN_TEST(test_help_works_in_a_modal_app_and_closes_when_the_app_changes);
     RUN_TEST(test_the_help_panel_scrolls_within_its_rows);
     RUN_TEST(test_an_app_command_is_its_id_with_a_capital);
+    RUN_TEST(test_the_top_level_lists_the_folders_then_the_apps_outside_any);
+    RUN_TEST(test_a_folder_lists_its_visible_apps_and_names_the_screen);
+    RUN_TEST(test_a_folder_has_a_dot_when_any_of_its_apps_has_one);
+    RUN_TEST(test_back_from_an_app_returns_to_its_folder_with_it_chosen);
+    RUN_TEST(test_back_from_an_app_outside_any_folder_returns_to_the_top_level);
+    RUN_TEST(test_home_returns_to_the_top_level_from_an_app_or_a_folder);
+    RUN_TEST(test_leaving_a_folder_shows_the_top_level);
     return UNITY_END();
 }

@@ -76,7 +76,7 @@ void ShellApp::enter(const std::string& line) {
     bool secret = (startsWith(line, "debug token ") && line != "debug token new") || startsWith(line, "mesh key import ");
     if (!secret) history_.add(line);
     scroll_ = 0;
-    if (line == "quit" || line == "exit") return apps_.home();
+    if (line == "quit" || line == "exit") return apps_.back();
     if (line == "clear") return log_.clear();
     // Q209: `rm` as Unix has it, with a question where Unix has none, since a slip of the finger is
     // a key away here. A file, or a folder with something in it, is asked about unless -f says not

@@ -49,7 +49,7 @@ inline constexpr KeyHelp kText[] = {
 // launcher: The Launcher
 inline constexpr KeyHelp kLauncher[] = {
     {"; . , /", "move"},
-    {"Enter", "open the App"},
+    {"Enter", "open"},
 };
 
 // setup: Setup, a step

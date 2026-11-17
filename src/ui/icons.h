@@ -9,6 +9,10 @@ namespace roro::icons {
 constexpr int kSize = 32;
 
 extern const uint8_t asteroids[128];  // asteroids.png
+extern const uint8_t folder_files[128];  // folder-files.png
+extern const uint8_t folder_network[128];  // folder-network.png
+extern const uint8_t folder_radio[128];  // folder-radio.png
+extern const uint8_t folder_system[128];  // folder-system.png
 extern const uint8_t games[128];  // games.png
 extern const uint8_t gemini[128];  // gemini.png
 extern const uint8_t gnss[128];  // gnss.png
