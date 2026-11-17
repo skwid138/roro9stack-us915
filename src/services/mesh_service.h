@@ -30,6 +30,7 @@ class MeshObserver {
     virtual void meshNode(const mesh::NodeRecord& node) { (void)node; }
     virtual void meshPathUpdated(const uint8_t key[32]) { (void)key; }
     virtual void meshSendUpdate(const mesh::SendUpdate& update) { (void)update; }
+    virtual void meshLogin(const mesh::LoginResult& result) { (void)result; }  // M6, Q339
 };
 
 // The MeshCore mesh, listening (docs/milestones/M4.md, ADR 0011). While Settings > Mesh is on (the
@@ -92,6 +93,16 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool setFavourite(const uint8_t key[32], bool on) { return node_ && node_->setFavourite(key, on); }
     bool forget(const uint8_t key[32]);  // until its next advert
     bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
+
+    // Rooms, as a client (M6, Q339–Q342). A room's posts come as private messages from it, "author: text".
+    enum class RoomState : uint8_t { Out, LoggingIn, In, Refused };
+    RoomState roomState(const uint8_t key[32]) const;  // since the mesh started
+    bool roomPasswordKept(const uint8_t key[32]) const;
+    // Logs in with `password`, or with the one kept for the room when it's empty: "" when it's on its way,
+    // otherwise why not. A yes keeps the password (Q341).
+    std::string login(const uint8_t key[32], const std::string& password = "");
+    void forgetRoomPassword(const uint8_t key[32]);
+    void logout(const uint8_t key[32]);  // forgotten here as logged in; the room keeps its own list
     void setObserver(MeshObserver* observer) { observer_ = observer; }
     int totalUnread() const;
     void viewing(int channel);  // -1: none
@@ -120,6 +131,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void onDirectMessage(const mesh::DirectMessage& message) override;
     void onSendUpdate(const mesh::SendUpdate& update) override;
     void onPathUpdated(const uint8_t key[32]) override;
+    void onLogin(const mesh::LoginResult& result) override;
+    std::string authorName(const uint8_t prefix[4]) const;  // a room post's author: from the node list, or hex
     std::string sendable() const;  // "" when a message can go now
     void notify(const std::string& text);
 
@@ -171,6 +184,13 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool short_ = false;  // the last try found too little memory: said once, retried quietly
     bool keyed_ = false;  // the node runs with the device's own key
     MeshObserver* observer_ = nullptr;
+    struct Room {
+        uint8_t key[32];
+        RoomState state;
+        std::string password;  // the one a login is trying, until it's answered
+    };
+    std::vector<Room> rooms_;  // those logged in to, or tried, since the mesh started
+    Room* roomOf(const uint8_t key[32]);
 };
 
 }  // namespace roro

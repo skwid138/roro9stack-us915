@@ -38,6 +38,9 @@ enum Cmd : uint8_t {
     kDeviceQuery = 22,
     kExportPrivateKey = 23,
     kImportPrivateKey = 24,
+    kSendLogin = 26,
+    kHasConnection = 28,
+    kLogout = 29,
     kGetContactByKey = 30,
     kGetChannel = 31,
     kSetChannel = 32,
@@ -69,6 +72,8 @@ enum Push : uint8_t {
     kPushPathUpdated = 0x81,
     kPushSendConfirmed = 0x82,
     kPushMsgWaiting = 0x83,
+    kPushLoginSuccess = 0x85,
+    kPushLoginFail = 0x86,
 };
 
 // Byte 1 of an error reply.
@@ -136,6 +141,11 @@ class Device {
     // The last advert's path of the node whose key starts with these 7 bytes; false if none was heard.
     virtual bool advertPath(const uint8_t prefix[7], AdvertPath& out) = 0;
     virtual Err setFavourite(const uint8_t key[32], bool on) = 0;  // a node's, kept on the list when it's full (Q336)
+    // Rooms (M6, Q339): a login on its way (its answer comes by loginResult()), whether one let us in,
+    // and forgetting that it did.
+    virtual Err login(const uint8_t key[32], const std::string& password, Sending& out) = 0;
+    virtual bool loggedIn(const uint8_t key[32]) = 0;
+    virtual void logout(const uint8_t key[32]) = 0;
     virtual Err resetPath(const uint8_t key[32]) = 0;
     virtual ChannelSlot channel(size_t index) = 0;  // index < kMaxChannels; an unused one has no name
     virtual Err setChannel(size_t index, const ChannelSlot& slot) = 0;  // no name: the channel is left
@@ -164,6 +174,10 @@ struct Received {
     uint8_t pathLen = kPathUnknown;  // came by flood: the hops it took; direct: kPathUnknown
     uint32_t timestamp = 0;  // by the sender's clock
     float snr = 0;
+    // A room's post (Q339): the sender is the room, `author` the first 4 bytes of who wrote it; the app
+    // gets it as signed (txt_type 2), the author before the text.
+    bool roomPost = false;
+    uint8_t author[4] = {};
     std::string text;  // a channel one as sent: "Name: what they wrote"
 };
 
@@ -187,6 +201,7 @@ class Companion {
     void advertHeard(const uint8_t key[32]);  // a contact's advert: the app reads it again
     void pathUpdated(const uint8_t key[32]);
     void delivered(uint32_t id, uint32_t roundTripMs);  // a private message the app sent got its ACK
+    void loginResult(const uint8_t key[32], bool ok, uint8_t permissions);  // a room's answer (Q339)
 
     size_t waiting() const { return queue_.size(); }
     uint8_t appVersion() const { return appVersion_; }

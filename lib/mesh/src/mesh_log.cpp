@@ -74,18 +74,26 @@ const char* nodeTypeName(uint8_t type) {
     }
 }
 
-// heardUtc  key  advertTimestamp  type  lat  lon  L|-[F]  rssi  snr  hops  name
-// F: a favourite (Q336). A firmware from before it skips that line rather than misread it.
+// heardUtc  key  advertTimestamp  type  lat  lon  L|-[F]  rssi  snr  hops  since  name
+// F: a favourite (Q336). since: a room's last post (Q342); a line from before it has no such field.
 std::string formatNodeLine(const NodeRecord& n) {
     char head[200];
     std::snprintf(head, sizeof head, "%lu\t%s\t%lu\t%u\t%ld\t%ld\t%c%s\t%d\t%.1f\t%u\t", (unsigned long)n.heardUtc,
                   n.keyHex().c_str(), (unsigned long)n.advertTimestamp, n.type, (long)n.lat, (long)n.lon,
                   n.hasLocation ? 'L' : '-', n.favourite ? "F" : "", n.rssi, n.snr, n.hops);
-    return head + tidy(n.name);
+    char since[16];
+    std::snprintf(since, sizeof since, "%lu\t", (unsigned long)n.syncSince);
+    return head + std::string(since) + tidy(n.name);
 }
 
 bool parseNodeLine(const std::string& line, NodeRecord& out) {
-    std::vector<std::string> f = fields(line, 11);
+    // 12 fields since Q342, 11 before (no "since"): a name has no tabs, so the count tells which.
+    std::vector<std::string> f = fields(line, 12);
+    long long since = 0;
+    if (f.size() == 12) {
+        if (!number(f[10], since)) return false;
+        f.erase(f.begin() + 10);
+    }
     if (f.size() != 11 || f[1].size() != 64 || f[6].empty() || f[6].size() > 2) return false;
     if (f[6].size() == 2 && f[6][1] != 'F') return false;
     NodeRecord n;
@@ -109,6 +117,7 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
     n.hasLocation = f[6][0] == 'L';
     n.favourite = f[6].size() == 2;
     n.name = f[10];
+    n.syncSince = static_cast<uint32_t>(since);
     out = n;
     return true;
 }

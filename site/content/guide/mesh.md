@@ -76,6 +76,16 @@ The device's key is made on the device, kept in it (not on the card: changing ca
 
 A node is listed once its **advert** is heard and its signature checks out: a node sends one now and then, so a quiet mesh takes a while to fill the list. An advert older than the last one from the same node (a replay) and one whose signature fails (forged) are dropped. The device keeps the 24 most recently heard in memory, and all of them on the card.
 
+## Rooms
+
+A **room** is a MeshCore room server: it keeps the posts of the members who log in, and sends each one what was posted while they were away. The device is a member, not a server.
+
+1. A room shows in the [nodes](#nodes) once its advert is heard, marked `room`.
+2. On its page, press <kbd>m</kbd>. The first time, it asks for **the room's password** (shown as stars); once the room says yes, the device keeps it, and logs in by itself the next time the room is opened.
+3. The room's conversation then fills with its posts, each as **author: text**: the author named from the nodes, or by the first bytes of their key. Type and press <kbd>Enter</kbd> to post.
+
+The header says whether you are **in**, **logging in**, **refused**, or **not in**; <kbd>Ctrl</kbd> + <kbd>l</kbd> asks for the password again. The device remembers the time of the last post it received, with the room's node, so after a restart the room only sends what is newer. The [MeshCore app](/guide/bluetooth/) logs in to rooms through the device too.
+
 ## What is kept, and where
 
 Everything heard and sent goes to the SD card, in `/mesh/`, as **plain text**: `nodes.log` for the nodes, a file per channel, and `dm-<key>.log` per private conversation. Anyone holding the card can read them. Removing a channel stops following it; what it had stays on the card.

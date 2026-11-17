@@ -248,6 +248,19 @@ inline constexpr KeyHelp kMeshDirect[] = {
     {"ctrl r", "send the last failed one again"},
 };
 
+// mesh-room: Mesh, a room (M6, Q339)
+inline constexpr KeyHelp kMeshRoom[] = {
+    {"type, Enter", "post it (Mesh: Sending)"},
+    {"alt ; .", "older, newer"},
+    {"ctrl l", "log in again, with a new password"},
+};
+
+// mesh-password: Mesh, a room's password
+inline constexpr KeyHelp kMeshPassword[] = {
+    {"Enter", "log in: kept if the room says yes"},
+    {"`", "back"},
+};
+
 // mesh-nodes: Mesh, the nodes
 inline constexpr KeyHelp kMeshNodes[] = {
     {"; .", "up, down"},
@@ -259,7 +272,7 @@ inline constexpr KeyHelp kMeshNodes[] = {
 // mesh-node: Mesh, a node
 inline constexpr KeyHelp kMeshNode[] = {
     {"; .", "scroll"},
-    {"m", "a private conversation with it"},
+    {"m", "a private conversation with it, or its room"},
     {"Enter", "back to the nodes"},
 };
 

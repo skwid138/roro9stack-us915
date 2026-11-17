@@ -41,6 +41,8 @@ struct Recorder : Listener {
     void onChannelMessage(const ChannelMessage& m) override { channel.push_back(m); }
     void onDirectMessage(const DirectMessage& m) override { direct.push_back(m); }
     void onSendUpdate(const SendUpdate& u) override { updates.push_back(u); }
+    std::vector<LoginResult> logins;
+    void onLogin(const LoginResult& r) override { logins.push_back(r); }
     std::vector<std::vector<uint8_t>> paths;
     void onPathUpdated(const uint8_t key[32]) override { paths.emplace_back(key, key + 32); }
     bool last(uint32_t id, SendState s) const {
@@ -85,6 +87,15 @@ struct Pair {
         a.node.advertise(false, "Alice");
         b.node.advertise(false, "Bob");
         run(10);
+    }
+};
+
+// The room client's handlers, reached as upstream's dispatch would (M6, Q339).
+struct RoomProbe : MeshNode {
+    using MeshNode::MeshNode;
+    void answer(const ContactInfo& from, const uint8_t* data, uint8_t len) { onContactResponse(from, data, len); }
+    void post(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t ts, const uint8_t* author, const char* text) {
+        onSignedMessageRecv(from, pkt, ts, author, text);
     }
 };
 
@@ -228,6 +239,69 @@ void test_routes_learned_forgotten_and_nodes_forgotten() {
     TEST_ASSERT_EQUAL_size_t(1, p.a.node.nodes().size());
 }
 
+void test_room_login_and_posts() {  // M6, Q339, Q342
+    SodiumRng rng;
+    LinkHost host;
+    Recorder events;
+    RoomProbe node(host, events);
+    ::mesh::LocalIdentity me(&rng), room(&rng), chat(&rng);
+    node.begin(&me);
+    NodeRecord r;
+    std::memcpy(r.key, room.pub_key, 32);
+    r.name = "Room";
+    r.type = ADV_TYPE_ROOM;
+    r.syncSince = 1794310000;  // from the card: the room sends what came after it
+    node.restore(r);
+    NodeRecord c;
+    std::memcpy(c.key, chat.pub_key, 32);
+    c.name = "Carol";
+    c.type = ADV_TYPE_CHAT;
+    node.restore(c);
+
+    NodeRecord back;
+    TEST_ASSERT_TRUE(node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+
+    std::string why;
+    TEST_ASSERT_FALSE(node.login(chat.pub_key, "pw", &why));
+    TEST_ASSERT_EQUAL_STRING("not a room", why.c_str());
+    TEST_ASSERT_TRUE(node.login(room.pub_key, "hunter2", &why));
+    for (int i = 0; i < 20 && host.out.empty(); ++i) {
+        host.ms += 100;
+        node.loop();
+    }
+    TEST_ASSERT_EQUAL_size_t(1, host.out.size());  // the login, encrypted for the room
+
+    ContactInfo from;
+    std::memset(&from, 0, sizeof from);
+    std::memcpy(from.id.pub_key, room.pub_key, 32);
+    const uint8_t yes[] = {0x10, 0x20, 0x30, 0x40, 0 /* RESP_SERVER_LOGIN_OK */, 0, 3 /* permissions */};
+    node.answer(from, yes, sizeof yes);
+    TEST_ASSERT_EQUAL_size_t(1, events.logins.size());
+    TEST_ASSERT_TRUE(events.logins[0].ok);
+    TEST_ASSERT_EQUAL_UINT8(3, events.logins[0].permissions);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(room.pub_key, events.logins[0].key, 32);
+    node.answer(from, yes, sizeof yes);  // nothing asked: not a login's answer
+    TEST_ASSERT_EQUAL_size_t(1, events.logins.size());
+
+    TEST_ASSERT_TRUE(node.login(room.pub_key, "wrong"));
+    const uint8_t no[] = {0x10, 0x20, 0x30, 0x40, 1};
+    node.answer(from, no, sizeof no);
+    TEST_ASSERT_FALSE(events.logins[1].ok);
+
+    ::mesh::Packet pkt;
+    pkt.header = 0;
+    pkt.path_len = 0;
+    const uint8_t author[4] = {0xca, 0xfe, 0xba, 0xbe};
+    node.post(from, &pkt, 1794320100, author, "Hello, room");
+    node.post(from, &pkt, 1794320100, author, "Hello, room");  // pushed again: our ACK was lost
+    TEST_ASSERT_EQUAL_size_t(1, events.direct.size());
+    TEST_ASSERT_TRUE(events.direct[0].roomPost);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(author, events.direct[0].author, 4);
+    TEST_ASSERT_EQUAL_STRING("Hello, room", events.direct[0].text.c_str());
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(room.pub_key, events.direct[0].peer, 32);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_routes_learned_forgotten_and_nodes_forgotten);
@@ -238,5 +312,6 @@ int main() {
     RUN_TEST(test_messages_wait_their_turn);
     RUN_TEST(test_refusals);
     RUN_TEST(test_channel_message_and_its_echo);
+    RUN_TEST(test_room_login_and_posts);
     return UNITY_END();
 }

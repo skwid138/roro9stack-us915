@@ -45,7 +45,17 @@ struct DirectMessage {
     float snr = 0;
     uint8_t hops = 0;
     bool direct = false;  // came along a route, not by flood (the companion app shows which, M6)
+    // A room's post (M6, Q339): `peer` is the room, `author` the first 4 bytes of who wrote it.
+    bool roomPost = false;
+    uint8_t author[4] = {};
     std::string text;
+};
+
+// The answer to a login (M6, Q339): a room server let this device in, or not.
+struct LoginResult {
+    uint8_t key[32] = {};
+    bool ok = false;
+    uint8_t permissions = 0;  // the server's: admin and the like
 };
 
 // What became of a message this device sent (M5, Q311). A private one is Sent, then Delivered (its
@@ -67,6 +77,7 @@ class Listener {
     virtual void onDirectMessage(const DirectMessage& message) { (void)message; }
     virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
     virtual void onPathUpdated(const uint8_t key[32]) { (void)key; }  // a route to that node was learned (M6)
+    virtual void onLogin(const LoginResult& result) { (void)result; }  // M6, Q339
 };
 
 // A node's route, as upstream keeps it (M6: the companion app's contact record).
@@ -214,6 +225,10 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
 
     void restore(const NodeRecord& node);  // from the card at start: no event
     bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
+    // Logs in to a room server (M6, Q339): its posts newer than the last one received come after a yes
+    // (onLogin). The password is sent, at most 15 bytes of it, never kept here. 0 on refusal, with `why`.
+    bool login(const uint8_t key[32], const std::string& password, std::string* why = nullptr);
+    bool node(const uint8_t key[32], NodeRecord& out) const;  // as nodes() gives it; false: not in the list
     // The last advert's path of the node whose key starts with these 7 bytes (upstream's match); false if no
     // advert of it was heard since the start.
     bool advertRoute(const uint8_t prefix[7], AdvertRoute& out);
@@ -241,7 +256,8 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) override;
     void onCommandDataRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*) override {}
     void onCLICommandRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*, char*) override {}
-    void onSignedMessageRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const uint8_t*, const char*) override {}
+    void onSignedMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const uint8_t* author,
+                             const char* text) override;
     uint32_t calcFloodTimeoutMillisFor(uint32_t airtime) const override { return 500 + 16 * airtime; }
     uint32_t calcDirectTimeoutMillisFor(uint32_t airtime, uint8_t hops) const override {
         return 500 + (6 * airtime + 250) * (hops + 1);
@@ -250,7 +266,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void onChannelMessageRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint32_t timestamp,
                               const char* text) override;
     uint8_t onContactRequest(const ContactInfo&, uint32_t, const uint8_t*, uint8_t, uint8_t*) override { return 0; }
-    void onContactResponse(const ContactInfo&, const uint8_t*, uint8_t) override {}
+    void onContactResponse(const ContactInfo& from, const uint8_t* data, uint8_t len) override;
 
    private:
     struct Heard {  // what upstream's contacts don't keep
@@ -295,6 +311,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
         uint32_t timestamp;
     };
     std::deque<Seen> seenDms_;
+    bool seen(const uint8_t* key, uint32_t timestamp);  // a retry of a message already handed over
+    uint8_t pendingLogin_[4] = {};  // the room a login went to, until it answers
+    bool loginPending_ = false;
     uint32_t nextId_ = 1;
 
     Host& host_;

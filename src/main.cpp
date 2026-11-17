@@ -717,6 +717,7 @@ static const char* const kHelp =
     "mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening\n"
     "mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)\n"
     "mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept\n"
+    "mesh login <key's start or name> [password]   a room (the password kept when none is given)\n"
     "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
     "ble status | ble on|off | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
@@ -1191,6 +1192,21 @@ static void runCommand(String line, bool fromSerial = false) {
                 if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
                     why = meshService->sendDirect(n.key, rest.substring(space + 1).c_str());
                     if (why.empty()) why = "on its way to " + n.name;
+                    break;
+                }
+            console.printf("mesh: %s\n", why.c_str());
+        }
+        // Rooms (M6, Q339): `mesh login <key's start or name> [password]`: without one, the password kept.
+        if (line.startsWith("mesh login ")) {
+            String rest = line.substring(11);
+            int space = rest.indexOf(' ');
+            std::string who = (space < 0 ? rest : rest.substring(0, space)).c_str();
+            std::string password = space < 0 ? "" : rest.substring(space + 1).c_str();
+            std::string why = "no node " + who;
+            for (const roro::mesh::NodeRecord& n : meshService->nodes())
+                if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
+                    why = meshService->login(n.key, password);
+                    if (why.empty()) why = "logging in to " + n.name;
                     break;
                 }
             console.printf("mesh: %s\n", why.c_str());

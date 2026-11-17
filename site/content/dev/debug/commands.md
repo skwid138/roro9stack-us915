@@ -27,6 +27,7 @@ mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh chan
 mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening
 mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)
 mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept
+mesh login <key's start or name> [password]   a room (the password kept when none is given)
 mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)
 ble status | ble on|off | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone
 lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)

@@ -8,6 +8,7 @@
 #include "dialog_model.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "mesh_rooms.h"
 #include "mesh_view.h"
 #include "services/clock_service.h"
 #include "services/gnss_service.h"
@@ -27,20 +28,24 @@ class MeshApp : public App {
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
     void update(uint32_t nowMs) override;
-    bool textEntryActive() const override { return view_ == View::Add || view_ == View::Messages; }
+    bool textEntryActive() const override { return view_ == View::Add || view_ == View::Messages || view_ == View::Password; }
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
     bool badge() const override { return mesh_.totalUnread() > 0; }
 
    private:
-    enum class View { Channels, Messages, Nodes, Node, Add };
+    enum class View { Channels, Messages, Nodes, Node, Add, Password };
     static constexpr int kListRows = 7;
 
     bool onChannelsKey(const KeyEvent& e);
     bool onAddKey(const KeyEvent& e);
     bool onMessagesKey(const KeyEvent& e);
-    void openDirect(const uint8_t peer[32]);
+    void openDirect(const uint8_t peer[32]);  // a room logs in first (Q339)
+    bool isRoom(const uint8_t key[32]) const;
+    void askPassword();
+    bool onPasswordKey(const KeyEvent& e);
+    void drawPassword(Canvas& c);
     int listedCount() const;  // channels, then private conversations
     void open(View v);
     void drawHeader(Canvas& c, const char* title);
@@ -69,6 +74,7 @@ class MeshApp : public App {
     std::vector<mesh::NodeRecord> nodeList_;  // as listed when the Nodes view was drawn
     mesh::NodeRecord node_;  // the one whose page is open
     LineEditor input_{80};
+    LineEditor password_{mesh::RoomPasswords::kMaxPassword};
     std::unique_ptr<DialogModel> dialog_;  // removing a channel, or a flood advert
     bool advertDialog_ = false;           // the dialog is the flood advert's
     uint32_t shownRevision_ = 0;

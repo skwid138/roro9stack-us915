@@ -21,6 +21,7 @@ struct NodeRecord {
     float snr = 0;  // dB
     uint8_t hops = 0;  // repeaters it came through
     bool favourite = false;  // kept on the list when it's full (upstream's contact flag; the app sets it, Q336)
+    uint32_t syncSince = 0;  // a room's: the time of its last post received, given at login (M6, Q342)
 
     std::string keyHex() const;
     std::string shortKey() const;  // the first 4 bytes, as hex: what the console shows
