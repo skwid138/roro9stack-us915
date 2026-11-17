@@ -38,8 +38,10 @@ enum Cmd : uint8_t {
     kDeviceQuery = 22,
     kExportPrivateKey = 23,
     kImportPrivateKey = 24,
+    kGetContactByKey = 30,
     kGetChannel = 31,
     kSetChannel = 32,
+    kGetAdvertPath = 42,
 };
 
 enum Resp : uint8_t {
@@ -59,6 +61,7 @@ enum Resp : uint8_t {
     kContactMsgRecvV3 = 16,
     kChannelMsgRecvV3 = 17,
     kChannelInfo = 18,
+    kAdvertPath = 22,
 };
 
 enum Push : uint8_t {
@@ -84,6 +87,13 @@ struct Contact {
     uint32_t advertTimestamp = 0;  // by the node's clock
     int32_t lat = 0, lon = 0;  // degrees x 1e6, 0 when it sent none
     uint32_t lastmod = 0;  // when we last heard of it, by our clock: what GET_CONTACTS filters on
+};
+
+// The path a node's last advert came by, and when we heard it (GET_ADVERT_PATH).
+struct AdvertPath {
+    uint32_t heardUtc = 0;  // by our clock, 0 when the time wasn't known
+    uint8_t pathLen = 0;  // upstream's encoded path length: hash count, and hash size in the top 2 bits
+    uint8_t path[64] = {};
 };
 
 struct Self {
@@ -123,6 +133,9 @@ class Device {
     virtual About about() = 0;
     virtual std::vector<Contact> contacts() = 0;  // the node list, most recently heard first
     virtual Err removeContact(const uint8_t key[32]) = 0;  // until its next advert (Q326)
+    // The last advert's path of the node whose key starts with these 7 bytes; false if none was heard.
+    virtual bool advertPath(const uint8_t prefix[7], AdvertPath& out) = 0;
+    virtual Err setFavourite(const uint8_t key[32], bool on) = 0;  // a node's, kept on the list when it's full (Q336)
     virtual Err resetPath(const uint8_t key[32]) = 0;
     virtual ChannelSlot channel(size_t index) = 0;  // index < kMaxChannels; an unused one has no name
     virtual Err setChannel(size_t index, const ChannelSlot& slot) = 0;  // no name: the channel is left
@@ -199,6 +212,7 @@ class Companion {
     void selfInfo();
     void deviceInfo();
     void startContacts(uint32_t since);
+    void contactFrame(const Contact& c);
     void sendTxt(const uint8_t* frame, size_t len);
     void syncNext();
 

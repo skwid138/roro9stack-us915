@@ -204,8 +204,9 @@ void MeshService::loadNodes() {
                 std::string key = n.keyHex();
                 auto it = found.find(key);
                 if (it == found.end() || it->second.advertTimestamp <= n.advertTimestamp) found[key] = n;
-                if (found.size() > kNodesRead) {  // forget the least recently heard
+                if (found.size() > kNodesRead) {  // forget the least recently heard, a favourite last (Q336)
                     auto oldest = std::min_element(found.begin(), found.end(), [](const auto& a, const auto& b) {
+                        if (a.second.favourite != b.second.favourite) return !a.second.favourite;
                         return a.second.heardUtc < b.second.heardUtc;
                     });
                     found.erase(oldest);
@@ -217,9 +218,13 @@ void MeshService::loadNodes() {
     }
     std::vector<mesh::NodeRecord> out;
     for (auto& kv : found) out.push_back(kv.second);
-    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.heardUtc > b.heardUtc; });
+    // The favourites first (Q336), then the most recently heard, to fill the table.
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+        if (a.favourite != b.favourite) return a.favourite;
+        return a.heardUtc > b.heardUtc;
+    });
     if (out.size() > MAX_CONTACTS) out.resize(MAX_CONTACTS);
-    std::reverse(out.begin(), out.end());  // oldest first: upstream fills its table in order
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.heardUtc < b.heardUtc; });  // oldest first: upstream fills its table in order
     loaded_ = std::move(out);
     loadDone_.store(true, std::memory_order_release);
 }
@@ -423,6 +428,10 @@ void MeshService::onPathUpdated(const uint8_t key[32]) {
 }
 
 bool MeshService::route(const uint8_t key[32], mesh::Route& out) const { return node_ && node_->route(key, out); }
+
+bool MeshService::advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const {
+    return node_ && node_->advertRoute(prefix, out);
+}
 
 bool MeshService::forget(const uint8_t key[32]) {
     if (!node_ || !node_->forget(key)) return false;

@@ -239,7 +239,7 @@ void MeshNode::onContactOverwrite(const uint8_t* pub_key) {
                  heard_.end());
 }
 
-void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t, const uint8_t*) {
+void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t path_len, const uint8_t* path) {
     Heard* h = heardOf(contact.id.pub_key);
     if (!h) {
         heard_.push_back({});
@@ -250,6 +250,13 @@ void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t, const ui
     h->rssi = static_cast<int16_t>(radio.getLastRSSI());
     h->snr = radio.getLastSNR();
     h->hops = advertHops_;
+    if (path && ::mesh::Packet::isValidPathLen(path_len)) {  // as upstream's table of advert paths
+        size_t bytes = static_cast<size_t>(path_len & 63) * ((path_len >> 6) + 1);
+        h->advertPath.assign(path, path + bytes);
+        h->advertPath.shrink_to_fit();
+        h->advertPathLen = path_len;
+        h->advertHeard = true;
+    }
     listener_.onNode(recordOf(contact), advertIsNew_);
 }
 
@@ -278,6 +285,7 @@ NodeRecord MeshNode::recordOf(const ContactInfo& c) const {
     n.lon = c.gps_lon;
     n.hasLocation = c.gps_lat != 0 || c.gps_lon != 0;
     n.advertTimestamp = c.last_advert_timestamp;
+    n.favourite = (c.flags & 0x01) != 0;
     for (const Heard& h : heard_)
         if (std::memcmp(h.key, c.id.pub_key, sizeof h.key) == 0) {
             n.heardUtc = h.heardUtc;
@@ -296,6 +304,7 @@ void MeshNode::restore(const NodeRecord& node) {
     c.type = node.type;
     c.out_path_len = OUT_PATH_UNKNOWN;
     c.last_advert_timestamp = node.advertTimestamp;  // so an older advert of it is still a replay
+    c.flags = node.favourite ? 0x01 : 0;  // upstream's favourite: never the one overwritten when the list is full
     c.lastmod = node.heardUtc;
     if (node.hasLocation) {
         c.gps_lat = node.lat;
@@ -310,6 +319,25 @@ void MeshNode::restore(const NodeRecord& node) {
     h.snr = node.snr;
     h.hops = node.hops;
     heard_.push_back(h);
+}
+
+bool MeshNode::setFavourite(const uint8_t key[32], bool on) {
+    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    if (!c || c->type == ADV_TYPE_NONE) return false;
+    c->flags = on ? (c->flags | 0x01) : (c->flags & ~0x01);
+    listener_.onNode(recordOf(*c), false);
+    return true;
+}
+
+bool MeshNode::advertRoute(const uint8_t prefix[7], AdvertRoute& out) {
+    ContactInfo* c = lookupContactByPubKey(prefix, 7);
+    if (!c) return false;
+    Heard* h = heardOf(c->id.pub_key);
+    if (!h || !h->advertHeard || h->advertPath.size() > sizeof out.path) return false;
+    out.heardUtc = h->heardUtc;
+    out.len = h->advertPathLen;
+    std::memcpy(out.path, h->advertPath.data(), h->advertPath.size());
+    return true;
 }
 
 bool MeshNode::route(const uint8_t key[32], Route& out) {

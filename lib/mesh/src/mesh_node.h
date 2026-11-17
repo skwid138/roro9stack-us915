@@ -76,6 +76,13 @@ struct Route {
     uint32_t lastmod = 0;  // when it was last heard of, by upstream's clock for it
 };
 
+// The path a node's last advert came by, and when (M6: the companion app's GET_ADVERT_PATH).
+struct AdvertRoute {
+    uint32_t heardUtc = 0;  // by our clock, 0 when the time wasn't known
+    uint8_t len = 0;  // upstream's encoded path length
+    uint8_t path[64] = {};
+};
+
 struct Counters {
     uint32_t packets = 0;  // handed to the node
     uint32_t unreadable = 0;  // not a MeshCore packet upstream can parse
@@ -207,8 +214,13 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
 
     void restore(const NodeRecord& node);  // from the card at start: no event
     bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
+    // The last advert's path of the node whose key starts with these 7 bytes (upstream's match); false if no
+    // advert of it was heard since the start.
+    bool advertRoute(const uint8_t prefix[7], AdvertRoute& out);
     bool forget(const uint8_t key[32]);  // off the list until its next advert (M6, Q326)
     bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
+    // Kept on the list when it's full, or not (Q336): a node event follows, so it is saved. False: not a node.
+    bool setFavourite(const uint8_t key[32], bool on);
     std::vector<NodeRecord> nodes() const;  // most recently heard first
     Counters counters() const;
 
@@ -247,6 +259,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
         int16_t rssi;
         float snr;
         uint8_t hops;
+        uint8_t advertPathLen = 0;  // upstream's encoding, as advertPath holds it
+        std::vector<uint8_t> advertPath;  // its bytes; empty until an advert is heard (not restored from the card)
+        bool advertHeard = false;
     };
     Heard* heardOf(const uint8_t* key);
     NodeRecord recordOf(const ContactInfo& c) const;

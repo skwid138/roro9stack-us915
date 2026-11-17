@@ -126,6 +126,35 @@ void Companion::handle(const uint8_t* f, size_t len) {
             if (Err e = device_.sendChannel(f[2], text); e != Err::None) return error(e);
             return ok();
         }
+        case kAddUpdateContact: {  // only a known node's favourite flag is taken (Q336): the rest is the device's
+            if (len < 36) break;
+            for (const Contact& c : device_.contacts())
+                if (memcmp(c.key, f + 1, 32) == 0) {
+                    bool favourite = (f[34] & 0x01) != 0;
+                    if (favourite == ((c.flags & 0x01) != 0)) return error(Err::Unsupported);  // another change
+                    if (Err e = device_.setFavourite(f + 1, favourite); e != Err::None) return error(e);
+                    return ok();
+                }
+            return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
+        }
+        case kGetContactByKey: {  // upstream reads the key unguarded; a short frame finds nothing here
+            if (len < 33) return error(Err::NotFound);
+            for (const Contact& c : device_.contacts())
+                if (memcmp(c.key, f + 1, 32) == 0) return contactFrame(c);
+            return error(Err::NotFound);
+        }
+        case kGetAdvertPath: {  // 2A <reserved> <key>: matched on its first 7 bytes, as upstream
+            if (len < 34) break;
+            AdvertPath p;
+            if (!device_.advertPath(f + 2, p)) return error(Err::NotFound);
+            size_t bytes = static_cast<size_t>(p.pathLen & 63) * ((p.pathLen >> 6) + 1);
+            if (bytes > sizeof p.path) bytes = 0;  // as upstream's writePath: an invalid length writes no path
+            uint8_t r[6 + sizeof p.path] = {kAdvertPath};
+            put32(r + 1, p.heardUtc);
+            r[5] = p.pathLen;
+            memcpy(r + 6, p.path, bytes);
+            return reply(r, 6 + bytes);
+        }
         case kGetChannel: {
             if (len < 2) break;
             if (f[1] >= kMaxChannels) return error(Err::NotFound);
@@ -232,22 +261,26 @@ void Companion::startContacts(uint32_t since) {
     streamEndDue_ = true;
 }
 
+void Companion::contactFrame(const Contact& c) {
+    uint8_t r[148] = {kContact};
+    memcpy(r + 1, c.key, 32);
+    r[33] = c.type;
+    r[34] = c.flags;
+    r[35] = c.pathLen;
+    memcpy(r + 36, c.path, 64);
+    putPadded(r + 100, 32, c.name);
+    put32(r + 132, c.advertTimestamp);
+    put32(r + 136, static_cast<uint32_t>(c.lat));
+    put32(r + 140, static_cast<uint32_t>(c.lon));
+    put32(r + 144, c.lastmod);
+    reply(r, sizeof r);
+}
+
 bool Companion::poll() {
     if (streamPos_ < stream_.size()) {
         const Contact& c = stream_[streamPos_++];
-        uint8_t r[148] = {kContact};
-        memcpy(r + 1, c.key, 32);
-        r[33] = c.type;
-        r[34] = c.flags;
-        r[35] = c.pathLen;
-        memcpy(r + 36, c.path, 64);
-        putPadded(r + 100, 32, c.name);
-        put32(r + 132, c.advertTimestamp);
-        put32(r + 136, static_cast<uint32_t>(c.lat));
-        put32(r + 140, static_cast<uint32_t>(c.lon));
-        put32(r + 144, c.lastmod);
         streamNewest_ = std::max(streamNewest_, c.lastmod);
-        reply(r, sizeof r);
+        contactFrame(c);
         return true;
     }
     if (streamEndDue_) {

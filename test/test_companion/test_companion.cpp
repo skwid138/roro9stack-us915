@@ -58,6 +58,17 @@ struct FakeDevice : Device {
     Self self() override { return me; }
     About about() override { return {"v0.28.0", "13 Nov 2026", "M5Stack Cardputer ADV"}; }
     std::vector<Contact> contacts() override { return nodes; }
+    Err setFavourite(const uint8_t key[32], bool on) override {
+        for (auto& n : nodes)
+            if (memcmp(n.key, key, 32) == 0) return n.flags = on ? 1 : 0, Err::None;
+        return Err::NotFound;
+    }
+    std::vector<std::pair<Contact, AdvertPath>> advertPaths;  // by the node's key
+    bool advertPath(const uint8_t prefix[7], AdvertPath& out) override {
+        for (auto& p : advertPaths)
+            if (memcmp(p.first.key, prefix, 7) == 0) return out = p.second, true;
+        return false;
+    }
     Err removeContact(const uint8_t key[32]) override {
         for (auto it = nodes.begin(); it != nodes.end(); ++it)
             if (memcmp(it->key, key, 32) == 0) return nodes.erase(it), Err::None;
@@ -251,6 +262,67 @@ void test_contacts_are_the_node_list_record_by_record() {
     assertFrame(hex("04 24 3f 15 69"), r.sink.last());  // the newest lastmod sent
     TEST_ASSERT_FALSE(r.c.poll());
     TEST_ASSERT_FALSE(r.c.streaming());
+}
+
+void test_get_contact_by_key_answers_one_contact_record() {
+    Rig r;
+    r.dev.nodes.push_back(alice());
+    Contact a = alice();
+    Bytes ask = {kGetContactByKey};
+    ask.insert(ask.end(), a.key, a.key + 32);
+    Bytes got = r.ask(ask);
+    TEST_ASSERT_EQUAL_UINT32(148, got.size());  // the same record GET_CONTACTS streams
+    TEST_ASSERT_EQUAL_HEX8(kContact, got[0]);
+    TEST_ASSERT_EQUAL_MEMORY(a.key, got.data() + 1, 32);
+    TEST_ASSERT_EQUAL_STRING("Alice", reinterpret_cast<const char*>(got.data() + 100));
+    TEST_ASSERT_FALSE(r.c.streaming());  // one reply, no list
+    ask[5] ^= 1;
+    assertFrame(hex("01 02"), r.ask(ask));  // not a node: ERR NOT_FOUND, as upstream
+    assertFrame(hex("01 02"), r.ask(hex("1e 01 02")));
+}
+
+void test_add_update_contact_takes_only_the_favourite_flag() {  // Q336
+    Rig r;
+    Contact a = alice();
+    a.flags = 0;
+    r.dev.nodes.push_back(a);
+    Bytes rec = {kAddUpdateContact};  // the app sends the contact record back, the flag changed
+    rec.insert(rec.end(), a.key, a.key + 32);
+    rec.push_back(a.type);
+    rec.push_back(1);  // favourite
+    rec.push_back(a.pathLen);
+    rec.insert(rec.end(), a.path, a.path + 64);
+    Bytes name(32, 0);
+    memcpy(name.data(), "Alice", 5);
+    rec.insert(rec.end(), name.begin(), name.end());
+    rec.resize(148, 0);
+    assertFrame(hex("00"), r.ask(rec));
+    TEST_ASSERT_EQUAL_UINT8(1, r.dev.nodes[0].flags);
+    assertFrame(hex("01 01"), r.ask(rec));  // the same flag: some other change, which the device keeps to itself
+    rec[34] = 0;
+    assertFrame(hex("00"), r.ask(rec));  // not a favourite any more
+    TEST_ASSERT_EQUAL_UINT8(0, r.dev.nodes[0].flags);
+    rec[1] ^= 1;
+    rec[34] = 1;
+    assertFrame(hex("01 01"), r.ask(rec));  // a new contact: not added (Q326)
+    assertFrame(hex("01 01"), r.ask(hex("09 00 00")));  // under 36 bytes, as upstream
+}
+
+void test_get_advert_path_answers_when_and_the_path() {
+    Rig r;
+    AdvertPath p;
+    p.heardUtc = 0x69153f24;
+    p.pathLen = 0x42;  // 2 hashes of 2 bytes
+    memcpy(p.path, hex("a1 a2 b1 b2").data(), 4);
+    r.dev.advertPaths.push_back({alice(), p});
+    Contact a = alice();
+    Bytes ask = {kGetAdvertPath, 0};
+    ask.insert(ask.end(), a.key, a.key + 32);
+    assertFrame(hex("16 24 3f 15 69 42 a1 a2 b1 b2"), r.ask(ask));
+    ask[2 + 6] ^= 1;  // the 7th byte: another node
+    assertFrame(hex("01 02"), r.ask(ask));
+    ask.resize(33);
+    assertFrame(hex("01 01"), r.ask(ask));  // 34 bytes at least, else not a command we take
 }
 
 void test_contacts_since_sends_only_newer_ones_and_counts_all() {
@@ -526,6 +598,9 @@ int main(int, char**) {
     RUN_TEST(test_a_second_contact_list_waits_for_the_first_and_app_start_cancels);
     RUN_TEST(test_a_disconnect_ends_the_list);
     RUN_TEST(test_remove_contact_and_reset_path);
+    RUN_TEST(test_get_contact_by_key_answers_one_contact_record);
+    RUN_TEST(test_get_advert_path_answers_when_and_the_path);
+    RUN_TEST(test_add_update_contact_takes_only_the_favourite_flag);
     RUN_TEST(test_channels_are_read_and_written);
     RUN_TEST(test_a_private_message_is_sent_and_confirmed);
     RUN_TEST(test_the_ack_code_is_upstreams);

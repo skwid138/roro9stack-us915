@@ -186,6 +186,7 @@ std::vector<companion::Contact> CompanionService::contacts() {
             c.lon = n.lon;
         }
         c.lastmod = n.heardUtc ? n.heardUtc : n.advertTimestamp;
+        c.flags = n.favourite ? 0x01 : 0;
         mesh::Route r;
         if (mesh_.route(n.key, r)) {
             c.pathLen = r.len;
@@ -196,9 +197,22 @@ std::vector<companion::Contact> CompanionService::contacts() {
     return out;
 }
 
+Err CompanionService::setFavourite(const uint8_t key[32], bool on) {
+    return mesh_.setFavourite(key, on) ? Err::None : Err::NotFound;
+}
+
 Err CompanionService::removeContact(const uint8_t key[32]) { return mesh_.forget(key) ? Err::None : Err::NotFound; }
 
 Err CompanionService::resetPath(const uint8_t key[32]) { return mesh_.forgetRoute(key) ? Err::None : Err::NotFound; }
+
+bool CompanionService::advertPath(const uint8_t prefix[7], companion::AdvertPath& out) {
+    mesh::AdvertRoute r;
+    if (!mesh_.advertRoute(prefix, r)) return false;
+    out.heardUtc = r.heardUtc;
+    out.pathLen = r.len;
+    std::memcpy(out.path, r.path, sizeof out.path);
+    return true;
+}
 
 companion::ChannelSlot CompanionService::channel(size_t index) {
     companion::ChannelSlot slot;

@@ -20,6 +20,7 @@ struct NodeRecord {
     int16_t rssi = 0;  // dBm
     float snr = 0;  // dB
     uint8_t hops = 0;  // repeaters it came through
+    bool favourite = false;  // kept on the list when it's full (upstream's contact flag; the app sets it, Q336)
 
     std::string keyHex() const;
     std::string shortKey() const;  // the first 4 bytes, as hex: what the console shows
