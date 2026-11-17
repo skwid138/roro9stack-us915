@@ -59,6 +59,7 @@
 #include "services/noise_test.h"
 #include "services/radio_service.h"
 #include "services/mesh_service.h"
+#include "services/companion_service.h"
 #include "apps/mesh_app.h"
 #include "platform/sodium_random.h"
 #include "services/storage_service.h"
@@ -77,11 +78,6 @@ using namespace roro;
 
 static EventBus bus;
 static NvsStore nvs;
-#ifdef RORO_BLE_PROBE
-bool bleProbeCommand(const String& line, KeyValueStore& nvs);
-void bleProbeTrialStart(uint32_t seconds, std::function<void(bool)> wifiPause);
-void bleProbeTick();
-#endif
 static Settings settings(nvs, bus);
 static ServiceManager services;
 static KeyMapper keyMapper;
@@ -104,6 +100,10 @@ static GnssService* gnssService;
 static RadioService* radioService;
 static LoraCaptureService* loraCapture;
 static MeshService* meshService;
+static CompanionService* companionService;  // the MeshCore app over Bluetooth (M6)
+static std::unique_ptr<DialogModel> pinDialog;  // the PIN, while a phone pairs (Q322)
+static uint32_t pinHidden = 0;  // the PIN whose dialog was put away
+static uint32_t pinShown = 0;   // the one the dialog shows
 static NoiseTest* noiseTest;
 static GeminiService* geminiService;
 static SavedNetworks* savedNetworks;
@@ -167,6 +167,7 @@ static StatusInfo currentStatus() {
     if (vpnService && vpnService->wanted())
         s.vpn = vpnService->state() == VpnService::State::Up ? StatusInfo::Vpn::Up : StatusInfo::Vpn::Trying;
     s.ssh = sshService && sshService->active();
+    if (companionService && companionService->on()) s.ble = companionService->connected() ? StatusInfo::Ble::Connected : StatusInfo::Ble::On;
     s.debug = !debugConsole->on() ? StatusInfo::Debug::Off : debugConsole->clientConnected() ? StatusInfo::Debug::Client : StatusInfo::Debug::On;
     using WifiState = WifiController::State;
     switch (wifi->state()) {
@@ -242,6 +243,9 @@ void setup() {
     services.add(*loraCapture);
     meshService = new MeshService(*radioService, *storageService, *clockService, settings, bus, *gnssService);
     services.add(*meshService);
+    // Before Wi-Fi and the rest take memory: Bluetooth asks for one 30 KB block when it starts (ADR 0012).
+    companionService = new CompanionService(*meshService, *clockService, *battery, *storageService, *gnssService, settings);
+    services.add(*companionService);
     services.add(*storageService);
     services.add(*wifi);
     services.add(*irc);
@@ -280,7 +284,7 @@ void setup() {
     apps->registerApp({"system", "System", false,
                        new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs), icons::system});
     apps->registerApp({"settings", "Settings", false,
-                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService}), icons::settings});
+                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService, *companionService}), icons::settings});
     apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
     apps->registerApp({"setup", "Setup", true, new SetupApp(settings, *apps)});
 
@@ -714,6 +718,7 @@ static const char* const kHelp =
     "mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)\n"
     "mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept\n"
     "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
+    "ble status | ble on|off | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone\n"
     "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
     "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
     "lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)\n"
@@ -929,8 +934,32 @@ static void autoUpdateStep(uint32_t now) {
     }
 }
 
+// The PIN, while a phone pairs (Q322): over everything, until the pairing ends or it is put away.
+static void pinStep() {
+    uint32_t pin = companionService ? companionService->pin() : 0;
+    if (pinDialog && pinDialog->result() != DialogModel::kPending) {
+        pinHidden = pin;
+        pinDialog.reset();
+        autoRedraw = true;
+    }
+    if (pin && pin != pinHidden && !pinDialog) {
+        pinDialog.reset(new DialogModel({"OK"}));
+        pinShown = pin;
+        power->onNotification(millis(), millis() + 60000);  // a screen that is off lights up for it
+        autoRedraw = true;
+    }
+    if (!pin && pinDialog) {
+        pinDialog.reset();
+        autoRedraw = true;
+    }
+}
+
 static void handleKey(const KeyEvent& e) {
     if (e.key == Key::Screenshot) return screenshotKey();
+    if (pinDialog) {
+        pinDialog->onKey(e);
+        return;
+    }
     if (autoDialog) {  // the question takes every key until it is answered
         autoDialog->onKey(e);
         return;
@@ -1013,17 +1042,6 @@ static void runCommand(String line, bool fromSerial = false) {
         else console.println("Not now: Setup is running");
         return;
     }
-#ifdef RORO_BLE_PROBE
-    if (line.startsWith("ble trial ")) {
-        uint32_t seconds = line.substring(10).toInt();
-        if (seconds < 10 || seconds > 600) return (void)console.println("ble trial <10 to 600 seconds>");
-        console.printf("ble probe: Wi-Fi off, BLE on for %lu s, then Wi-Fi back; `ble log` then\n", (unsigned long)seconds);
-        delay(300);
-        bleProbeTrialStart(seconds, [](bool paused) { wifi->debugPause(paused); });
-        return;
-    }
-    if (line.startsWith("ble ") && bleProbeCommand(line, nvs)) return;
-#endif
     if (netTools.command(line.c_str())) return;
     if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
     if (line == "uname" || line == "uname -a") return (void)console.println(unameString().c_str());
@@ -1128,6 +1146,19 @@ static void runCommand(String line, bool fromSerial = false) {
     if (line == "lora probe" && radioService) radioService->probe(console);
     if (line == "lora status" && radioService) radioService->printStatus(console);
     if ((line == "lora rx on" || line == "lora rx off") && radioService) radioService->setEcho(line.endsWith("on"));
+    // Bluetooth (M6, Q328): on and off is Settings > Bluetooth, which takes a restart to switch on.
+    if (companionService && line == "ble status") companionService->printStatus(console);
+    if (line == "ble on" && companionService && !companionService->on()) {  // as Settings does: on from a restart
+        settings.setBool(Setting::Bluetooth, true);
+        console.println("ble: on; restarting");
+        delay(300);
+        ESP.restart();
+    }
+    if (line == "ble off") {
+        settings.setBool(Setting::Bluetooth, false);
+        console.println("ble: off");
+    }
+    if (companionService && line == "ble forget") console.println(companionService->forgetPhone() ? "ble: the phone is forgotten: it must pair again" : "ble: it couldn't be forgotten");
     // The mesh (M4, Q302): on and off is Settings > Mesh.
     if (meshService) {
         if (line == "mesh status") meshService->printStatus(console);
@@ -1691,9 +1722,6 @@ constexpr uint32_t kLoopRestScreenOffMs = 20;
 static void loopPass();
 
 void loop() {
-#ifdef RORO_BLE_PROBE
-    bleProbeTick();
-#endif
     loopPasses++;
     if (safeMode) {
         loopSafeMode();
@@ -1757,6 +1785,7 @@ static void loopPass() {
         power->onKey(now);
     }
     autoUpdateStep(now);
+    pinStep();
 
     if (now - lastLog > 10000) {
         lastLog = now;
@@ -1806,7 +1835,12 @@ static void loopPass() {
         lastStatus = status;
         redrawAfterUpdate = false;
         autoRedraw = false;
-        if (autoDialog) {
+        if (pinDialog) {
+            std::string pin = std::to_string(pinShown);
+            Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", pinDialog.get(),
+                                      pin.substr(0, 3) + " " + pin.substr(3)};
+            screen.render(*apps, status, toast, &question);
+        } else if (autoDialog) {
             Screen::Question question{"Update to " + autoUpdate.tag() + "?",
                                       "It installs in " + std::to_string(autoUpdate.secondsLeft(now)) + " s unless you cancel, and the device restarts.", autoDialog.get()};
             screen.render(*apps, status, toast, &question);

@@ -63,6 +63,7 @@ const Definition kDefinitions[] = {
     {"mesh_send", Kind::Bool, 0, nullptr, 0, 1},  // off: nothing transmits until the owner says so (Q316)
     {"mesh_key", Kind::String, 0, "", 0, 192},  // empty until the mesh first sends; checked by the Mesh Service
     {"mesh_pos", Kind::Int, 0, nullptr, 0, 2},  // nowhere (Q307)
+    {"ble_on", Kind::Bool, 0, nullptr, 0, 1},  // off (Q322); src/platform/ble_link.cpp reads it under this name before setup()
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");

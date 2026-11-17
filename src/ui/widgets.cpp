@@ -48,6 +48,11 @@ void statusBar(Canvas& c, const StatusInfo& info) {
         case StatusInfo::Wifi::Monitoring: right("MON", kAccent); break;
         case StatusInfo::Wifi::None: break;
     }
+    switch (info.ble) {  // Q328: there while Bluetooth is on, bright with a phone connected
+        case StatusInfo::Ble::On: right("B", kBarMuted); break;
+        case StatusInfo::Ble::Connected: right("B", kAccent); break;
+        case StatusInfo::Ble::Off: break;
+    }
     switch (info.vpn) {  // Q252: there while the tunnel is wanted, bright once the peer has answered
         case StatusInfo::Vpn::Trying: right("VPN", kBarMuted); break;
         case StatusInfo::Vpn::Up: right("VPN", kAccent); break;
@@ -142,7 +147,8 @@ void lineEditor(Canvas& c, const LineEditor& editor, Rect area) {
     c.clearClipRect();
 }
 
-void dialog(Canvas& c, const std::string& title, const std::string& message, const DialogModel& model) {
+void dialog(Canvas& c, const std::string& title, const std::string& message, const DialogModel& model,
+            const std::string& big) {
     Rect box{16, 26, kWidth - 32, 92};
     c.fillRect(box.x, box.y, box.w, box.h, kBackground);
     c.drawRect(box.x, box.y, box.w, box.h, kAccent);
@@ -151,8 +157,20 @@ void dialog(Canvas& c, const std::string& title, const std::string& message, con
     c.setTextColor(kText);
     c.drawString(title.c_str(), box.x + 6, box.y + 4);
 
-    auto lines = wrapText(message, box.w - 12, bodyMeasure(c));
-    textLines(c, lines, 0, {box.x + 2, box.y + 20, box.w - 4, 3 * kLineHeight});
+    if (big.empty()) {
+        auto lines = wrapText(message, box.w - 12, bodyMeasure(c));
+        textLines(c, lines, 0, {box.x + 2, box.y + 20, box.w - 4, 3 * kLineHeight});
+    } else {
+        c.setFont(&fonts::body);
+        c.drawString(message.c_str(), box.x + 6, box.y + 20);
+        c.setFont(&fonts::large);
+        c.setTextSize(2);  // 18x30
+        c.setTextColor(kAccent);
+        c.setTextDatum(top_center);
+        c.drawString(big.c_str(), box.x + box.w / 2, box.y + 36);
+        c.setTextSize(1);
+        c.setTextDatum(top_left);
+    }
 
     // Buttons, right-aligned.
     c.setFont(&fonts::body);

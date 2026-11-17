@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <NetworkClientSecure.h>
 #include "platform/counted_client.h"
 #include <freertos/FreeRTOS.h>
@@ -31,7 +33,11 @@ class IrcService : public Service {
     IrcService(KeyValueStore& store, const std::string& defaultNick, WifiService& wifi, StorageService& storage,
                ClockService& clock, EventBus& bus);
     const char* name() const override { return "irc"; }
+    uint32_t tickIntervalMs() const override { return 250; }
     void start() override;
+    // The IRC task (6 KB of stack) lives only while IRC is wanted (M6): started here, and it ends by itself
+    // once stopped. Stopped, what the session has to say is passed on from here.
+    void tick(uint32_t nowMs) override;
 
     // Starts the session (the IRC App does this when opened, unless you stopped it).
     void connect();
@@ -82,6 +88,8 @@ class IrcService : public Service {
     std::unique_ptr<IrcSession> session_;
     SemaphoreHandle_t lock_ = nullptr;
     TaskHandle_t task_ = nullptr;
+    std::atomic<bool> working_{false};  // the task is there: set before it is made, cleared by it as it ends
+    uint32_t spawnFailedMs_ = 0;
     Counted<NetworkClientSecure> tlsClient_{net::User::Irc};  // counted for the System App (S1, Q121)
     Counted<NetworkClient> plainClient_{net::User::Irc};
     NetworkClient* conn_ = &tlsClient_;  // whichever the config asks for

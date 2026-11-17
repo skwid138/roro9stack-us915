@@ -28,6 +28,7 @@ mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listenin
 mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)
 mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept
 mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)
+ble status | ble on|off | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone
 lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)
 lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)
 lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)

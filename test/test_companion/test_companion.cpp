@@ -172,6 +172,9 @@ void test_the_key_and_the_radio_settings_are_refused() {
     assertFrame(hex("01 01"), r.ask(hex("0b 00 00 00 00 00 00 00 00 08 08")));  // SET_RADIO_PARAMS (Q323)
     assertFrame(hex("01 01"), r.ask(hex("08 6d 61 6c 6c 6f 72 79")));  // SET_ADVERT_NAME: Settings owns it
     assertFrame(hex("01 01"), r.ask(hex("0e 00 00 00 00 00 00 00 00")));  // SET_ADVERT_LATLON
+    TEST_ASSERT_EQUAL_UINT8(0x0e, r.c.lastRefusal().command);  // for the device's log
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Err::Unsupported), static_cast<uint8_t>(r.c.lastRefusal().err));
+    TEST_ASSERT_EQUAL_UINT32(5, r.c.stats().refused);
 }
 
 void test_a_frame_over_176_bytes_is_dropped_unanswered() {

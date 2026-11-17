@@ -67,11 +67,14 @@ void test_every_setting_is_in_one_group() {
         total += f.menu.count();
         f.menu.close();
     }
-    TEST_ASSERT_EQUAL(25, total);
+    TEST_ASSERT_EQUAL(26, total);
     int i = -1;
     TEST_ASSERT_TRUE(f.menu.reveal(SettingsMenu::Row::Vpn, i));
     TEST_ASSERT_EQUAL_STRING("Network", f.menu.title().c_str());
     TEST_ASSERT_EQUAL_STRING("VPN", f.menu.label(i).c_str());
+    TEST_ASSERT_TRUE(f.menu.reveal(SettingsMenu::Row::Bluetooth, i));  // M6, Q322: off by default
+    TEST_ASSERT_EQUAL_STRING("Network", f.menu.title().c_str());
+    TEST_ASSERT_EQUAL_STRING("Off", f.menu.value(i).c_str());
     TEST_ASSERT_FALSE(f.menu.reveal(SettingsMenu::Row::GroupDisplay, i));
 }
 

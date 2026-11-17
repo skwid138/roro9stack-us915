@@ -5,8 +5,9 @@
 
 namespace roro {
 
-// Ordered by trust: a source can only replace the time set by an equal or less trusted one.
-enum class TimeSource : uint8_t { None, Mesh, Ntp, Gnss };
+// Ordered by trust: a source can only replace the time set by an equal or less trusted one. The phone's
+// is set by the MeshCore app (M6, Q325): good enough to send with, and Wi-Fi's or a GNSS fix replaces it.
+enum class TimeSource : uint8_t { None, Mesh, Phone, Ntp, Gnss };
 
 // Wall-clock time on a device with no battery-backed clock: unset until a TimeSource provides
 // it, then advanced from uptime. Stored in UTC; local display uses the POSIX TZ applied globally.

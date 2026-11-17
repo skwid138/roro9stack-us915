@@ -69,6 +69,7 @@ void Companion::ok() {
 
 void Companion::error(Err code) {
     ++stats_.refused;
+    lastRefusal_ = {command_, code};
     uint8_t f[2] = {kErr, static_cast<uint8_t>(code)};
     reply(f, 2);
 }
@@ -89,6 +90,7 @@ void Companion::handle(const uint8_t* f, size_t len) {
         return;
     }
     ++stats_.framesIn;
+    command_ = f[0];
     switch (f[0]) {
         case kDeviceQuery:
             if (len < 2) break;

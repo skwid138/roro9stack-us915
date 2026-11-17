@@ -617,6 +617,13 @@ inline constexpr KeyHelp kDebugConsole[] = {
     {", /", "switch the console on or off"},
 };
 
+// bluetooth: Settings, Bluetooth
+inline constexpr KeyHelp kBluetooth[] = {
+    {"; .", "up, down"},
+    {"Enter", "switch, or forget the phone"},
+    {", /", "switch Bluetooth on or off"},
+};
+
 // demo: The widget demo
 inline constexpr KeyHelp kDemo[] = {
     {"; .", "up, down"},

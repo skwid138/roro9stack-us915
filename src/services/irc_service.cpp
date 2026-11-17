@@ -31,14 +31,31 @@ IrcService::IrcService(KeyValueStore& store, const std::string& defaultNick, Wif
 }
 
 void IrcService::start() {
-    if (task_) return;
-    lock_ = xSemaphoreCreateMutex();
-    xTaskCreate(taskEntry, "irc", 6144, this, 1, &task_);  // peak 4.0 KB (TLS handshake, M2)
+    if (!lock_) lock_ = xSemaphoreCreateMutex();
+}
+
+void IrcService::tick(uint32_t nowMs) {
+    if (!wanted_) {
+        if (!working_.load()) flushEffects();  // the App's own lines, with no connection to send them on
+        return;
+    }
+    if (working_.load() || (spawnFailedMs_ && nowMs - spawnFailedMs_ < 5000)) return;
+    bool idle = false;
+    if (!working_.compare_exchange_strong(idle, true)) return;
+    if (xTaskCreate(taskEntry, "irc", 6144, this, 1, &task_) != pdPASS) {  // peak 4.0 KB (TLS handshake, M2)
+        working_ = false;
+        task_ = nullptr;
+        spawnFailedMs_ = nowMs ? nowMs : 1;
+        status_ = Status::Retrying;
+        return;
+    }
+    spawnFailedMs_ = 0;
 }
 
 void IrcService::connect() {
     stoppedByUser_ = false;
     if (wanted_) return;
+    stopRequested_ = false;  // one meant for a task that has since ended
     retryAtMs_ = millis();
     backoff_.reset();
     wanted_ = true;
@@ -46,8 +63,12 @@ void IrcService::connect() {
 
 void IrcService::disconnect() {
     stoppedByUser_ = true;
-    stopRequested_ = true;  // the IRC task says QUIT and closes; nothing to do if it never started
-    if (!task_) wanted_ = false;
+    if (working_.load()) {
+        stopRequested_ = true;  // the IRC task says QUIT, closes and ends
+        return;
+    }
+    wanted_ = false;
+    status_ = Status::Stopped;
 }
 
 int IrcService::totalUnread() {
@@ -224,6 +245,14 @@ void IrcService::loop() {
         if (!wanted_) {
             if (open_) close("disconnected");
             status_ = Status::Stopped;
+            flushEffects();
+            // Its stack back to the heap. connect() between the two checks finds working_ false and the
+            // next tick makes a task; if wanted_ came back first, this one goes on instead.
+            working_ = false;
+            bool idle = false;
+            if (wanted_ && working_.compare_exchange_strong(idle, true)) continue;
+            task_ = nullptr;
+            vTaskDelete(nullptr);
         } else if (held_) {
             if (open_) {
                 conn_->print("QUIT :updating\r\n");
