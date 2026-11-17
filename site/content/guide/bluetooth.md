@@ -4,6 +4,7 @@ description = "The official MeshCore app on an Android phone, over Bluetooth: th
 weight = 17
 [extra]
 tag = "MeshCore app"
+screens = ["bluetooth.png", "bluetooth-pin.png"]
 +++
 
 With **Bluetooth** on, the official **MeshCore app** on an Android phone drives the device: it shows the device's nodes as its contacts, its channels and messages, and sends through it. The device stays its own node, with its own key and its own screens: a message sent from the phone shows in the [Mesh App](/guide/mesh/), and the other way round. One phone at a time.

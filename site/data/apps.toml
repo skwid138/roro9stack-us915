@@ -54,8 +54,8 @@ text = "Lists every packet it hears with its signal, and reads the Meshtastic an
 fact = "Only listens, never transmits"
 icon = 1
 guide = "/guide/lora-scanner/"
-screen = "apps/lora.png"
-alt = "The LoRa Scanner's Sweep: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -100, 866.3 MHz at -88 dBm"
+screen = "sweep.png"
+alt = "The LoRa Scanner's Sweep: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -97 dBm, nothing above it"
 featured = true
 
 [[app]]

@@ -4,7 +4,7 @@ description = "Listen to the radio: every packet it hears, a survey of signal st
 weight = 2
 [extra]
 tag = "LoRa Scanner"
-screens = ["sniffer.png", "sweep.png"]
+screens = ["sniffer.png", "lora-packet.png", "sweep.png"]
 +++
 
 The Scanner uses the **Cap LoRa-1262**. It **never transmits**: it listens and shows.

@@ -3,12 +3,12 @@
 # but those with `home = false`; a guide page shows those its `screens` names.
 [[screen]]
 file = "sweep.png"
-alt = "The LoRa Scanner's Sweep view: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -100, 863.2 MHz at -89 dBm"
+alt = "The LoRa Scanner's Sweep, the Sniffer paused: bars of signal strength from 863.0 to 870.0 MHz with peak marks and a dotted line where the mesh's channel is, a waterfall under them, and a footer reading floor -97 dBm, nothing above it"
 caption = "LoRa Scanner, Sweep"
 
 [[screen]]
 file = "sniffer.png"
-alt = "The LoRa Scanner's packet list on LongFast 869.525 MHz while a Capture is recording: three packets, each with its time, RSSI, SNR and Meshtastic sender and hops"
+alt = "The LoRa Scanner's packet list on MeshCore 869.618 MHz, noise -99: two packets with their time, RSSI and SNR, an advert from the node twisla and a channel message on channel #9f"
 caption = "LoRa Scanner, packets"
 
 [[screen]]
@@ -157,3 +157,19 @@ file = "settings-display.png"
 alt = "Settings, Display: Brightness 100 percent, Dim after 30 s, Screen off after 1 min, Theme roro9stack, Light or dark: Dark, Launcher: Grid"
 caption = "Settings, Display"
 home = false
+
+[[screen]]
+file = "lora-packet.png"
+alt = "A packet's details in the LoRa Scanner: 117 bytes at -25 dBm, SNR 13.5 dB, 869.6180 MHz, off by 362 Hz; a MeshCore advert, direct, no route in it, to a neighbour; chat node twisla, its key and its position, then the first bytes in hex"
+caption = "LoRa Scanner, a packet"
+home = false
+
+[[screen]]
+file = "bluetooth.png"
+alt = "Settings, Bluetooth: Bluetooth On, Phone Connected, Forget the phone; then The MeshCore app finds it as MeshCore-roro9, and at the bottom, IRC, Gemini and update checks wait meanwhile. B shows in the Status Bar"
+caption = "Settings, Bluetooth"
+
+[[screen]]
+file = "bluetooth-pin.png"
+alt = "A dialog over Settings, Bluetooth: Pair with the phone. Type this PIN on the phone: 269 800, in large figures, and an OK button"
+caption = "Bluetooth, pairing the phone"
