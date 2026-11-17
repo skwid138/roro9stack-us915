@@ -25,6 +25,8 @@ A download that **breaks** (the Wi-Fi drops, the link is poor) is not started ov
 
 **Settings → System → Check for updates** is on by default. Once a day, with Wi-Fi up and the clock set, the device looks at the latest release and says `v0.11.0 is out: see Settings > System > Firmware`, once per version. It installs **nothing** by itself unless you ask for that (below), and it does not announce a version that already failed and rolled back on this device.
 
+With [Bluetooth](/guide/bluetooth/) on, there isn't the memory to check, download or receive an update: switch it off first.
+
 ## Install updates by itself
 
 **Settings → System → Install updates** is `When asked` by default. Set to `By itself`, a newer release found by the daily check is installed without your going to the Firmware page:

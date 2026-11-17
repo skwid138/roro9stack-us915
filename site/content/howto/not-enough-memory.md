@@ -12,9 +12,10 @@ Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or SSH 
 
 ## What to do
 
-1. **Stop IRC.** In the IRC App, type `/quit` and press <kbd>Enter</kbd>. IRC disconnects and **stays** disconnected until you type something again, so it does not take the memory back.
-2. **Try again.** A Gemini fetch needs 55 KB free before it starts.
-3. **Start IRC again** when you are done: type a line in the IRC App, and it reconnects and rejoins its channels.
+1. **Is Bluetooth on?** (`B` in the Status Bar.) Then nothing secure fits: switch it off in **Settings → Network → Bluetooth**.
+2. **Stop IRC.** In the IRC App, type `/quit` and press <kbd>Enter</kbd>. IRC disconnects and **stays** disconnected until you type something again, so it does not take the memory back.
+3. **Try again.** A Gemini fetch needs 55 KB free before it starts.
+4. **Start IRC again** when you are done: type a line in the IRC App, and it reconnects and rejoins its channels.
 
 ## See it
 
@@ -33,6 +34,7 @@ Small next to a secure connection, but they add up when memory is already short:
 | The [mesh](/guide/mesh/), in the background | about 16 KB: **Settings → GNSS and radio → Mesh** off gives it back. It starts only with 32 KB free. With the VPN up, IRC connecting with the mesh on can take the memory very low for a moment |
 | A LoRa capture, or the LoRa Scanner open | 7 KB more, for its list of 32 packets |
 | The VPN tunnel | under 2 KB |
+| [Bluetooth](/guide/bluetooth/), while it is on | about 50 KB: IRC, Gemini and update checks don't fit beside it. **Settings → Network → Bluetooth** off gives it back at once |
 | Showing a PNG | one free block of 32 KB, while it is decoded |
 
 ## Why it happens

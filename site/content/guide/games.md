@@ -1,7 +1,7 @@
 +++
 title = "Games"
 description = "Pong, Snake, Tetris, Minesweeper, 2048 and Asteroids, for when the radio is quiet."
-weight = 17
+weight = 18
 [extra]
 tag = "Games"
 +++
