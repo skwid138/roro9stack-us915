@@ -3,8 +3,9 @@ title = "The basics"
 description = "The keys, the Launcher, the Status Bar and what happens the first time you switch the device on."
 weight = 1
 [extra]
+group = "Start here"
 tag = "Start here"
-screens = ["help.png"]
+screens = ["launcher.png", "launcher-radio.png", "help.png"]
 +++
 
 ## One key to remember
@@ -36,13 +37,22 @@ While you type text (a note, an IRC line, a setting), `;` `.` `,` `/` type their
 
 ## The Launcher
 
-The home screen shows the Apps as a grid of icons, four to a row, with the name of the selected one written under the grid. Move with the four arrows, open an App with <kbd>Enter</kbd>. Back inside an App returns here.
+The home screen shows four folders, **Radio**, **Network**, **Local** and **System**, as large icons with their names. Move with the four arrows and open one with <kbd>Enter</kbd>; a folder shows its Apps the same way, and <kbd>Enter</kbd> opens one.
 
-Left and right go through every App and wrap around; up and down stay in the column.
+| Folder | Its Apps |
+|---|---|
+| Radio | [Mesh](/guide/mesh/), [LoRa Scanner](/guide/lora-scanner/), [GNSS](/guide/gnss/) |
+| Network | [IRC](/guide/irc/), [SSH](/guide/ssh/), [Gemini](/guide/gemini/), [Wi-Fi Tools](/guide/wifi-tools/) |
+| Local | [Notes](/guide/notes/), [Storage](/guide/storage/), [Games](/guide/games/) |
+| System | [Settings](/guide/settings/), [System](/guide/system/), [Shell](/guide/shell/) |
 
-**An orange dot on an icon** says something is going on in that App: unread messages in IRC, a Track being recorded in GNSS, a Capture running in the LoRa Scanner, a session open in SSH.
+An open folder has its name in the Status Bar. **Back** goes up one level: from an App to its folder, with that App still selected, and from a folder to the four folders. **Home** (<kbd>Fn</kbd> + <kbd>`</kbd>) always goes to the four folders. Each folder remembers the App you chose last until the device restarts.
 
-If you prefer the list of names the Launcher used to be, **Settings → Display → Launcher** switches between **Grid** and **List**. In the list, a `*` on the right stands for the dot.
+Left and right go through every tile and wrap around; up and down stay in the column. A folder of more than four Apps would scroll, with a bar on the right.
+
+**An orange dot on an icon** says something is going on in that App: unread messages in IRC or Mesh, a Track being recorded in GNSS, a Capture running in the LoRa Scanner, a session open in SSH. A folder has the dot when one of its Apps has it.
+
+If you prefer a list of names, **Settings → Display → Launcher** switches between **Grid** and **List**. In the list, a `*` on the right stands for the dot, and a `>` marks a folder.
 
 ## The Status Bar
 

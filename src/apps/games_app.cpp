@@ -483,7 +483,7 @@ void GamesApp::drawMenu(Canvas& c) {
             c.fillRect(tx + 2, y + 2, tw - 4, tileH - 4, kAccent);
             c.fillRect(tx, y + 4, tw, tileH - 8, kAccent);
         }
-        c.drawBitmap(ix, iy, kIcons[i], icons::kSize, icons::kSize, chosen ? kFaint : kAccent);
+        widgets::icon(c, ix, iy, kIcons[i], 2, chosen ? kFaint : kAccent);
         if (state_[i] == State::Paused || (i == Twenty48 && state_[i] == State::Playing)) {  // a game is waiting
             c.fillRect(ix + icons::kSize - 6, iy - 1, 10, 10, chosen ? kAccent : kBackground);
             c.fillRect(ix + icons::kSize - 4, iy + 1, 6, 6, kWarning);

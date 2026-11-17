@@ -1,8 +1,9 @@
 +++
 title = "VPN"
 description = "A WireGuard tunnel: reach your own network from any Wi-Fi, or send everything through it on a network you don't trust."
-weight = 12
+weight = 11
 [extra]
+group = "Network"
 tag = "WireGuard"
 screens = ["vpn.png"]
 +++

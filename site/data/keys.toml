@@ -37,7 +37,7 @@ id = "launcher"
 title = "The Launcher"
 rows = [
     ["; . , /", "move"],
-    ["Enter", "open the App"],
+    ["Enter", "open"],
 ]
 
 [[scope]]

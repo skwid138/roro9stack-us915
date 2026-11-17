@@ -17,6 +17,23 @@
     <button class="btn n-md" type="submit">Search</button>
   </form>
 
+  {% if section.extra.groups %}
+  {# Under headings (the guide: the Launcher's folders), numbered across all of them. #}
+  {% for g in section.extra.groups %}
+  <section class="guide-group" aria-labelledby="group-{{ g | slugify }}">
+    <h2 id="group-{{ g | slugify }}">{{ g }}</h2>
+    <div class="cards">
+      {% for p in section.pages | filter(attribute="extra.group", value=g) %}
+      <article class="card n-lg">
+        <div class="card-top"><span class="tag">{{ p.extra.tag }}</span><span class="num">{% for q in section.pages %}{% if q.permalink == p.permalink %}{% if loop.index < 10 %}0{% endif %}{{ loop.index }}{% endif %}{% endfor %}</span></div>
+        <h2><a href="{{ p.permalink }}">{{ p.title }}</a></h2>
+        <p>{{ p.description }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  {% else %}
   <div class="cards">
     {% for p in section.pages %}
     <article class="card n-lg">
@@ -26,5 +43,6 @@
     </article>
     {% endfor %}
   </div>
+  {% endif %}
 </div>
 {% endblock main %}

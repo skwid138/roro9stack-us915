@@ -1,13 +1,14 @@
 +++
 title = "Games"
 description = "Pong, Snake, Tetris, Minesweeper, 2048 and Asteroids, for when the radio is quiet."
-weight = 18
+weight = 14
 [extra]
+group = "Local"
 screens = ["games.png", "tetris.png"]
 tag = "Games"
 +++
 
-The Games App opens on its six games, an icon each, as the Launcher shows Apps: <kbd>,</kbd> and <kbd>/</kbd> go from one to the next, with its name and your best so far under the row. <kbd>Enter</kbd> picks one, <kbd>Enter</kbd> again starts it.
+The Games App opens on its six games, an icon each: <kbd>,</kbd> and <kbd>/</kbd> go from one to the next, with its name and your best so far under the row. <kbd>Enter</kbd> picks one, <kbd>Enter</kbd> again starts it.
 
 In every game:
 

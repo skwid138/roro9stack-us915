@@ -15,6 +15,24 @@ struct AppInfo {
     bool hidden;  // not listed in the Launcher, but can still be opened
     App* app;
     const uint8_t* icon = nullptr;  // the Launcher's picture of it (ui/icons.h); none: its first letter
+    const char* folder = nullptr;   // the Launcher's folder it is in (docs/milestones/U2.md); none: the top level
+};
+
+// A folder of the Launcher (U2): a tile at the top level that opens on its Apps.
+struct FolderInfo {
+    const char* id;
+    const char* title;
+    const uint8_t* icon = nullptr;
+};
+
+// One tile of the Launcher: a folder, or an App.
+struct LauncherEntry {
+    const FolderInfo* folder;  // exactly one of the two
+    const AppInfo* app;
+    const char* title() const { return folder ? folder->title : app->title; }
+    const uint8_t* icon() const { return folder ? folder->icon : app->icon; }
+    bool badge() const;  // the App's dot; a folder's: any of its Apps'
+    std::vector<const AppInfo*> apps;  // a folder's
 };
 
 // Owns which App is in the foreground and routes keys. Home always returns to the Launcher;
@@ -26,9 +44,20 @@ class AppManager {
     void registerApp(const AppInfo& info);
     std::vector<const AppInfo*> visibleApps() const;
 
+    // The folders (U2): the top level lists them and the Apps outside any, in the order they were
+    // registered; a folder lists its visible Apps. Back leaves a folder, Home leaves any.
+    void registerFolder(const FolderInfo& info);
+    std::vector<LauncherEntry> entries() const;  // of the folder open, or the top level
+    const FolderInfo* openFolder() const { return folder_ < 0 ? nullptr : &folders_[folder_]; }
+    bool enterFolder(const char* id);
+    void leaveFolder();
+    // The App that Back just left, to be chosen in its folder; nullptr after the first call.
+    const AppInfo* takeReturning();
+
     void begin();
     bool open(const char* id);  // refused while a modal App runs
-    void home();
+    void home();  // the Launcher's top level
+    void back();  // from an App to the Launcher, in the App's folder
 
     // A modal App (e.g. the first-boot wizard) can't be left with Home or Back: those keys go to it,
     // and it ends itself with endModal(), which returns to the Launcher.
@@ -46,7 +75,7 @@ class AppManager {
     const AppInfo* byCommand(const std::string& command) const;
 
     App& foreground() const { return *foreground_; }
-    const char* foregroundTitle() const;  // nullptr for the Launcher
+    const char* foregroundTitle() const;  // nullptr for the Launcher's top level; a folder's name in it
 
     // The help panel (Fn+h): open, it takes every key, and the App sees none of them.
     const HelpModel& help() const { return help_; }
@@ -56,11 +85,16 @@ class AppManager {
 
    private:
     void switchTo(App& app);
+    void levelChanged();  // the Launcher shows another level
     App* find(const char* id) const;
+    int folderIndex(const char* id) const;  // -1: none
 
     App& launcher_;
     App* foreground_;
     std::vector<AppInfo> apps_;
+    std::vector<FolderInfo> folders_;
+    int folder_ = -1;            // the one open in the Launcher
+    int returning_ = -1;         // the App Back just left, in apps_
     HelpModel help_;
     bool redraw_ = true;
     bool modal_ = false;

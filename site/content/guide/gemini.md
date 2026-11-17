@@ -1,8 +1,9 @@
 +++
 title = "Gemini"
 description = "Browse Geminispace: follow links, go back, bookmark pages and keep them on the SD card to read offline."
-weight = 4
+weight = 9
 [extra]
+group = "Network"
 tag = "Gemini"
 screens = ["gemini-start.png", "gemini.png"]
 +++

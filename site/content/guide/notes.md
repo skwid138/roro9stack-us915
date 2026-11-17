@@ -1,8 +1,9 @@
 +++
 title = "Notes"
 description = "Plain text notes on the SD card, with no save key: the editor saves for you, and a power cut never costs the note."
-weight = 7
+weight = 12
 [extra]
+group = "Local"
 tag = "Notes"
 screens = ["notes-list.png", "notes.png"]
 +++

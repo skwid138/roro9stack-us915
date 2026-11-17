@@ -1,4 +1,5 @@
-# The Apps, in the Launcher's order: the Apps page shows them all, the home page those marked
+# The Apps, in the Launcher's order (docs/milestones/U2.md): the Apps page shows them all under
+# their `group`, the Launcher's folder, and the home page those marked
 # `featured`. Each says what the firmware does today (docs/milestones/W1.md, Q185); what isn't
 # built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg (three
 # across: 0 planned, 1 LoRa, 2 GNSS, 3 Wi-Fi, 4 Gemini, 5 IRC, 6 Notes, 7 System, 8 Storage,
@@ -6,49 +7,19 @@
 # from the device at 2x, in the default theme (roro9stack, dark); an App without one has none.
 
 [[app]]
-tag = "IRC"
-title = "Chat from the keyboard"
-text = "Join channels and type commands as you would anywhere, with a log a day written to the SD card. It stays connected when you leave the App, and the Launcher marks unread messages."
-fact = "Logs to SD"
-icon = 5
-guide = "/guide/irc/"
-screen = "irc.png"
-alt = "The IRC App on #roro9stack-test, buffer 3 of 3: Joined #roro9stack-test, then two lines from roro9, Screenshots for the site, from v0.28.2, and The default theme, everywhere this time, and an empty line to type in"
-
-[[app]]
-tag = "Wi-Fi Tools"
-title = "Scan the air for networks"
-text = "The networks around you, sorted and filtered; how busy each channel is; a tracker that follows one network's signal as you walk. Scans log to a CSV file on the SD card."
-fact = "Scans log to CSV"
-icon = 3
-guide = "/guide/wifi-tools/"
-screen = "wifi-tools.png"
-alt = "Wi-Fi Tools' channel occupancy: 10 networks, quietest of 1, 6 and 11: channel 11, with a bar for each channel from 1 to 13, channel 6 the tallest"
-
-[[app]]
-tag = "GNSS"
-title = "Find your place, and your way"
-text = "Position, a Sky view of every satellite, and a Compass that leads back to a place you marked. Tracks save to the SD card as GPX, and the clock follows the fix."
-fact = "No magnetometer: north from walking, or the sun"
-icon = 2
-guide = "/guide/gnss/"
-screen = "sky.png"
-alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, filled when used, and a legend counting them: GPS 10 of 12, GLONASS 4 of 4, Galileo 2 of 2, BeiDou 3 of 3, 3D Fix"
-featured = true
-
-[[app]]
-tag = "Gemini"
-title = "Browse Geminispace"
-text = "Follow links with Tab and Enter, go Back to where you were, bookmark pages and save them to the SD card to read offline."
-fact = "Certificates trusted on first use"
-icon = 4
-guide = "/guide/gemini/"
-screen = "gemini-start.png"
-alt = "The Gemini App's start page: Gemini, your bookmarks and Saved Pages, then a few places to start, and a saved page from bbs.geminispace.org"
-featured = true
+tag = "Mesh"
+group = "Radio"
+title = "Chat on the MeshCore mesh"
+text = "MeshCore in the background, whatever is on screen: the Public channel, hashtag channels and private ones you follow, private conversations with a receipt for each message, and the nodes around with how far they are. It listens by default, and sends once you choose, within 10% of the air."
+fact = "Its own key, made on the device"
+icon = 1
+screen = "mesh-channels.png"
+alt = "The Mesh App's channels, Sending: Public, #roro-test, roro-private and a private conversation with twisla"
+guide = "/guide/mesh/"
 
 [[app]]
 tag = "LoRa Scanner"
+group = "Radio"
 title = "See what is on the air"
 text = "Lists every packet it hears with its signal, and reads the Meshtastic and MeshCore headers, and MeshCore's public channel. A Sweep shows signal strength from 863 to 870 MHz. Capture to a pcap for Wireshark."
 fact = "Only listens, never transmits"
@@ -59,37 +30,31 @@ alt = "The LoRa Scanner's Sweep: bars of signal strength from 863.0 to 870.0 MHz
 featured = true
 
 [[app]]
-tag = "Mesh"
-title = "Chat on the MeshCore mesh"
-text = "MeshCore in the background, whatever is on screen: the Public channel, hashtag channels and private ones you follow, private conversations with a receipt for each message, and the nodes around with how far they are. It listens by default, and sends once you choose, within 10% of the air."
-fact = "Its own key, made on the device"
-icon = 1
-screen = "mesh-channels.png"
-alt = "The Mesh App's channels, Sending: Public, #roro-test, roro-private and a private conversation with twisla"
-guide = "/guide/mesh/"
-[[app]]
-tag = "Storage"
-title = "Manage the SD card"
-text = "Browse, copy, cut, rename and delete with a clipboard. Opens text, pictures, hex, captures, tracks and update files. Press w and the card is a web page in your phone's browser: upload and download with nothing to install."
-fact = "Checks every copy by size"
-icon = 8
-guide = "/guide/storage/"
-screen = "storage.png"
-alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, mesh, notes, pictures and screenshots, with 15 GB free"
+tag = "GNSS"
+group = "Radio"
+title = "Find your place, and your way"
+text = "Position, a Sky view of every satellite, and a Compass that leads back to a place you marked. Tracks save to the SD card as GPX, and the clock follows the fix."
+fact = "No magnetometer: north from walking, or the sun"
+icon = 2
+guide = "/guide/gnss/"
+screen = "sky.png"
+alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, filled when used, and a legend counting them: GPS 10 of 12, GLONASS 4 of 4, Galileo 2 of 2, BeiDou 3 of 3, 3D Fix"
 featured = true
 
 [[app]]
-tag = "Notes"
-title = "Write it down"
-text = "Keep plain text notes on the SD card, of any size: a megabyte opens as fast as a line. There is no save key: the editor writes five seconds after you stop typing, so a power cut never costs the note."
-fact = "Plain .txt files in /notes"
-icon = 6
-guide = "/guide/notes/"
-screen = "notes-list.png"
-alt = "The Notes App listing the 3 notes in /notes, each under its first line, with its date: Before the trip, test the new theme and new card"
+tag = "IRC"
+group = "Network"
+title = "Chat from the keyboard"
+text = "Join channels and type commands as you would anywhere, with a log a day written to the SD card. It stays connected when you leave the App, and the Launcher marks unread messages."
+fact = "Logs to SD"
+icon = 5
+guide = "/guide/irc/"
+screen = "irc.png"
+alt = "The IRC App on #roro9stack-test, buffer 3 of 3: Joined #roro9stack-test, then two lines from roro9, Screenshots for the site, from v0.28.2, and The default theme, everywhere this time, and an empty line to type in"
 
 [[app]]
 tag = "SSH"
+group = "Network"
 title = "A terminal on another machine"
 text = "Log in to a server with a password or with the device's own key, and run a shell, vim or top on the Cardputer's screen, in sixteen colours. Files go with scp, from the Shell."
 fact = "The session stays open when you leave"
@@ -100,17 +65,54 @@ alt = "The SSH App running top on another machine: its load, tasks and memory, t
 featured = true
 
 [[app]]
-tag = "Shell"
-title = "The console, on the device"
-text = "Every command the firmware's console knows, typed on its own keyboard: the card's files, ping, nslookup, traceroute, a certificate check, the radio and the GNSS receiver. Tab completes."
-fact = "The same commands as over USB"
-icon = 11
-guide = "/guide/shell/"
-screen = "shell.png"
-alt = "The Shell after ls /mesh: the size, date and name of each file in the mesh's folder, nodes.log, a log per channel and one for a private conversation, then ls: end of /mesh and an empty line to type in"
+tag = "Gemini"
+group = "Network"
+title = "Browse Geminispace"
+text = "Follow links with Tab and Enter, go Back to where you were, bookmark pages and save them to the SD card to read offline."
+fact = "Certificates trusted on first use"
+icon = 4
+guide = "/guide/gemini/"
+screen = "gemini-start.png"
+alt = "The Gemini App's start page: Gemini, your bookmarks and Saved Pages, then a few places to start, and a saved page from bbs.geminispace.org"
+featured = true
+
+[[app]]
+tag = "Wi-Fi Tools"
+group = "Network"
+title = "Scan the air for networks"
+text = "The networks around you, sorted and filtered; how busy each channel is; a tracker that follows one network's signal as you walk. Scans log to a CSV file on the SD card."
+fact = "Scans log to CSV"
+icon = 3
+guide = "/guide/wifi-tools/"
+screen = "wifi-tools.png"
+alt = "Wi-Fi Tools' channel occupancy: 10 networks, quietest of 1, 6 and 11: channel 11, with a bar for each channel from 1 to 13, channel 6 the tallest"
+
+[[app]]
+tag = "Notes"
+group = "Local"
+title = "Write it down"
+text = "Keep plain text notes on the SD card, of any size: a megabyte opens as fast as a line. There is no save key: the editor writes five seconds after you stop typing, so a power cut never costs the note."
+fact = "Plain .txt files in /notes"
+icon = 6
+guide = "/guide/notes/"
+screen = "notes-list.png"
+alt = "The Notes App listing the 3 notes in /notes, each under its first line, with its date: Before the trip, test the new theme and new card"
+
+[[app]]
+tag = "Storage"
+group = "Local"
+title = "Manage the SD card"
+text = "Browse, copy, cut, rename and delete with a clipboard. Opens text, pictures, hex, captures, tracks and update files. Press w and the card is a web page in your phone's browser: upload and download with nothing to install."
+fact = "Checks every copy by size"
+icon = 8
+guide = "/guide/storage/"
+screen = "storage.png"
+alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, mesh, notes, pictures and screenshots, with 15 GB free"
+featured = true
 
 [[app]]
 tag = "Games"
+group = "Local"
 title = "For when the radio is quiet"
 text = "Pong, Snake and Tetris with its tune, Minesweeper, 2048, and Asteroids steered by leaning the device. Pong can be steered by tilting too."
 fact = "The best of each is kept"
@@ -121,7 +123,19 @@ alt = "The Games App: six icons in a row, Pong chosen on a filled tile, and unde
 featured = true
 
 [[app]]
+tag = "Settings"
+group = "System"
+title = "Make it yours"
+text = "The device's name and region, brightness and seven colour themes, GNSS and the radio, Wi-Fi networks and a WireGuard VPN, firmware updates and the Debug Console, in five groups."
+fact = "Every theme dark and light"
+icon = 9
+guide = "/guide/settings/"
+screen = "settings.png"
+alt = "Settings, in five groups: This device, Display, GNSS and radio, Network and System"
+
+[[app]]
 tag = "System"
+group = "System"
 title = "Watch it think"
 text = "Per-core load, every task and its spare stack, free heap, network traffic, battery and chip temperature, live."
 fact = "Live and read-only"
@@ -131,11 +145,12 @@ screen = "system.png"
 alt = "The System App's overview: core 0 at 9 percent and core 1 at 22, 74 KB of memory free, the network's traffic, the battery at 100 percent, uptime and temperature, and a graph of both cores"
 
 [[app]]
-tag = "Settings"
-title = "Make it yours"
-text = "The device's name and region, brightness and seven colour themes, GNSS and the radio, Wi-Fi networks and a WireGuard VPN, firmware updates and the Debug Console, in five groups."
-fact = "Every theme dark and light"
-icon = 9
-guide = "/guide/settings/"
-screen = "settings.png"
-alt = "Settings, in five groups: This device, Display, GNSS and radio, Network and System"
+tag = "Shell"
+group = "System"
+title = "The console, on the device"
+text = "Every command the firmware's console knows, typed on its own keyboard: the card's files, ping, nslookup, traceroute, a certificate check, the radio and the GNSS receiver. Tab completes."
+fact = "The same commands as over USB"
+icon = 11
+guide = "/guide/shell/"
+screen = "shell.png"
+alt = "The Shell after ls /mesh: the size, date and name of each file in the mesh's folder, nodes.log, a log per channel and one for a private conversation, then ls: end of /mesh and an empty line to type in"

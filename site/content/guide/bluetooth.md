@@ -1,8 +1,9 @@
 +++
 title = "Bluetooth"
 description = "The official MeshCore app on an Android phone, over Bluetooth: the device's nodes, channels and messages on the phone, and sending through it."
-weight = 17
+weight = 6
 [extra]
+group = "Radio"
 tag = "MeshCore app"
 screens = ["bluetooth.png", "bluetooth-pin.png"]
 +++

@@ -17,6 +17,67 @@ std::vector<const AppInfo*> AppManager::visibleApps() const {
     return visible;
 }
 
+bool LauncherEntry::badge() const {
+    if (app) return app->app->badge();
+    for (auto* a : apps)
+        if (a->app->badge()) return true;
+    return false;
+}
+
+void AppManager::registerFolder(const FolderInfo& info) { folders_.push_back(info); }
+
+int AppManager::folderIndex(const char* id) const {
+    if (!id) return -1;
+    for (size_t i = 0; i < folders_.size(); ++i)
+        if (std::strcmp(folders_[i].id, id) == 0) return static_cast<int>(i);
+    return -1;
+}
+
+// The top level: the folders, then the Apps outside any, each in the order they were registered.
+std::vector<LauncherEntry> AppManager::entries() const {
+    std::vector<LauncherEntry> out;
+    if (folder_ >= 0) {
+        for (auto& info : apps_)
+            if (!info.hidden && folderIndex(info.folder) == folder_) out.push_back({nullptr, &info, {}});
+        return out;
+    }
+    for (auto& f : folders_) {
+        LauncherEntry e{&f, nullptr, {}};
+        for (auto& info : apps_)
+            if (!info.hidden && folderIndex(info.folder) == static_cast<int>(&f - folders_.data())) e.apps.push_back(&info);
+        if (!e.apps.empty()) out.push_back(std::move(e));  // an empty folder isn't shown
+    }
+    for (auto& info : apps_)
+        if (!info.hidden && folderIndex(info.folder) < 0) out.push_back({nullptr, &info, {}});
+    return out;
+}
+
+bool AppManager::enterFolder(const char* id) {
+    int i = folderIndex(id);
+    if (i < 0 || modal_) return false;
+    folder_ = i;
+    levelChanged();
+    return true;
+}
+
+void AppManager::leaveFolder() {
+    if (folder_ < 0) return;
+    folder_ = -1;
+    levelChanged();
+}
+
+const AppInfo* AppManager::takeReturning() {
+    const AppInfo* app = returning_ < 0 ? nullptr : &apps_[returning_];
+    returning_ = -1;
+    return app;
+}
+
+void AppManager::levelChanged() {
+    help_.close();
+    if (foreground_ == &launcher_) launcher_.onEnter();
+    redraw_ = true;
+}
+
 void AppManager::begin() {
     foreground_ = &launcher_;
     launcher_.onEnter();
@@ -37,7 +98,24 @@ bool AppManager::open(const char* id) {
 }
 
 void AppManager::home() {
-    if (!modal_) switchTo(launcher_);
+    if (modal_) return;
+    bool inFolder = folder_ >= 0;
+    folder_ = -1;
+    if (foreground_ == &launcher_) {
+        if (inFolder) levelChanged();
+    } else {
+        switchTo(launcher_);
+    }
+}
+
+void AppManager::back() {
+    if (modal_ || foreground_ == &launcher_) return;
+    for (size_t i = 0; i < apps_.size(); ++i)
+        if (apps_[i].app == foreground_) {
+            folder_ = folderIndex(apps_[i].folder);
+            returning_ = static_cast<int>(i);
+        }
+    switchTo(launcher_);
 }
 
 bool AppManager::openModal(const char* id) {
@@ -79,7 +157,7 @@ void AppManager::handleKey(const KeyEvent& event) {
         return;
     }
     bool consumed = foreground_->onKey(event);
-    if (!consumed && event.key == Key::Back) home();
+    if (!consumed && event.key == Key::Back) back();
 }
 
 std::string AppManager::commandFor(const char* id) {
@@ -96,6 +174,7 @@ const AppInfo* AppManager::byCommand(const std::string& command) const {
 }
 
 const char* AppManager::foregroundTitle() const {
+    if (foreground_ == &launcher_) return folder_ < 0 ? nullptr : folders_[folder_].title;
     for (auto& info : apps_)
         if (info.app == foreground_) return info.title;
     return nullptr;

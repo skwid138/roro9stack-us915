@@ -258,20 +258,10 @@ void setup() {
     apps = new AppManager(launcher);
     launcher.setManager(*apps);
     launcher.setSettings(settings);
-    apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus), icons::irc});
-    apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools});
-    apps->registerApp({"gnss", "GNSS", false, new GnssApp(*gnssService, settings, *storageService), icons::gnss});
-    apps->registerApp({"gemini", "Gemini", false, new GeminiApp(*geminiService), icons::gemini});
-    apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService), icons::lora});
-    apps->registerApp({"mesh", "Mesh", false, new MeshApp(*meshService, settings, *clockService, *gnssService), icons::mesh});
-    apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage});
-    apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes});
     sshService = new SshService(settings);
     sshApp = new SshApp(*sshService, settings, *storageService);
     scpService = new ScpService(settings, *storageService, *fileOps);
-    apps->registerApp({"ssh", "SSH", false, sshApp, icons::ssh});
     shellApp = new ShellApp(shellRun, shellProbe, shellList, shellCount, helpText(), *apps);
-    apps->registerApp({"shell", "Shell", false, shellApp, icons::shell});
     shellApp->asking = [] { return scpService->asking(); };
     shellApp->answer = [](const std::string& password) { scpService->answer(password); };
     shellApp->abort = [] { scpService->cancel(); };
@@ -280,11 +270,26 @@ void setup() {
     netTools.ntpServer = []() { return settings.getString(Setting::Ntp1); };
     // A long note being rewritten (issue #47): the editor waits for the card, so it draws from there.
     NoteEditor::onProgress = [](const std::string& name, int percent) { screen.renderUpdate("Saving", name, percent); };
-    apps->registerApp({"games", "Games", false, new GamesApp(keyMapper, settings, nvs), icons::games});
-    apps->registerApp({"system", "System", false,
-                       new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs), icons::system});
+    // The Launcher's folders, and in each the App used most first (docs/milestones/U2.md, Q345, Q355, Q362, Q363).
+    apps->registerFolder({"radio", "Radio", icons::folder_radio});
+    apps->registerFolder({"network", "Network", icons::folder_network});
+    apps->registerFolder({"local", "Local", icons::folder_local});
+    apps->registerFolder({"system", "System", icons::folder_system});
+    apps->registerApp({"mesh", "Mesh", false, new MeshApp(*meshService, settings, *clockService, *gnssService), icons::mesh, "radio"});
+    apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*radioService, *loraCapture, settings, *clockService), icons::lora, "radio"});
+    apps->registerApp({"gnss", "GNSS", false, new GnssApp(*gnssService, settings, *storageService), icons::gnss, "radio"});
+    apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus), icons::irc, "network"});
+    apps->registerApp({"ssh", "SSH", false, sshApp, icons::ssh, "network"});
+    apps->registerApp({"gemini", "Gemini", false, new GeminiApp(*geminiService), icons::gemini, "network"});
+    apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools, "network"});
+    apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes, "local"});
+    apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage, "local"});
+    apps->registerApp({"games", "Games", false, new GamesApp(keyMapper, settings, nvs), icons::games, "local"});
     apps->registerApp({"settings", "Settings", false,
-                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService, *companionService}), icons::settings});
+                       new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService, *companionService}), icons::settings, "system"});
+    apps->registerApp({"system", "System", false,
+                       new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs), icons::system, "system"});
+    apps->registerApp({"shell", "Shell", false, shellApp, icons::shell, "system"});
     apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
     apps->registerApp({"setup", "Setup", true, new SetupApp(settings, *apps)});
 

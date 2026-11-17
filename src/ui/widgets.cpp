@@ -1,6 +1,7 @@
 #include "widgets.h"
 
 #include "fonts.h"
+#include "icons.h"
 
 namespace roro::widgets {
 
@@ -11,6 +12,12 @@ MeasureText bodyMeasure(Canvas& canvas) {
         canvas.setFont(&fonts::body);
         return static_cast<int>(canvas.textWidth(s.c_str()));
     };
+}
+
+void icon(Canvas& c, int x, int y, const uint8_t* bits, int scale, uint16_t color) {
+    for (int row = 0; row < icons::kGrid; ++row)
+        for (int col = 0; col < icons::kGrid; ++col)
+            if (bits[row * icons::kGrid / 8 + col / 8] & (0x80 >> (col % 8))) c.fillRect(x + col * scale, y + row * scale, scale, scale, color);
 }
 
 void statusBar(Canvas& c, const StatusInfo& info) {

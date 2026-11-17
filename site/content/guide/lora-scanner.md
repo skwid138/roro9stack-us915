@@ -1,8 +1,9 @@
 +++
 title = "LoRa Scanner"
 description = "Listen to the radio: every packet it hears, a survey of signal strength from 863 to 870 MHz, and captures for Wireshark. It only listens."
-weight = 2
+weight = 4
 [extra]
+group = "Radio"
 tag = "LoRa Scanner"
 screens = ["sniffer.png", "lora-packet.png", "sweep.png"]
 +++
