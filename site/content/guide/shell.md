@@ -1,7 +1,7 @@
 +++
 title = "Shell"
 description = "The firmware's own commands, typed on the device: look at its state, the SD card, the radio and the network with no PC and no cable."
-weight = 16
+weight = 17
 [extra]
 group = "System"
 tag = "Shell"

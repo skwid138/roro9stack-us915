@@ -37,18 +37,18 @@ While you type text (a note, an IRC line, a setting), `;` `.` `,` `/` type their
 
 ## The Launcher
 
-The home screen shows five tiles: four folders, **Radio**, **Network**, **Files** and **System**, and **Games**. Move with the four arrows and open one with <kbd>Enter</kbd>, a folder or an App; the name of the selected one is written under the grid.
+The home screen shows four folders, **Radio**, **Network**, **Local** and **System**, as large icons with their names. Move with the four arrows and open one with <kbd>Enter</kbd>; a folder shows its Apps the same way, and <kbd>Enter</kbd> opens one.
 
 | Folder | Its Apps |
 |---|---|
 | Radio | [Mesh](/guide/mesh/), [LoRa Scanner](/guide/lora-scanner/), [GNSS](/guide/gnss/) |
 | Network | [IRC](/guide/irc/), [SSH](/guide/ssh/), [Gemini](/guide/gemini/), [Wi-Fi Tools](/guide/wifi-tools/) |
-| Files | [Notes](/guide/notes/), [Storage](/guide/storage/) |
+| Local | [Notes](/guide/notes/), [Storage](/guide/storage/), [Games](/guide/games/) |
 | System | [Settings](/guide/settings/), [System](/guide/system/), [Shell](/guide/shell/) |
 
-An open folder looks the same, with its name in the Status Bar. **Back** goes up one level: from an App to its folder, with that App still selected, and from a folder to the five tiles. **Home** (<kbd>Fn</kbd> + <kbd>`</kbd>) always goes to the five tiles. Each folder remembers the App you chose last until the device restarts.
+An open folder has its name in the Status Bar. **Back** goes up one level: from an App to its folder, with that App still selected, and from a folder to the four folders. **Home** (<kbd>Fn</kbd> + <kbd>`</kbd>) always goes to the four folders. Each folder remembers the App you chose last until the device restarts.
 
-Left and right go through every tile and wrap around; up and down stay in the column.
+Left and right go through every tile and wrap around; up and down stay in the column. A folder of more than four Apps would scroll, with a bar on the right.
 
 **An orange dot on an icon** says something is going on in that App: unread messages in IRC or Mesh, a Track being recorded in GNSS, a Capture running in the LoRa Scanner, a session open in SSH. A folder has the dot when one of its Apps has it.
 

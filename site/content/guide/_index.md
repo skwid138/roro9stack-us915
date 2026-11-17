@@ -7,7 +7,7 @@ page_template = "guide-page.html"
 
 [extra]
 # The pages under these headings, in this order: the Launcher's folders (docs/milestones/U2.md).
-groups = ["Start here", "Radio", "Network", "Files", "System", "Games"]
+groups = ["Start here", "Radio", "Network", "Local", "System"]
 +++
 
 This guide says what the firmware does **today** and nothing else. Start with the basics (the keys, the Launcher, the first start), then read the page of any App. **On the device itself, <kbd>Fn</kbd> + <kbd>h</kbd> lists the keys of whatever screen you are on:** nothing else on a screen names them. It describes the latest release; the numbers and key names come from the firmware's own source.

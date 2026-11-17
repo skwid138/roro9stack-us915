@@ -7,7 +7,7 @@
   <header>
     <span class="eyebrow">What's inside</span>
     <h1>{{ page.title }}</h1>
-    <p class="lead">{{ page.description }} On the device, the Launcher puts them in the same folders as here: Radio, Network, Files, System, and Games; <kbd>Fn</kbd> + <kbd>h</kbd> lists the keys of any screen.</p>
+    <p class="lead">{{ page.description }} On the device, the Launcher puts them in the same four folders as here, Radio, Network, Local and System; <kbd>Fn</kbd> + <kbd>h</kbd> lists the keys of any screen.</p>
   </header>
 
   {% for g in apps.app | map(attribute="group") | unique %}

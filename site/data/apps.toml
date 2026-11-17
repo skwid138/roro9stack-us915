@@ -89,7 +89,7 @@ alt = "Wi-Fi Tools' channel occupancy: 10 networks, quietest of 1, 6 and 11: cha
 
 [[app]]
 tag = "Notes"
-group = "Files"
+group = "Local"
 title = "Write it down"
 text = "Keep plain text notes on the SD card, of any size: a megabyte opens as fast as a line. There is no save key: the editor writes five seconds after you stop typing, so a power cut never costs the note."
 fact = "Plain .txt files in /notes"
@@ -100,7 +100,7 @@ alt = "The Notes App listing the 3 notes in /notes, each under its first line, w
 
 [[app]]
 tag = "Storage"
-group = "Files"
+group = "Local"
 title = "Manage the SD card"
 text = "Browse, copy, cut, rename and delete with a clipboard. Opens text, pictures, hex, captures, tracks and update files. Press w and the card is a web page in your phone's browser: upload and download with nothing to install."
 fact = "Checks every copy by size"
@@ -108,6 +108,18 @@ icon = 8
 guide = "/guide/storage/"
 screen = "storage.png"
 alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, mesh, notes, pictures and screenshots, with 15 GB free"
+featured = true
+
+[[app]]
+tag = "Games"
+group = "Local"
+title = "For when the radio is quiet"
+text = "Pong, Snake and Tetris with its tune, Minesweeper, 2048, and Asteroids steered by leaning the device. Pong can be steered by tilting too."
+fact = "The best of each is kept"
+icon = 12
+guide = "/guide/games/"
+screen = "games.png"
+alt = "The Games App: six icons in a row, Pong chosen on a filled tile, and under them Pong and its longest rally"
 featured = true
 
 [[app]]
@@ -142,15 +154,3 @@ icon = 11
 guide = "/guide/shell/"
 screen = "shell.png"
 alt = "The Shell after ls /mesh: the size, date and name of each file in the mesh's folder, nodes.log, a log per channel and one for a private conversation, then ls: end of /mesh and an empty line to type in"
-
-[[app]]
-tag = "Games"
-group = "Games"
-title = "For when the radio is quiet"
-text = "Pong, Snake and Tetris with its tune, Minesweeper, 2048, and Asteroids steered by leaning the device. Pong can be steered by tilting too."
-fact = "The best of each is kept"
-icon = 12
-guide = "/guide/games/"
-screen = "games.png"
-alt = "The Games App: six icons in a row, Pong chosen on a filled tile, and under them Pong and its longest rally"
-featured = true

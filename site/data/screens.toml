@@ -88,12 +88,12 @@ caption = "SSH, a server whose key changed"
 
 [[screen]]
 file = "launcher.png"
-alt = "The Launcher: five tiles, the folders Radio, selected, Network, Files and System, then Games, and Radio written under them"
+alt = "The Launcher: four large icons with their names, the folders Radio, selected, Network, Local and System"
 caption = "The Launcher"
 
 [[screen]]
 file = "launcher-radio.png"
-alt = "The Radio folder open: Radio in the Status Bar, and the icons of Mesh, selected, LoRa Scanner and GNSS, with Mesh written under them"
+alt = "The Radio folder open: Radio in the Status Bar, and Mesh, selected, LoRa Scanner and GNSS, each a large icon with its name"
 caption = "The Radio folder"
 home = false
 

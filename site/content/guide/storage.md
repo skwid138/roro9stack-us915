@@ -3,7 +3,7 @@ title = "Storage"
 description = "Browse the SD card: copy, move, rename and delete with a clipboard, and open a file by its type."
 weight = 13
 [extra]
-group = "Files"
+group = "Local"
 tag = "Storage"
 screens = ["storage.png", "picture.png", "share.png"]
 +++
