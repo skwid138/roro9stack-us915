@@ -138,6 +138,7 @@ bool BleLink::begin(const std::string& name) {
     // timeout. Nothing goes out on it before the link is paired (send() waits for Ready); RX's write needs it.
     BLECharacteristic* tx = service->createCharacteristic(kTx, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
     tx_ = tx;
+    server_ = server;
     service->start();
 
     // The service in the advertisement, the name in the scan response: both don't fit in 31 bytes.
@@ -157,11 +158,23 @@ bool BleLink::begin(const std::string& name) {
 
 void BleLink::end() {
     if (!running_) return;
+    // The phone goes first, and NimBLE is let handle it: the library's deinit deletes its server before it
+    // stops NimBLE, and stopping it ends the connection, whose event then ran on the deleted server (a panic in
+    // nimble_host, each time Bluetooth was switched off with the app connected).
+    static_cast<BLEServer*>(server_)->advertiseOnDisconnect(false);
+    BLEDevice::getAdvertising()->stop();
+    uint16_t h = handle_.load();
+    if (h != 0xFFFF) {
+        ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+        for (int i = 0; i < 40 && handle_.load() != 0xFFFF; i++) delay(50);  // onDisconnect: 2 s at most
+        delay(100);  // the library's own handling of the event, after ours
+    }
     active = nullptr;
     BLEDevice::deinit(true);
     vQueueDelete(static_cast<QueueHandle_t>(queue_));
     queue_ = nullptr;
     tx_ = nullptr;
+    server_ = nullptr;
     running_ = false;
     state_ = State::Off;
 }
