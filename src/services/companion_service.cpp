@@ -93,6 +93,7 @@ void CompanionService::tick(uint32_t nowMs) {
         return;
     }
     link_.loop();
+    logLink();
     bool ready = link_.state() == BleLink::State::Ready;
     if (ready != wasReady_) {
         wasReady_ = ready;
@@ -109,6 +110,23 @@ void CompanionService::tick(uint32_t nowMs) {
         if (link_.send(session_->out.front().data(), session_->out.front().size())) lastSentMs_ = nowMs;
         else outDropped_++;  // too long for the phone's MTU, or it just went
         session_->out.pop_front();
+    }
+}
+
+// Each step of a phone's connection and pairing, as it happens (M6 step 3, pairing being debugged).
+void CompanionService::logLink() {
+    BleLink::State st = link_.state();
+    if (st != loggedState_) {
+        loggedState_ = st;
+        console.printf("bluetooth: %s, free heap %u\n", stateText(st), (unsigned)ESP.getFreeHeap());
+    }
+    static const char* const kNames[] = {"passkey action", "pairing status", "encryption status", "disconnect reason"};
+    for (size_t i = 0; i < static_cast<size_t>(BleLink::Diag::kCount); i++) {
+        int v = link_.diag(static_cast<BleLink::Diag>(i));
+        if (v != loggedDiag_[i]) {
+            loggedDiag_[i] = v;
+            console.printf("bluetooth: %s %d\n", kNames[i], v);
+        }
     }
 }
 
@@ -326,6 +344,9 @@ void CompanionService::printStatus(Print& out) const {
                (unsigned long)s.connects.load(), (unsigned long)s.pairings.load(), (unsigned long)s.pairingsFailed.load(),
                (unsigned long)s.framesIn.load(), (unsigned long)s.framesOut.load(), (unsigned long)s.droppedIn.load(),
                (unsigned long)outDropped_);
+    out.printf("bluetooth: last passkey action %d, pairing status %d, encryption status %d, disconnect reason %d\n",
+               link_.diag(BleLink::Diag::PasskeyAction), link_.diag(BleLink::Diag::PairingComplete),
+               link_.diag(BleLink::Diag::EncChange), link_.diag(BleLink::Diag::Disconnect));
     out.printf("bluetooth: app protocol v%u; %lu commands, %lu refused; %u messages waiting for it (%lu dropped)\n",
                (unsigned)session_->companion.appVersion(), (unsigned long)c.framesIn, (unsigned long)c.refused,
                (unsigned)session_->companion.waiting(), (unsigned long)c.dropped);

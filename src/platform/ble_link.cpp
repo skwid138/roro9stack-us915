@@ -34,6 +34,20 @@ struct Frame {
 
 BleLink* active = nullptr;  // the one NimBLE calls back
 
+// What the library's own handler logs but doesn't pass on (its logs aren't built in): why a pairing failed.
+ble_gap_event_listener listener;
+int onGapEvent(ble_gap_event* event, void*) {
+    if (!active) return 0;
+    switch (event->type) {
+        case BLE_GAP_EVENT_PASSKEY_ACTION: active->noteDiag(BleLink::Diag::PasskeyAction, event->passkey.params.action); break;
+        case BLE_GAP_EVENT_PARING_COMPLETE: active->noteDiag(BleLink::Diag::PairingComplete, event->pairing_complete.status); break;
+        case BLE_GAP_EVENT_ENC_CHANGE: active->noteDiag(BleLink::Diag::EncChange, event->enc_change.status); break;
+        case BLE_GAP_EVENT_DISCONNECT: active->noteDiag(BleLink::Diag::Disconnect, event->disconnect.reason); break;
+        default: break;
+    }
+    return 0;
+}
+
 class ServerCallbacks : public BLEServerCallbacks {
     void onConnect(BLEServer*, ble_gap_conn_desc* desc) override {
         if (active) active->onConnect(desc->conn_handle, desc->peer_id_addr.val);
@@ -105,6 +119,12 @@ bool BleLink::begin(const std::string& name) {
     BLESecurity::setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
     BLESecurity::setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
     BLESecurity::setPassKey(true, freshPin());
+    // Pairing when the app first reads or writes, as upstream: not at once on connecting (the library's
+    // default), which collides with the app asking the phone to bond and fails the pairing.
+    BLESecurity::setForceAuthentication(false);
+
+    static bool listening = false;
+    if (!listening) listening = ble_gap_event_listener_register(&listener, onGapEvent, nullptr) == 0;
 
     BLEServer* server = BLEDevice::createServer();
     server->setCallbacks(new ServerCallbacks());
@@ -114,9 +134,10 @@ bool BleLink::begin(const std::string& name) {
         kRx, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_WRITE_ENC |
                  BLECharacteristic::PROPERTY_WRITE_AUTHEN);
     rx->setCallbacks(new RxCallbacks());
-    BLECharacteristic* tx = service->createCharacteristic(
-        kTx, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_READ_ENC | BLECharacteristic::PROPERTY_READ_AUTHEN |
-                 BLECharacteristic::PROPERTY_NOTIFY);
+    // No encryption flags on TX: with them the library asks the phone to pair as soon as it subscribes, while the
+    // app asks its phone to bond at the same moment, and the two pairings stall each other until the 30 s
+    // timeout. Nothing goes out on it before the link is paired (send() waits for Ready); RX's write needs it.
+    BLECharacteristic* tx = service->createCharacteristic(kTx, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
     tx_ = tx;
     service->start();
 
@@ -169,8 +190,8 @@ void BleLink::onPassKey(uint32_t pin) {
 
 void BleLink::onAuthenticated(bool ok, bool encrypted) {
     bool pairing = state_.load() == State::Pairing;
-    pin_ = 0;
     if (ok && encrypted) {
+        pin_ = 0;
         state_ = State::Ready;
         if (pairing) {
             stats_.pairings++;
@@ -178,9 +199,11 @@ void BleLink::onAuthenticated(bool ok, bool encrypted) {
         }
         return;
     }
+    // Not the end of the link: NimBLE reports a failed step while the pairing still runs (the phone waiting for its
+    // user to type the PIN, say), and cutting the link then failed every pairing. The phone retries or leaves;
+    // nothing is exchanged before Ready anyway.
+    // The PIN stays up meanwhile: it goes with the link, or when the pairing succeeds.
     stats_.pairingsFailed++;
-    uint16_t h = handle_.load();
-    if (h != 0xFFFF) ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
 }
 
 void BleLink::onWrite(const uint8_t* data, size_t len) {

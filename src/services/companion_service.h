@@ -78,6 +78,7 @@ class CompanionService : public Service, private companion::Device, private comp
 
     bool findNode(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const;
     uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;
+    void logLink();
 
     MeshService& mesh_;
     ClockService& clock_;
@@ -87,6 +88,8 @@ class CompanionService : public Service, private companion::Device, private comp
     Settings& settings_;
     BleLink link_;
     bool wasReady_ = false;
+    BleLink::State loggedState_ = BleLink::State::Off;
+    int loggedDiag_[static_cast<size_t>(BleLink::Diag::kCount)] = {-1, -1, -1, -1};
     std::string startError_;
     // Frames for the phone, sent one at a time: NimBLE has 8 buffers, and a burst would run out.
     static constexpr size_t kOutQueue = 8;
