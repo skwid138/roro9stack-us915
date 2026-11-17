@@ -87,7 +87,10 @@ void LauncherApp::update(uint32_t) {
 void LauncherApp::draw(Canvas& c) {
     if (!asList()) return drawGrid(c);
     widgets::list(c, list_, theme::kContent, [&](int i) { return std::string(entries_[i].title()); },
-                  [&](int i) { return std::string(badges_ & (1u << i) ? "*" : ""); });
+                  [&](int i) {  // a folder ends with ">", as the Settings' groups do
+                      std::string dot = badges_ & (1u << i) ? "*" : "";
+                      return entries_[i].folder ? dot + (dot.empty() ? ">" : " >") : dot;
+                  });
 }
 
 void LauncherApp::drawGrid(Canvas& c) {
