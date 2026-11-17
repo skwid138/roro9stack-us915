@@ -270,6 +270,11 @@ void test_advert_kept_and_updated() {
     TEST_ASSERT_EQUAL_INT16(-95, n.rssi);
     TEST_ASSERT_EQUAL_FLOAT(6.25f, n.snr);
     TEST_ASSERT_EQUAL_UINT32(f.host.now, n.heardUtc);
+    AdvertRoute first;
+    TEST_ASSERT_TRUE(f.node.advertRoute(alice.pub_key, first));
+    TEST_ASSERT_EQUAL_UINT8(2, first.len);  // two 1-byte hashes: the repeaters it came through
+    TEST_ASSERT_EQUAL_HEX8(0xa0, first.path[0]);
+    TEST_ASSERT_EQUAL_HEX8(0xa1, first.path[1]);
 
     f.hear(advert(alice, 1000, "Alice", ADV_TYPE_CHAT, 3, true));  // another repeater's copy: the same advert
     TEST_ASSERT_EQUAL_size_t(1, f.events.nodes.size());
@@ -280,6 +285,12 @@ void test_advert_kept_and_updated() {
     std::vector<NodeRecord> all = f.node.nodes();
     TEST_ASSERT_EQUAL_size_t(1, all.size());
     TEST_ASSERT_EQUAL_STRING("Alice B", all[0].name.c_str());
+    AdvertRoute r;  // the last advert's path (M6: GET_ADVERT_PATH), found by the key's first 7 bytes
+    TEST_ASSERT_TRUE(f.node.advertRoute(alice.pub_key, r));
+    TEST_ASSERT_EQUAL_UINT8(0, r.len);  // "Alice B" came direct
+    TEST_ASSERT_EQUAL_UINT32(f.host.now, r.heardUtc);
+    uint8_t other[7] = {};
+    TEST_ASSERT_FALSE(f.node.advertRoute(other, r));
 
     Counters c = f.node.counters();
     TEST_ASSERT_EQUAL_UINT32(2, c.adverts);

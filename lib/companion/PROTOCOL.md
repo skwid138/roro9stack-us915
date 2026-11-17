@@ -115,7 +115,7 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 27 | 0x1B | CMD_SEND_STATUS_REQ | |
 | 28 | 0x1C | CMD_HAS_CONNECTION | |
 | 29 | 0x1D | CMD_LOGOUT | |
-| 30 | 0x1E | CMD_GET_CONTACT_BY_KEY | |
+| 30 | 0x1E | CMD_GET_CONTACT_BY_KEY | ✔ |
 | 31 | 0x1F | CMD_GET_CHANNEL | ✔ |
 | 32 | 0x20 | CMD_SET_CHANNEL | ✔ |
 | 33 | 0x21 | CMD_SIGN_START | |
@@ -127,7 +127,7 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 39 | 0x27 | CMD_SEND_TELEMETRY_REQ | |
 | 40 | 0x28 | CMD_GET_CUSTOM_VARS | |
 | 41 | 0x29 | CMD_SET_CUSTOM_VAR | |
-| 42 | 0x2A | CMD_GET_ADVERT_PATH | |
+| 42 | 0x2A | CMD_GET_ADVERT_PATH | ✔ |
 | 43 | 0x2B | CMD_GET_TUNING_PARAMS | |
 | 44–49 | 0x2C–0x31 | *(parked, "potentially for WiFi")* | |
 | 50 | 0x32 | CMD_SEND_BINARY_REQ | |
@@ -712,5 +712,7 @@ Upstream's behaviour above is what the app was written against. Ours keeps the f
 | Message frames made when a message arrives, in the app version of that moment | Made when the app syncs it, in the version it last gave | Quirk 8: a message received before the first DEVICE_QUERY still reaches a V3 app as V3. |
 | Offline queue full: the oldest channel message goes, or the new one if all are private | The oldest goes, whatever it is | Q327. |
 | GET_CHANNEL's name: stale bytes after the NUL | Zero-padded | Quirk 6. |
+| GET_CONTACT_BY_KEY (`MyMesh.cpp:1371-1378`, `1E <key 32>` → the contact record or ERR 02): no length check, a short frame reads stale bytes | ERR 02 under 33 bytes | Quirk 2. Asked by app v1.51.1 for a contact it shows (M6 step 4). |
+| GET_ADVERT_PATH (`MyMesh.cpp:1893-1912`, `2A <reserved> <key 32>`, matched on 7 bytes → `16 <heard utc 4> <path_len> <path>`): a table of the last 16 adverts heard, by upstream's clock | Every node in the list whose advert was heard since the start, with our clock's time (0 while unknown); none from the card | The node list is the contacts (Q326); a path isn't kept on the card. |
 | A contacts list survives a disconnect | It ends with the connection | The next connection asks again. |
 | PUSH_CODE_LOG_RX_DATA for every packet heard | Not sent | Outside Q324. |

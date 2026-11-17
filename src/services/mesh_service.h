@@ -87,6 +87,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     std::string sendDirect(const uint8_t peer[32], const std::string& text, uint32_t* id = nullptr);
     // What the companion app may ask of the node list (M6, Q326).
     bool route(const uint8_t key[32], mesh::Route& out) const;
+    bool advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const;
     bool forget(const uint8_t key[32]);  // until its next advert
     bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
     void setObserver(MeshObserver* observer) { observer_ = observer; }

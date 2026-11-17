@@ -424,6 +424,10 @@ void MeshService::onPathUpdated(const uint8_t key[32]) {
 
 bool MeshService::route(const uint8_t key[32], mesh::Route& out) const { return node_ && node_->route(key, out); }
 
+bool MeshService::advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const {
+    return node_ && node_->advertRoute(prefix, out);
+}
+
 bool MeshService::forget(const uint8_t key[32]) {
     if (!node_ || !node_->forget(key)) return false;
     ++revision_;

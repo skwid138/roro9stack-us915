@@ -200,6 +200,15 @@ Err CompanionService::removeContact(const uint8_t key[32]) { return mesh_.forget
 
 Err CompanionService::resetPath(const uint8_t key[32]) { return mesh_.forgetRoute(key) ? Err::None : Err::NotFound; }
 
+bool CompanionService::advertPath(const uint8_t prefix[7], companion::AdvertPath& out) {
+    mesh::AdvertRoute r;
+    if (!mesh_.advertRoute(prefix, r)) return false;
+    out.heardUtc = r.heardUtc;
+    out.pathLen = r.len;
+    std::memcpy(out.path, r.path, sizeof out.path);
+    return true;
+}
+
 companion::ChannelSlot CompanionService::channel(size_t index) {
     companion::ChannelSlot slot;
     std::vector<mesh::ChannelSpec> list = mesh_.channels();
