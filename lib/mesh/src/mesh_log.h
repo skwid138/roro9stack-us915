@@ -53,8 +53,27 @@ struct ChannelMessage {
 // written. Tabs and line breaks in names and messages become spaces.
 std::string formatNodeLine(const NodeRecord& n);
 bool parseNodeLine(const std::string& line, NodeRecord& out);
+// A message: own ones carry their state as written ("me:sending", "me:sent"; a bare "me" from before
+// Q338 reads as sent). A later state of an own message is a status line: "=delivered" in that field,
+// the message's own timestamp, no text (Q338).
 std::string formatMessageLine(const ChannelMessage& m);
 bool parseMessageLine(const std::string& line, uint8_t channel, ChannelMessage& out);
+std::string formatStatusLine(const ChannelMessage& m, uint32_t nowUtc);
+bool parseStatusLine(const std::string& line, uint32_t& senderTimestamp, MessageState& state);
+
+// A conversation's file read back in order (Q337): the newest `keep` messages, own ones in their last
+// state. Feed it every line; a status line goes to the newest own message with its timestamp.
+class HistoryReader {
+   public:
+    HistoryReader(uint8_t channel, size_t keep) : channel_(channel), keep_(keep) {}
+    void line(const std::string& line);
+    std::deque<ChannelMessage>& messages() { return messages_; }
+
+   private:
+    uint8_t channel_;
+    size_t keep_;
+    std::deque<ChannelMessage> messages_;
+};
 std::string directFileName(const uint8_t peer[32]);  // "dm-43b6ef3e.log"
 
 // Messages kept in RAM, per channel (Q299): the newest `perChannel` of each, and no more than
@@ -73,8 +92,9 @@ class MessageHistory {
     // they stay on the card.
     void remap(const std::vector<int>& from);
 
-    // This device's message `id`, now `state`; false if it isn't kept any more.
-    bool update(uint32_t id, MessageState state);
+    // This device's message `id`, now `state`; false if it isn't kept any more. `found`: the message,
+    // `channel`: its channel, for its file.
+    bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, size_t* channel = nullptr);
 
    private:
     void dropOldest();
@@ -98,7 +118,7 @@ class DirectHistory {
     DirectHistory(size_t perThread, size_t maxBytes) : perThread_(perThread), maxBytes_(maxBytes) {}
     // Adds to the peer's thread, which becomes the most recent; a new one may push out the oldest.
     void add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread);
-    bool update(uint32_t id, MessageState state);
+    bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, const Thread** thread = nullptr);
     const std::deque<Thread>& threads() const { return threads_; }  // most recent first
     const Thread* find(const uint8_t peer[32]) const;
     void markRead(const uint8_t peer[32]);
