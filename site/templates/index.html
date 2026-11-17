@@ -78,12 +78,12 @@
     <h2 id="screens-title">The real screens.</h2>
   </div>
   <div class="shots">
-    {% for s in screens.screen %}
+    {% for s in screens.screen %}{% if s.home is undefined or s.home %}
     <figure class="shot n-md">
       <img src="/screens/{{ s.file }}" width="480" height="270" alt="{{ s.alt }}" loading="lazy">
       <figcaption>{{ s.caption }}</figcaption>
     </figure>
-    {% endfor %}
+    {% endif %}{% endfor %}
   </div>
 </section>
 

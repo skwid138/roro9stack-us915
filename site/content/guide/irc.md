@@ -3,6 +3,7 @@ title = "IRC"
 description = "Chat on an IRC server from the keyboard, with a connection that outlives the App and daily logs on the SD card."
 weight = 5
 [extra]
+screens = ["irc.png"]
 tag = "IRC"
 +++
 

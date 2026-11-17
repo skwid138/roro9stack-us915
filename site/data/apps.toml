@@ -3,7 +3,7 @@
 # built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg (three
 # across: 0 planned, 1 LoRa, 2 GNSS, 3 Wi-Fi, 4 Gemini, 5 IRC, 6 Notes, 7 System, 8 Storage,
 # 9 Settings, 10 SSH, 11 Shell, 12 Games). `screen` is a file in static/screens/, a screenshot
-# from the device at 2x; an App without one has none.
+# from the device at 2x, in the default theme (roro9stack, dark); an App without one has none.
 
 [[app]]
 tag = "IRC"
@@ -12,6 +12,8 @@ text = "Join channels and type commands as you would anywhere, with a log a day 
 fact = "Logs to SD"
 icon = 5
 guide = "/guide/irc/"
+screen = "irc.png"
+alt = "The IRC App on #roro9stack-test, buffer 3 of 3: Joined #roro9stack-test, then two lines from roro9, Screenshots for the site, from v0.28.2, and The default theme, everywhere this time, and an empty line to type in"
 
 [[app]]
 tag = "Wi-Fi Tools"
@@ -20,6 +22,8 @@ text = "The networks around you, sorted and filtered; how busy each channel is; 
 fact = "Scans log to CSV"
 icon = 3
 guide = "/guide/wifi-tools/"
+screen = "wifi-tools.png"
+alt = "Wi-Fi Tools' channel occupancy: 10 networks, quietest of 1, 6 and 11: channel 11, with a bar for each channel from 1 to 13, channel 6 the tallest"
 
 [[app]]
 tag = "GNSS"
@@ -28,8 +32,8 @@ text = "Position, a Sky view of every satellite, and a Compass that leads back t
 fact = "No magnetometer: north from walking, or the sun"
 icon = 2
 guide = "/guide/gnss/"
-screen = "apps/gnss.png"
-alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, filled when used, and a legend counting them: GPS 6 of 12, GLONASS 3 of 4, Galileo 2 of 2, BeiDou 3 of 3, 3D Fix"
+screen = "sky.png"
+alt = "The GNSS App's sky view: a circle with the satellites of four constellations as coloured dots, filled when used, and a legend counting them: GPS 10 of 12, GLONASS 4 of 4, Galileo 2 of 2, BeiDou 3 of 3, 3D Fix"
 featured = true
 
 [[app]]
@@ -39,7 +43,7 @@ text = "Follow links with Tab and Enter, go Back to where you were, bookmark pag
 fact = "Certificates trusted on first use"
 icon = 4
 guide = "/guide/gemini/"
-screen = "apps/gemini.png"
+screen = "gemini-start.png"
 alt = "The Gemini App's start page: Gemini, your bookmarks and Saved Pages, then a few places to start, and a saved page from bbs.geminispace.org"
 featured = true
 
@@ -50,8 +54,8 @@ text = "Lists every packet it hears with its signal, and reads the Meshtastic an
 fact = "Only listens, never transmits"
 icon = 1
 guide = "/guide/lora-scanner/"
-screen = "apps/lora.png"
-alt = "The LoRa Scanner's Sweep: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -100, 866.3 MHz at -88 dBm"
+screen = "sweep.png"
+alt = "The LoRa Scanner's Sweep: bars of signal strength from 863.0 to 870.0 MHz with peak marks, a waterfall under them, and a footer reading floor -97 dBm, nothing above it"
 featured = true
 
 [[app]]
@@ -61,7 +65,7 @@ text = "MeshCore in the background, whatever is on screen: the Public channel, h
 fact = "Its own key, made on the device"
 icon = 1
 screen = "mesh-channels.png"
-alt = "The Mesh App's channels: Public, and #test with one new message"
+alt = "The Mesh App's channels, Sending: Public, #roro-test, roro-private and a private conversation with twisla"
 guide = "/guide/mesh/"
 [[app]]
 tag = "Storage"
@@ -70,8 +74,8 @@ text = "Browse, copy, cut, rename and delete with a clipboard. Opens text, pictu
 fact = "Checks every copy by size"
 icon = 8
 guide = "/guide/storage/"
-screen = "apps/storage.png"
-alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, notes, pictures, screenshots and system, with 15 GB free"
+screen = "storage.png"
+alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, mesh, notes, pictures and screenshots, with 15 GB free"
 featured = true
 
 [[app]]
@@ -81,8 +85,8 @@ text = "Keep plain text notes on the SD card, of any size: a megabyte opens as f
 fact = "Plain .txt files in /notes"
 icon = 6
 guide = "/guide/notes/"
-screen = "apps/notes.png"
-alt = "The Notes App listing the notes in /notes, each under its first line, with its date"
+screen = "notes-list.png"
+alt = "The Notes App listing the 3 notes in /notes, each under its first line, with its date: Before the trip, test the new theme and new card"
 
 [[app]]
 tag = "SSH"
@@ -91,8 +95,8 @@ text = "Log in to a server with a password or with the device's own key, and run
 fact = "The session stays open when you leave"
 icon = 10
 guide = "/guide/ssh/"
-screen = "apps/ssh.png"
-alt = "The SSH App: a host connected to before, then New connection and This device's key"
+screen = "ssh-terminal.png"
+alt = "The SSH App running top on another machine: its load, tasks and memory, then a table of processes with their PID, user, priority and memory"
 featured = true
 
 [[app]]
@@ -102,8 +106,8 @@ text = "Every command the firmware's console knows, typed on its own keyboard: t
 fact = "The same commands as over USB"
 icon = 11
 guide = "/guide/shell/"
-screen = "apps/shell.png"
-alt = "The Shell after uname -a: roro9stack, its version, xtensa-lx7 esp32s3, and an empty line to type the next command"
+screen = "shell.png"
+alt = "The Shell after ls /mesh: the size, date and name of each file in the mesh's folder, nodes.log, a log per channel and one for a private conversation, then ls: end of /mesh and an empty line to type in"
 
 [[app]]
 tag = "Games"
@@ -112,7 +116,7 @@ text = "Pong, Snake and Tetris with its tune, Minesweeper, 2048, and Asteroids s
 fact = "The best of each is kept"
 icon = 12
 guide = "/guide/games/"
-screen = "apps/games.png"
+screen = "games.png"
 alt = "The Games App: six icons in a row, Pong chosen on a filled tile, and under them Pong and its longest rally"
 featured = true
 
@@ -123,8 +127,8 @@ text = "Per-core load, every task and its spare stack, free heap, network traffi
 fact = "Live and read-only"
 icon = 7
 guide = "/guide/system/"
-screen = "apps/system.png"
-alt = "The System App's overview: the load of both cores, 84 KB of memory free, the network's traffic, the battery at 99 percent, uptime and temperature, and a graph"
+screen = "system.png"
+alt = "The System App's overview: core 0 at 9 percent and core 1 at 22, 74 KB of memory free, the network's traffic, the battery at 100 percent, uptime and temperature, and a graph of both cores"
 
 [[app]]
 tag = "Settings"
@@ -133,13 +137,13 @@ text = "The device's name and region, brightness and seven colour themes, GNSS a
 fact = "Every theme dark and light"
 icon = 9
 guide = "/guide/settings/"
-screen = "apps/settings.png"
+screen = "settings.png"
 alt = "Settings, in five groups: This device, Display, GNSS and radio, Network and System"
 
 [[app]]
 tag = "Planned"
 title = "Serving the mesh"
-text = "A repeater that passes other nodes' packets on, a room server that keeps messages for whoever was away, and MeshCore's phone app driving the device."
-fact = "Milestone M6 · not built yet"
+text = "A repeater that passes other nodes' packets on, and a room server that keeps messages for whoever was away."
+fact = "Milestone M7 · not built yet"
 icon = 0
 planned = true
