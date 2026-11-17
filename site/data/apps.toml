@@ -139,11 +139,3 @@ icon = 9
 guide = "/guide/settings/"
 screen = "settings.png"
 alt = "Settings, in five groups: This device, Display, GNSS and radio, Network and System"
-
-[[app]]
-tag = "Planned"
-title = "Serving the mesh"
-text = "A repeater that passes other nodes' packets on, and a room server that keeps messages for whoever was away."
-fact = "Milestone M7 · not built yet"
-icon = 0
-planned = true
