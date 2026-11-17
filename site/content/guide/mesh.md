@@ -1,8 +1,9 @@
 +++
 title = "Mesh"
 description = "MeshCore on the Cardputer: the channels you follow, private conversations, and the nodes around. It listens by default, and sends once you choose."
-weight = 16
+weight = 3
 [extra]
+group = "Radio"
 tag = "Mesh"
 screens = ["mesh-channels.png", "mesh-channel.png"]
 +++

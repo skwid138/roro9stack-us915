@@ -1,8 +1,9 @@
 +++
 title = "SSH"
 description = "A terminal on another machine: log in to a server with a password or with the device's own key, and run a shell, vim or top on the Cardputer's screen."
-weight = 13
+weight = 8
 [extra]
+group = "Network"
 tag = "SSH"
 screens = ["ssh.png", "ssh-trust.png", "ssh-terminal.png", "ssh-key.png", "ssh-changed.png"]
 +++

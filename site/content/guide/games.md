@@ -3,6 +3,7 @@ title = "Games"
 description = "Pong, Snake, Tetris, Minesweeper, 2048 and Asteroids, for when the radio is quiet."
 weight = 18
 [extra]
+group = "Games"
 screens = ["games.png", "tetris.png"]
 tag = "Games"
 +++

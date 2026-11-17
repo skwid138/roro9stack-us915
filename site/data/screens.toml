@@ -87,8 +87,19 @@ alt = "A dialog over the SSH App: THE SERVER'S KEY CHANGED. Someone in between? 
 caption = "SSH, a server whose key changed"
 
 [[screen]]
+file = "launcher.png"
+alt = "The Launcher: five tiles, the folders Radio, selected, Network, Files and System, then Games, and Radio written under them"
+caption = "The Launcher"
+
+[[screen]]
+file = "launcher-radio.png"
+alt = "The Radio folder open: Radio in the Status Bar, and the icons of Mesh, selected, LoRa Scanner and GNSS, with Mesh written under them"
+caption = "The Radio folder"
+home = false
+
+[[screen]]
 file = "help.png"
-alt = "The help panel over the Launcher: Keys: Launcher, the four arrows move, Enter opens the App, then Everywhere: back, home, the arrows, Fn h for these keys and Fn p for a screenshot"
+alt = "The help panel over the Launcher: Keys: Launcher, the four arrows move, Enter opens, then Everywhere: back, home, the arrows, Fn h for these keys and Fn p for a screenshot"
 caption = "The help panel (Fn+h)"
 
 [[screen]]

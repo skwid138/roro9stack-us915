@@ -1,8 +1,9 @@
 +++
 title = "GNSS"
 description = "Where you are, which satellites you can see, and a compass that leads back to a place you marked, from the Cap's receiver, with Tracks saved to the SD card as GPX."
-weight = 3
+weight = 5
 [extra]
+group = "Radio"
 tag = "GNSS"
 screens = ["position.png", "sky.png", "compass.png"]
 +++

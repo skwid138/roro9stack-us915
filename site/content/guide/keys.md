@@ -1,8 +1,9 @@
 +++
 title = "Every key"
 description = "The keys of every screen of the firmware, as the help panel lists them on the device: one table for each screen and state."
-weight = 15
+weight = 2
 [extra]
+group = "Start here"
 tag = "Reference"
 +++
 
