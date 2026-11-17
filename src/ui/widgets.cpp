@@ -17,10 +17,7 @@ void statusBar(Canvas& c, const StatusInfo& info) {
     c.fillRect(0, 0, kWidth, kStatusBarHeight, kBar);
     c.setFont(&fonts::small);
     c.setTextDatum(top_left);
-    c.setTextColor(kText);
-    c.drawString(info.title.c_str(), 3, 2);
-
-    // Right side, laid out right to left.
+    // Right side, laid out right to left; the App's name after, in what is left.
     int x = kWidth - 3;
     auto right = [&](const std::string& text, uint16_t color) {
         c.setTextColor(color);
@@ -85,6 +82,16 @@ void statusBar(Canvas& c, const StatusInfo& info) {
     }
     if (info.compose) right(std::string("opt ") + (info.compose == '*' ? "" : std::string(1, info.compose)), kAccent);
     c.setTextDatum(top_left);
+    c.setTextColor(kText);
+    c.drawString(fitText(c, info.title, x - 3 - 3).c_str(), 3, 2);  // shortened, not run into the marks
+}
+
+std::string fitText(Canvas& c, const std::string& text, int width) {
+    if (c.textWidth(text.c_str()) <= width) return text;
+    std::string cut = text;
+    while (!cut.empty() && c.textWidth((cut + "..").c_str()) > width) cut.pop_back();
+    while (!cut.empty() && cut.back() == ' ') cut.pop_back();
+    return cut.empty() ? "" : cut + "..";
 }
 
 void list(Canvas& c, const ListModel& model, Rect area, const std::function<std::string(int)>& label,

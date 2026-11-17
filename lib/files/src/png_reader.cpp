@@ -37,6 +37,27 @@ struct Huffman {
     }
 };
 
+// The window, in pieces of 4 KB: a 32 KB one (most PNGs') then needs no 32 KB block free, which the
+// device seldom has with the mesh and the VPN running, only 32 KB in all.
+struct Window {
+    static constexpr uint32_t kPiece = 4096;
+    std::unique_ptr<uint8_t[]> pieces[32768 / kPiece];
+    uint32_t size = 0, piece = 0;
+    bool allocate(uint32_t bytes) {
+        size = bytes;
+        piece = bytes < kPiece ? bytes : kPiece;
+        for (uint32_t i = 0; i < bytes / piece; i++) {
+            pieces[i].reset(new (std::nothrow) uint8_t[piece]);
+            if (!pieces[i]) return false;
+        }
+        return true;
+    }
+    uint8_t& operator[](uint32_t i) {
+        i &= size - 1;
+        return pieces[i / piece][i % piece];
+    }
+};
+
 // Everything one decoding holds, but the window and the two rows: on the heap, in one piece.
 struct Work {
     // The file, and the IDAT chunks as one stream of bytes.
@@ -54,7 +75,8 @@ struct Work {
     uint8_t palette[768], alpha[256];
     bool hasAlpha = false;
     // The window, the rows, and where the decoding is.
-    std::unique_ptr<uint8_t[]> window, rows;
+    Window window;
+    std::unique_ptr<uint8_t[]> rowA, rowB;  // two allocations, not one: a wide picture's rows are large
     uint32_t windowSize = 0, written = 0;
     uint8_t *cur = nullptr, *prev = nullptr;
     int64_t pos = -1;  // in the row; -1: its filter byte comes next
@@ -118,7 +140,7 @@ struct Work {
     void row();
     // One byte out of the decompression: into the window, and into the row being rebuilt.
     void out(uint8_t b) {
-        window[written++ & (windowSize - 1)] = b;
+        window[written++] = b;
         if (pos < 0) {
             if (b > 4) {
                 problem = kDamaged;
@@ -282,7 +304,7 @@ bool Work::inflate() {
             if (dextra < 0) return fail(kCut);
             uint32_t len = static_cast<uint32_t>(kLenBase[sym] + extra), dist = static_cast<uint32_t>(kDistBase[dsym] + dextra);
             if (dist > written || dist > windowSize) return fail(kDamaged);
-            for (uint32_t i = 0; i < len && !stop; i++) out(window[(written - dist) & (windowSize - 1)]);
+            for (uint32_t i = 0; i < len && !stop; i++) out(window[written - dist]);
         }
     }
     return true;
@@ -340,11 +362,12 @@ std::string readPng(const ImageRead& read, uint32_t size, const ImagePixels& pix
     if (flg < 0) return kCut;
     if ((cmf & 0x0F) != 8 || (cmf >> 4) > 7 || ((cmf << 8) | flg) % 31 || (flg & 0x20)) return kDamaged;
     w->windowSize = 1u << ((cmf >> 4) + 8);
-    w->window.reset(new (std::nothrow) uint8_t[w->windowSize]);
-    w->rows.reset(new (std::nothrow) uint8_t[static_cast<size_t>(w->rowBytes) * 2]());
-    if (!w->window || !w->rows) return kNoMemory;
-    w->cur = w->rows.get();
-    w->prev = w->rows.get() + w->rowBytes;
+    bool windowOk = w->window.allocate(w->windowSize);
+    w->rowA.reset(new (std::nothrow) uint8_t[w->rowBytes]());
+    w->rowB.reset(new (std::nothrow) uint8_t[w->rowBytes]());
+    if (!windowOk || !w->rowA || !w->rowB) return kNoMemory;
+    w->cur = w->rowA.get();
+    w->prev = w->rowB.get();
     if (enough && enough(0)) return "";
     if (!w->inflate()) return w->problem ? w->problem : kDamaged;
     if (w->problem) return w->problem;
