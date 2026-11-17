@@ -14,6 +14,7 @@
 #include <new>
 
 #include "mesh_identity.h"
+#include "mesh_rooms.h"
 #include "platform/console.h"
 #include "radio_plan.h"
 
@@ -155,6 +156,7 @@ void MeshService::disable() {
     if (!node_) return;
     radio_.listen(RadioService::Mesh, false);
     node_.reset();
+    rooms_.clear();  // logged in or not, as the next start finds out
     history_.reset(1);
     unread_.clear();
     ++revision_;
@@ -501,7 +503,11 @@ void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
     m.rssi = message.rssi;
     m.snr = message.snr;
     m.hops = message.hops;
-    m.text = message.text;
+    m.text = message.roomPost ? authorName(message.author) + ": " + message.text : message.text;  // Q340
+    if (message.roomPost) {  // the room's "since" moved past it: kept with the node (Q342)
+        mesh::NodeRecord room;
+        if (node_->node(message.peer, room)) storage_.appendLine(kNodesFile, mesh::formatNodeLine(room));
+    }
     bool open = viewingDm_ && std::memcmp(viewingPeer_, message.peer, 32) == 0;
     dms_.add(message.peer, message.peerName, m, !open);
     ++revision_;
@@ -511,6 +517,79 @@ void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
     if (echo_)
         console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.peerName.c_str(), message.text.c_str(),
                        message.rssi, message.hops);
+}
+
+std::string MeshService::authorName(const uint8_t prefix[4]) const {
+    for (const mesh::NodeRecord& n : node_->nodes())
+        if (std::memcmp(n.key, prefix, 4) == 0) return n.name;
+    char hex[9];
+    std::snprintf(hex, sizeof hex, "%02x%02x%02x%02x", prefix[0], prefix[1], prefix[2], prefix[3]);
+    return hex;
+}
+
+MeshService::Room* MeshService::roomOf(const uint8_t key[32]) {
+    for (Room& r : rooms_)
+        if (std::memcmp(r.key, key, 32) == 0) return &r;
+    return nullptr;
+}
+
+MeshService::RoomState MeshService::roomState(const uint8_t key[32]) const {
+    for (const Room& r : rooms_)
+        if (std::memcmp(r.key, key, 32) == 0) return r.state;
+    return RoomState::Out;
+}
+
+bool MeshService::roomPasswordKept(const uint8_t key[32]) const {
+    return mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).has(key);
+}
+
+std::string MeshService::login(const uint8_t key[32], const std::string& password) {
+    std::string why = sendable();
+    if (!why.empty()) return why;
+    std::string pw = password;
+    if (pw.empty() && !mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).find(key, pw)) return "no password kept";
+    if (pw.size() > mesh::RoomPasswords::kMaxPassword) return "too long: 15 characters at most";
+    if (!node_->login(key, pw, &why)) return why;
+    Room* r = roomOf(key);
+    if (!r) {
+        rooms_.push_back({});
+        r = &rooms_.back();
+        std::memcpy(r->key, key, 32);
+    }
+    r->state = RoomState::LoggingIn;
+    r->password = pw;
+    ++revision_;
+    return "";
+}
+
+void MeshService::logout(const uint8_t key[32]) {
+    Room* r = roomOf(key);
+    if (r) r->state = RoomState::Out;
+    ++revision_;
+}
+
+void MeshService::forgetRoomPassword(const uint8_t key[32]) {
+    mesh::RoomPasswords p(settings_.getString(Setting::MeshRooms));
+    p.forget(key);
+    settings_.setString(Setting::MeshRooms, p.text());
+}
+
+void MeshService::onLogin(const mesh::LoginResult& result) {
+    Room* r = roomOf(result.key);
+    std::string name = "the room";
+    for (const mesh::NodeRecord& n : node_->nodes())
+        if (std::memcmp(n.key, result.key, 32) == 0) name = n.name;
+    if (r) {
+        r->state = result.ok ? RoomState::In : RoomState::Refused;
+        if (result.ok && !r->password.empty()) {  // the password that worked is kept (Q341)
+            mesh::RoomPasswords p(settings_.getString(Setting::MeshRooms));
+            if (p.set(result.key, r->password)) settings_.setString(Setting::MeshRooms, p.text());
+        }
+        r->password.clear();
+    }
+    ++revision_;
+    notify(name + (result.ok ? ": logged in" : ": the password was refused"));
+    if (observer_) observer_->meshLogin(result);
 }
 
 void MeshService::onSendUpdate(const mesh::SendUpdate& update) {

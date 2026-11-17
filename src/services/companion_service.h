@@ -58,6 +58,9 @@ class CompanionService : public Service, private companion::Device, private comp
     companion::Err removeContact(const uint8_t key[32]) override;
     bool advertPath(const uint8_t prefix[7], companion::AdvertPath& out) override;
     companion::Err setFavourite(const uint8_t key[32], bool on) override;
+    companion::Err login(const uint8_t key[32], const std::string& password, companion::Sending& out) override;
+    bool loggedIn(const uint8_t key[32]) override;
+    void logout(const uint8_t key[32]) override;
     companion::Err resetPath(const uint8_t key[32]) override;
     companion::ChannelSlot channel(size_t index) override;
     companion::Err setChannel(size_t index, const companion::ChannelSlot& slot) override;
@@ -77,6 +80,7 @@ class CompanionService : public Service, private companion::Device, private comp
     void meshNode(const mesh::NodeRecord& node) override;
     void meshPathUpdated(const uint8_t key[32]) override;
     void meshSendUpdate(const mesh::SendUpdate& update) override;
+    void meshLogin(const mesh::LoginResult& result) override;
 
     bool findNode(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const;
     uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;

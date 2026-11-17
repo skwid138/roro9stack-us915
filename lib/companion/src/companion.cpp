@@ -137,6 +137,24 @@ void Companion::handle(const uint8_t* f, size_t len) {
                 }
             return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
         }
+        case kSendLogin: {  // 1A <key 32> <password>: SENT, its tag the key's first 4 bytes, as upstream
+            if (len < 33) break;
+            Sending s;
+            std::string password(reinterpret_cast<const char*>(f + 33), len - 33);
+            if (Err e = device_.login(f + 1, password, s); e != Err::None) return error(e);
+            uint8_t r[10] = {kSent};
+            r[1] = s.flood ? 1 : 0;
+            memcpy(r + 2, f + 1, 4);
+            put32(r + 6, s.timeoutMs);
+            return reply(r, sizeof r);
+        }
+        case kHasConnection:
+            if (len < 33) break;
+            return device_.loggedIn(f + 1) ? ok() : error(Err::NotFound);
+        case kLogout:
+            if (len < 33) break;
+            device_.logout(f + 1);
+            return ok();
         case kGetContactByKey: {  // upstream reads the key unguarded; a short frame finds nothing here
             if (len < 33) return error(Err::NotFound);
             for (const Contact& c : device_.contacts())
@@ -383,12 +401,23 @@ void Companion::syncNext() {
         n += 6;
     }
     r[n++] = m.pathLen;
-    r[n++] = 0;  // TXT_TYPE_PLAIN
+    r[n++] = m.roomPost ? 2 : 0;  // TXT_TYPE_SIGNED_PLAIN, or TXT_TYPE_PLAIN
     put32(r + n, m.timestamp);
     n += 4;
+    if (m.roomPost) {  // the author, before the text (upstream's queueMessage, MyMesh.cpp:555)
+        memcpy(r + n, m.author, 4);
+        n += 4;
+    }
     size_t t = std::min(m.text.size(), sizeof r - n);
     memcpy(r + n, m.text.data(), t);
     reply(r, n + t);
+}
+
+void Companion::loginResult(const uint8_t key[32], bool ok, uint8_t permissions) {
+    if (!connected_) return;  // the app asks again when it comes back
+    uint8_t r[8] = {ok ? kPushLoginSuccess : kPushLoginFail, ok ? permissions : static_cast<uint8_t>(0)};
+    memcpy(r + 2, key, 6);  // as upstream's older form: the app takes it from any server
+    reply(r, sizeof r);
 }
 
 void Companion::advertHeard(const uint8_t key[32]) {

@@ -63,6 +63,28 @@ struct FakeDevice : Device {
             if (memcmp(n.key, key, 32) == 0) return n.flags = on ? 1 : 0, Err::None;
         return Err::NotFound;
     }
+    std::vector<std::string> logins;  // the passwords given
+    std::vector<std::vector<uint8_t>> in;  // rooms logged in to
+    Err login(const uint8_t key[32], const std::string& password, Sending& out) override {
+        for (auto& n : nodes)
+            if (memcmp(n.key, key, 32) == 0) {
+                logins.push_back(password);
+                out.flood = true;
+                out.timeoutMs = 9000;
+                in.emplace_back(key, key + 32);
+                return Err::None;
+            }
+        return Err::NotFound;
+    }
+    bool loggedIn(const uint8_t key[32]) override {
+        for (auto& k : in)
+            if (memcmp(k.data(), key, 32) == 0) return true;
+        return false;
+    }
+    void logout(const uint8_t key[32]) override {
+        for (auto it = in.begin(); it != in.end(); ++it)
+            if (memcmp(it->data(), key, 32) == 0) return (void)in.erase(it);
+    }
     std::vector<std::pair<Contact, AdvertPath>> advertPaths;  // by the node's key
     bool advertPath(const uint8_t prefix[7], AdvertPath& out) override {
         for (auto& p : advertPaths)
@@ -514,6 +536,42 @@ void test_messages_wait_for_the_app_and_come_in_v3() {
     assertFrame(hex("0a"), r.ask(hex("0a")));
 }
 
+void test_rooms_login_and_posts() {  // M6, Q339
+    Rig r;
+    Contact room = alice();
+    room.type = 3;
+    r.dev.nodes.push_back(room);
+    Bytes ask = {kSendLogin};
+    ask.insert(ask.end(), room.key, room.key + 32);
+    for (char ch : std::string("hunter2")) ask.push_back(static_cast<uint8_t>(ch));
+    assertFrame(hex("06 01 ab cd ef 01 28 23 00 00"), r.ask(ask));  // SENT, flood, the key's 4 bytes, 9 s
+    TEST_ASSERT_EQUAL_STRING("hunter2", r.dev.logins[0].c_str());
+    Bytes has = {kHasConnection};
+    has.insert(has.end(), room.key, room.key + 32);
+    assertFrame(hex("00"), r.ask(has));
+    r.c.loginResult(room.key, true, 1);
+    assertFrame(hex("85 01 ab cd ef 01 23 45"), r.sink.last());
+    r.c.loginResult(room.key, false, 1);
+    assertFrame(hex("86 00 ab cd ef 01 23 45"), r.sink.last());
+    Bytes out = {kLogout};
+    out.insert(out.end(), room.key, room.key + 32);
+    assertFrame(hex("00"), r.ask(out));
+    assertFrame(hex("01 02"), r.ask(has));  // not logged in any more
+    assertFrame(hex("01 01"), r.ask(hex("1a 00")));  // too short for a key
+
+    r.ask(hex("16 03"));
+    Received post;
+    memcpy(post.senderPrefix, room.key, 6);
+    post.pathLen = 0xff;
+    post.timestamp = 1763000200;
+    post.roomPost = true;
+    memcpy(post.author, hex("cafebabe").data(), 4);
+    post.text = "hi room";
+    r.c.received(post);
+    // CONTACT_MSG_RECV_V3, txt_type 2 (signed), the author's 4 bytes before the text.
+    assertFrame(hex("10 00 00 00 ab cd ef 01 23 45 ff 02 88 3f 15 69 ca fe ba be 68 69 20 72 6f 6f 6d"), r.ask(hex("0a")));
+}
+
 void test_an_older_app_reads_the_legacy_frames() {
     Rig r;
     Received dm;
@@ -609,6 +667,7 @@ int main(int, char**) {
     RUN_TEST(test_a_channel_message_is_sent);
     RUN_TEST(test_messages_wait_for_the_app_and_come_in_v3);
     RUN_TEST(test_an_older_app_reads_the_legacy_frames);
+    RUN_TEST(test_rooms_login_and_posts);
     RUN_TEST(test_the_queue_keeps_the_last_16_and_fills_while_away);
     RUN_TEST(test_a_long_text_is_cut_to_the_frame);
     RUN_TEST(test_time_battery_and_adverts);

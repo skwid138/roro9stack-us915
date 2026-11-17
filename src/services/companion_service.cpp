@@ -329,12 +329,41 @@ void CompanionService::meshChannelMessage(const mesh::ChannelMessage& m) {
     session_->companion.received(r);
 }
 
+void CompanionService::meshLogin(const mesh::LoginResult& result) {
+    session_->companion.loginResult(result.key, result.ok, result.permissions);
+}
+
+// Rooms (Q339): the app's password is tried, and kept if the room says yes (Q341). Logged in or not is
+// the Mesh Service's, since the mesh started; logging out only forgets that (the room keeps its list).
+Err CompanionService::login(const uint8_t key[32], const std::string& password, companion::Sending& out) {
+    mesh::NodeRecord room;
+    bool found = false;
+    for (const mesh::NodeRecord& n : mesh_.nodes())
+        if (std::memcmp(n.key, key, 32) == 0) room = n, found = true;
+    if (!found) return Err::NotFound;
+    std::string why = mesh_.login(key, password);
+    if (!why.empty()) {
+        console.printf("bluetooth: the app's login not sent: %s\n", why.c_str());
+        return Err::BadState;
+    }
+    mesh::Route route;
+    out.flood = !mesh_.route(key, route) || route.len == companion::kPathUnknown;
+    out.timeoutMs = sendTimeoutMs(out.flood, room.hops);
+    return Err::None;
+}
+
+bool CompanionService::loggedIn(const uint8_t key[32]) { return mesh_.roomState(key) == MeshService::RoomState::In; }
+
+void CompanionService::logout(const uint8_t key[32]) { mesh_.logout(key); }
+
 void CompanionService::meshDirectMessage(const mesh::DirectMessage& m) {
     companion::Received r;
     std::memcpy(r.senderPrefix, m.peer, 6);
     r.pathLen = m.direct ? companion::kPathUnknown : m.hops;
     r.timestamp = m.senderTimestamp;
     r.snr = m.snr;
+    r.roomPost = m.roomPost;  // the author's 4 bytes go with it: the app names the author itself
+    std::memcpy(r.author, m.author, sizeof r.author);
     r.text = m.text;
     session_->companion.received(r);
 }

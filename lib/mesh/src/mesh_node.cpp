@@ -113,7 +113,7 @@ uint32_t MeshNode::sendDirect(const uint8_t key[32], const std::string& text, st
     };
     ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
     if (!c) return fail("not a node heard advertising");
-    if (c->type != ADV_TYPE_CHAT) return fail("only chat nodes take private messages");
+    if (c->type != ADV_TYPE_CHAT && c->type != ADV_TYPE_ROOM) return fail("only chat nodes and rooms take private messages");
     if (text.empty()) return fail("nothing to send");
     if (text.size() > kMaxText) return fail("too long: 160 bytes at most");
     if (dms_.size() >= 8) return fail("8 private messages are waiting already");
@@ -174,14 +174,19 @@ void MeshNode::onSendTimeout() {
     if (inFlight_ && !acked_) timedOut_ = true;
 }
 
-void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) {
+bool MeshNode::seen(const uint8_t* key, uint32_t timestamp) {
     for (const Seen& s : seenDms_)
-        if (s.timestamp == timestamp && std::memcmp(s.key, from.id.pub_key, sizeof s.key) == 0) return;  // a retry
+        if (s.timestamp == timestamp && std::memcmp(s.key, key, sizeof s.key) == 0) return true;
     Seen s;
-    std::memcpy(s.key, from.id.pub_key, sizeof s.key);
+    std::memcpy(s.key, key, sizeof s.key);
     s.timestamp = timestamp;
     seenDms_.push_back(s);
     if (seenDms_.size() > 16) seenDms_.pop_front();
+    return false;
+}
+
+void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) {
+    if (seen(from.id.pub_key, timestamp)) return;  // a retry
     DirectMessage m;
     std::memcpy(m.peer, from.id.pub_key, 32);
     m.peerName = from.name;
@@ -193,6 +198,59 @@ void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint3
     m.direct = pkt->isRouteDirect();
     m.text = text;
     listener_.onDirectMessage(m);
+}
+
+// A room's post (Q339): upstream has already ACKed it and moved the room's "since" past it.
+void MeshNode::onSignedMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp,
+                                   const uint8_t* author, const char* text) {
+    if (seen(from.id.pub_key, timestamp)) return;  // pushed again: our ACK was lost
+    DirectMessage m;
+    std::memcpy(m.peer, from.id.pub_key, 32);
+    m.peerName = from.name;
+    m.senderTimestamp = timestamp;
+    m.heardUtc = host_.utc();
+    m.rssi = static_cast<int16_t>(radio.getLastRSSI());
+    m.snr = radio.getLastSNR();
+    m.hops = pkt->getPathHashCount();
+    m.direct = pkt->isRouteDirect();
+    m.roomPost = true;
+    std::memcpy(m.author, author, sizeof m.author);
+    m.text = text;
+    listener_.onDirectMessage(m);
+}
+
+bool MeshNode::node(const uint8_t key[32], NodeRecord& out) const {
+    ContactInfo* c = const_cast<MeshNode*>(this)->lookupContactByPubKey(key, PUB_KEY_SIZE);  // not const upstream
+    if (!c || c->type == ADV_TYPE_NONE) return false;
+    out = recordOf(*c);
+    return true;
+}
+
+bool MeshNode::login(const uint8_t key[32], const std::string& password, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    if (!c) return fail("not a node heard advertising");
+    if (c->type != ADV_TYPE_ROOM) return fail("not a room");
+    uint32_t timeout = 0;
+    if (sendLogin(*c, password.c_str(), timeout) == MSG_SEND_FAILED) return fail("no room to send it now");
+    std::memcpy(pendingLogin_, key, sizeof pendingLogin_);
+    loginPending_ = true;
+    return true;
+}
+
+// Upstream's answers: "OK" (an older server), or RESP_SERVER_LOGIN_OK (0) then the permissions; anything
+// else is a no. Other replies (status, telemetry) aren't asked for here.
+void MeshNode::onContactResponse(const ContactInfo& from, const uint8_t* data, uint8_t len) {
+    if (!loginPending_ || std::memcmp(pendingLogin_, from.id.pub_key, sizeof pendingLogin_) != 0) return;
+    loginPending_ = false;
+    LoginResult r;
+    std::memcpy(r.key, from.id.pub_key, 32);
+    r.ok = (len >= 6 && std::memcmp(data + 4, "OK", 2) == 0) || (len >= 5 && data[4] == 0);
+    if (r.ok && len >= 7 && data[4] == 0) r.permissions = data[6];
+    listener_.onLogin(r);
 }
 
 ::mesh::DispatcherAction MeshNode::onRecvPacket(::mesh::Packet* pkt) {
@@ -286,6 +344,7 @@ NodeRecord MeshNode::recordOf(const ContactInfo& c) const {
     n.hasLocation = c.gps_lat != 0 || c.gps_lon != 0;
     n.advertTimestamp = c.last_advert_timestamp;
     n.favourite = (c.flags & 0x01) != 0;
+    n.syncSince = c.sync_since;
     for (const Heard& h : heard_)
         if (std::memcmp(h.key, c.id.pub_key, sizeof h.key) == 0) {
             n.heardUtc = h.heardUtc;
@@ -304,7 +363,8 @@ void MeshNode::restore(const NodeRecord& node) {
     c.type = node.type;
     c.out_path_len = OUT_PATH_UNKNOWN;
     c.last_advert_timestamp = node.advertTimestamp;  // so an older advert of it is still a replay
-    c.flags = node.favourite ? 0x01 : 0;  // upstream's favourite: never the one overwritten when the list is full
+    c.flags = node.favourite ? 0x01 : 0;
+    c.sync_since = node.syncSince;  // a room sends what came after it (Q342)  // upstream's favourite: never the one overwritten when the list is full
     c.lastmod = node.heardUtc;
     if (node.hasLocation) {
         c.gps_lat = node.lat;

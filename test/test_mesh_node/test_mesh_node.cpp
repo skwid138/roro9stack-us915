@@ -12,6 +12,7 @@
 #include "mesh_channels.h"
 #include "mesh_log.h"
 #include "mesh_node.h"
+#include "mesh_rooms.h"
 
 using namespace roro::mesh;
 
@@ -163,6 +164,17 @@ void test_log_lines() {
     odd.replace(odd.find("\t-F\t"), 4, "\t-X\t");
     TEST_ASSERT_FALSE(parseNodeLine(odd, back));
     TEST_ASSERT_FALSE(parseNodeLine("garbage", back));
+    n.syncSince = 1794310000;  // a room's (Q342)
+    TEST_ASSERT_TRUE(parseNodeLine(formatNodeLine(n), back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_STRING("Brussels R1", back.name.c_str());
+    // A line from before Q342: 11 fields, no "since".
+    std::string older = formatNodeLine(n);
+    size_t at = older.rfind('\t', older.rfind('\t') - 1);
+    older.erase(at, older.rfind('\t') - at);
+    TEST_ASSERT_TRUE(parseNodeLine(older, back));
+    TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);
+    TEST_ASSERT_EQUAL_STRING("Brussels R1", back.name.c_str());
 
     ChannelMessage m;
     m.senderTimestamp = 1791575000;
@@ -607,6 +619,28 @@ void test_real_packets_from_upstream() {
     TEST_ASSERT_EQUAL_UINT32(0, f.node.counters().undecodable());
 }
 
+void test_room_passwords() {  // Q341
+    uint8_t a[32] = {0x30, 0x62, 0xd5, 0xca, 1, 2, 3, 4}, b[32] = {0xff};
+    RoomPasswords p("");
+    std::string pw;
+    TEST_ASSERT_FALSE(p.find(a, pw));
+    TEST_ASSERT_TRUE(p.set(a, "hunter2"));
+    TEST_ASSERT_TRUE(p.set(b, "other"));
+    TEST_ASSERT_TRUE(p.set(a, "changed"));  // replaced, not added
+    RoomPasswords back(p.text());
+    TEST_ASSERT_TRUE(back.find(a, pw));
+    TEST_ASSERT_EQUAL_STRING("changed", pw.c_str());
+    TEST_ASSERT_EQUAL_STRING("ff00000000000000\tother\n3062d5ca01020304\tchanged\n", back.text().c_str());
+    TEST_ASSERT_FALSE(back.set(a, "sixteen-letters!"));  // upstream sends 15 at most
+    TEST_ASSERT_FALSE(back.set(a, ""));
+    back.forget(a);
+    TEST_ASSERT_FALSE(back.has(a));
+    TEST_ASSERT_TRUE(back.has(b));
+    RoomPasswords odd("garbage\nff00000000000000\tok\n");  // a line it can't read is dropped
+    TEST_ASSERT_TRUE(odd.has(b));
+    TEST_ASSERT_EQUAL_STRING("ff00000000000000\tok\n", odd.text().c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     TEST_ASSERT_TRUE(sodium_init() >= 0);
@@ -615,6 +649,7 @@ int main() {
     RUN_TEST(test_history_caps);
     RUN_TEST(test_own_messages_on_the_card);
     RUN_TEST(test_history_read_back);
+    RUN_TEST(test_room_passwords);
     RUN_TEST(test_direct_history);
     RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
