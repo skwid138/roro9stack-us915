@@ -133,9 +133,12 @@ std::string FileOps::copy(const std::string& from, bool folder, const std::strin
     // A copy next to its original is fine: only the name must differ.
     if (why == "It's already there" && name != baseName(from)) why.clear();
     if (why.empty()) why = files::checkName(name);
+    // Replacing removes what's there first: not a file being written (Q130).
+    std::string to = joinPath(intoFolder, name);
+    if (why.empty() && replace) why = files::whyReadOnly(to, inUse_(to, folder));
     if (!why.empty()) return why;
     from_ = from;
-    to_ = joinPath(intoFolder, name);
+    to_ = to;
     replace_ = replace;
     sourceIsFolder_ = folder;
     return start(Op::Copy, from);
@@ -147,6 +150,7 @@ std::string FileOps::move(const std::string& from, bool folder, const std::strin
     if (why.empty() && from == to) why = "It's already there";
     if (why.empty() && parentOf(to) != parentOf(from)) why = files::whyNotInto(from, parentOf(to));
     if (why.empty()) why = files::checkName(baseName(to));
+    if (why.empty() && replace) why = files::whyReadOnly(to, inUse_(to, folder));  // as copy()
     if (!why.empty()) return why;
     from_ = from;
     to_ = to;

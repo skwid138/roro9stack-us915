@@ -61,6 +61,14 @@ void test_read_only() {
     TEST_ASSERT_EQUAL_STRING("/gemini/cache is the Gemini App's working space", whyReadOnly("/gemini/cache", inUse).c_str());
     TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /irc", whyReadOnly("/irc", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /captures", whyReadOnly("/captures", {}).c_str());
+    // Folders added since Q130: the Mesh Service's nodes and history, the Update Service's record,
+    // the SSH App's public key. The folder itself is kept; what's in it can go.
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /mesh", whyReadOnly("/mesh", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /system", whyReadOnly("/system", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /ssh", whyReadOnly("/ssh", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/mesh/nodes.log", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/system/updates.log", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/ssh/id_ed25519.pub", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("That's the card itself", whyReadOnly("/", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/my stuff", {}).c_str());  // a top-level folder of the user's own
 }

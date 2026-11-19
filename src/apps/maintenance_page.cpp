@@ -1,6 +1,7 @@
 #include "app_keys.h"
 #include "maintenance_page.h"
 
+#include "services/file_ops.h"
 #include "ui/widgets.h"
 
 namespace roro {
@@ -28,12 +29,14 @@ uint64_t MaintenancePage::categoryBytes(int category) const {
     return sum;
 }
 
-CleanupPlan MaintenancePage::planFor(int age) const {
+CleanupPlan MaintenancePage::planFor(int age, bool inUse) const {
     int today = clock_.today();
     auto cutoff = static_cast<CleanupAge>(age);
     // Without a clock only "Everything" can be judged.
     if (today < 0 && cutoff != CleanupAge::Everything) return {};
-    return CleanupPlan::make(listing_[categories_.selected()], cutoff, today);
+    CleanupPlan::Live live;
+    if (inUse) live = [this](const std::string& path) { return !ops_.whyReadOnly(path, false).empty(); };
+    return CleanupPlan::make(listing_[categories_.selected()], cutoff, today, live);
 }
 
 void MaintenancePage::help(std::vector<KeyHelp>& out) const {
@@ -49,7 +52,8 @@ bool MaintenancePage::onKey(const KeyEvent& e) {
             if (view_ == View::Main) {
                 storage_.requestFormat();
             } else {
-                storage_.requestDelete(pending_.paths);
+                // Asked again: something may have started writing while the question was up.
+                storage_.requestDelete(planFor(ages_.selected(), true).paths);
                 enter();
             }
         }
@@ -103,9 +107,10 @@ bool MaintenancePage::onKey(const KeyEvent& e) {
                 case Key::Down: ages_.down(); break;
                 case Key::Back: view_ = View::Categories; break;
                 case Key::Select:
-                    pending_ = planFor(ages_.selected());
-                    if (pending_.paths.empty()) warn(clock_.today() < 0 ? "Clock not set: only Everything works"
-                                                                        : "No files that old");
+                    pending_ = planFor(ages_.selected(), true);
+                    if (pending_.paths.empty() && pending_.inUse) warn("Those files are being written right now");
+                    else if (pending_.paths.empty()) warn(clock_.today() < 0 ? "Clock not set: only Everything works"
+                                                                             : "No files that old");
                     else dialog_.reset(new DialogModel({"Cancel", "Delete"}));
                     break;
                 default: break;
@@ -168,6 +173,9 @@ void MaintenancePage::draw(Canvas& c) {
                 std::string message = "Delete " + std::to_string(pending_.paths.size()) + " files from " +
                                       kCleanupCategories[categories_.selected()].label + ", freeing " +
                                       formatBytes(pending_.bytes) + "?";
+                // Three lines of 32 characters: "Delete 123 files from Wi-Fi scan logs, freeing 12.3 MB?" fits with this.
+                if (pending_.inUse == 1) message += " 1 being written is kept.";
+                else if (pending_.inUse) message += " " + std::to_string(pending_.inUse) + " being written are kept.";
                 widgets::dialog(c, "Clean up", message, *dialog_);
             }
             break;
