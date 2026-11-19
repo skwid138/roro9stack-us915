@@ -194,6 +194,8 @@ custom_sdkconfig =
 ```
 {% end %}
 
+*Correction, 2026-11-19: the last three lines never took effect. ESP-IDF drops them while DTLS is on, which Arduino's base configuration has, and I checked everything in the regenerated configuration except them. The buffers stayed static; the numbers below were measured on those and still hold. Tried for real since, dynamic buffers crashed the device on a server that sends its certificate in small pieces, so they're gone, and the build now checks every setting it asks for ([ADR 0006](https://git.twis.la/twisla/roro9stack/src/branch/main/docs/adr/0006-framework-rebuilt-for-smaller-tls-buffers.md)).*
+
 The first attempt downloaded ESP-IDF, installed 31 Python packages, configured everything, and died on `Missing partition table file /work/default_8MB.csv`: in this mode the project must own its partition table. It's now in the repository, checked byte for byte against the one in the device's flash, because moving the app slots under a firmware that updates itself would be a creative way to brick it. The second attempt took 3 minutes 56 seconds, and later builds are back under a minute.
 
 A rebuilt framework is a lot of change underneath, so before trusting it I checked the regenerated configuration still had everything the firmware leans on: rollback, core dumps to flash, the 5-second task watchdog, task statistics, the certificate bundle. All there, plus a surprise: the rebuild follows the board definition, so support for PSRAM the Cardputer doesn't have is off too. Then the whole stress set again. Result: **78 KB free with IRC connected, 59 KB at the lowest**, and 46 KB under the heaviest pile-up I could manage all at once.
