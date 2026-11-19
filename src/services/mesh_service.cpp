@@ -235,13 +235,20 @@ void MeshService::loadNodes(Loaded& loaded, const std::vector<mesh::ChannelSpec>
                 continue;
             }
             mesh::NodeRecord n;
-            // A line heard since this start began was written by this start's node, which has it already
-            // (the card's lines are flushed before the job runs); time unknown at the start: none skipped.
-            if (mesh::parseNodeLine(line, n) && !(startUtc && n.heardUtc >= startUtc)) {
+            if (mesh::parseNodeLine(line, n)) {
                 std::string key = n.keyHex();
                 auto it = found.find(key);
-                if (it == found.end()) found[key] = n;
-                else it->second = mesh::mergeNodeLines(it->second, n);
+                if (it == found.end()) {
+                    found[key] = n;
+                } else {
+                    // A line heard since this start began was written by this start's node, before the
+                    // card was read (its lines are flushed before the job runs): it can't know the mark,
+                    // so it doesn't clear a favourite the card holds. Read all the same, not skipped: a
+                    // clock that was ahead would otherwise hide a node, and its conversation, for good.
+                    bool keepFavourite = startUtc && n.heardUtc >= startUtc && it->second.favourite;
+                    it->second = mesh::mergeNodeLines(it->second, n);
+                    if (keepFavourite) it->second.favourite = true;
+                }
                 if (found.size() > kNodesRead) {  // forget the least recently heard, a favourite last (Q336)
                     auto oldest = std::min_element(found.begin(), found.end(), [](const auto& a, const auto& b) {
                         if (a.second.favourite != b.second.favourite) return !a.second.favourite;
