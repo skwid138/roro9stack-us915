@@ -31,6 +31,7 @@
 #include "apps/system_app.h"
 #include "apps/wifi_tools_app.h"
 #include "apps/setup_app.h"
+#include "console_lines.h"
 #include "event_bus.h"
 #include "file_receiver.h"
 #include "ipv4.h"
@@ -757,7 +758,7 @@ static const char* const kHelp =
     "loop spin on|off  make the main loop spin without resting, to compare load and radio noise\n"
     "lora noise test [gnss|quiet] | lora noise report   Sweep under one changed condition at a time (Wi-Fi goes off for a moment)\n"
     "lora inject <hex> [rssi] [snr]   a packet into the LoRa Scanner as if received (nothing is sent)\n"
-    "lora tx <hex>       sends a packet on the mesh, as it is: region confirmed, MeshCore's setting, within the hour's airtime\n"
+    "lora tx <hex>       sends a packet on the mesh, as it is: Mesh Sending, MeshCore's setting, within the hour's airtime\n"
     "sd fill <folder> <count>   makes that many small files there, to test a crowded folder\n"
     "coredump get      (Debug Console only) send the raw core dump: use scripts/rdbg.py coredump\n"
     "reset             (Debug Console only) restart at once, even if the main loop is stuck\n"
@@ -1235,10 +1236,14 @@ static void runCommand(String line, bool fromSerial = false) {
         // The private key: USB serial (or the device's own Shell) only, as `debug token` (Q306, ADR 0010).
         if (line == "mesh key export" || line.startsWith("mesh key import ")) {
             if (!fromSerial) console.println("mesh: the key goes in and out over USB only");
+            // While the Debug Console is on, its client can drive the Shell with `key` and read the
+            // screen with `screenshot`: the key would leave over Wi-Fi after all.
+            else if (debugConsole && debugConsole->on()) console.println("mesh: the key goes in and out over USB only: `debug off` first");
             else if (line == "mesh key export") {
                 std::string key = meshService->exportKey();
                 if (key.empty()) console.println("mesh: no key yet");
-                else console.printf("mesh: this device's key, private then public; whoever has it can be this device:\n%s\n", key.c_str());
+                else  // never into the Debug Console's ring, even while it is on (Q306, ADR 0004)
+                    console.printPrivate(("mesh: this device's key, private then public; whoever has it can be this device:\n" + key + "\n").c_str());
             } else {
                 std::string why = meshService->importKey(line.substring(16).c_str());
                 console.printf("mesh: %s\n", why.empty() ? "key taken" : why.c_str());
@@ -1346,14 +1351,19 @@ static void runCommand(String line, bool fromSerial = false) {
         if (space > 0) sscanf(hex.c_str() + space + 1, "%f %f", &rssi, &snr), hex = hex.substring(0, space);
         uint8_t data[255];
         size_t n = 0;
-        for (size_t i = 0; i + 1 < hex.length() && n < sizeof data; i += 2) data[n++] = strtoul(hex.substring(i, i + 2).c_str(), nullptr, 16);
+        if (!roro::debug::parseHexBytes(hex.c_str(), data, sizeof data, n))
+            return (void)console.println("lora inject: usage: lora inject <hex> [rssi] [snr], two digits a byte, 255 bytes at most");
         radioService->inject(data, n, rssi, snr);
     }
     if (line.startsWith("lora tx ") && radioService) {  // <hex>: a packet on the mesh, as it is (M5 step 1)
-        String hex = line.substring(8);
         uint8_t data[255];
         size_t n = 0;
-        for (size_t i = 0; i + 1 < hex.length() && n < sizeof data; i += 2) data[n++] = strtoul(hex.substring(i, i + 2).c_str(), nullptr, 16);
+        // Nothing goes out unless Mesh is Sending (Q316), and a typo is not a packet: `lora tx hello`
+        // once sent two zero bytes on the public setting.
+        if (!meshService || !meshService->sending())
+            return (void)console.println("lora tx: Mesh is not Sending (Settings > GNSS and radio > Mesh)");
+        if (!roro::debug::parseHexBytes(line.substring(8).c_str(), data, sizeof data, n))
+            return (void)console.println("lora tx: usage: lora tx <hex>, two digits a byte, 255 bytes at most");
         uint32_t wait = 0;
         RadioService::TxResult r = radioService->transmit(data, n, &wait);
         console.printf("lora tx: %u B, %s", (unsigned)n, RadioService::txResultText(r));
@@ -1605,11 +1615,8 @@ static void runCommand(String line, bool fromSerial = false) {
 // printf under all of it): the loop has under 2 KB of stack to spare.
 static std::deque<std::string> shellLines;
 
-// A line that carries a secret (a console token, the mesh's private key) is never echoed into the
-// console, whose backlog a later client reads (Q210, M5 Q306).
-static bool secretCommand(const String& l) {
-    return (l.startsWith("debug token ") && l != "debug token new") || l.startsWith("mesh key import ");
-}
+// A line that carries a secret (a console token, the mesh's private key, a password) is never echoed
+// into the console, whose backlog a later client reads (Q210, M5 Q306): roro::debug::carriesSecret.
 
 static void shellRun(const std::string& line) {
     if (shellLines.size() < 8) shellLines.push_back(line);
@@ -1620,9 +1627,8 @@ static void shellCommands() {
         std::string line = std::move(shellLines.front());
         shellLines.pop_front();
         Console::As as(Console::Origin::Shell);  // what it prints, and what answers it later, is the Shell's
-        String l = line.c_str();
-        if (!secretCommand(l)) console.printf("> %s\n", line.c_str());
-        runCommand(l, true);
+        if (!roro::debug::carriesSecret(line)) console.printf("> %s\n", line.c_str());  // the Shell shows its own, masked
+        runCommand(line.c_str(), true);
     }
 }
 
@@ -1693,8 +1699,10 @@ static void serialCommands() {
 
 static void remoteCommands() {
     for (std::string remote; debugConsole->takeCommand(remote);) {
-        // So the transcript reads the same on both ends; a secret stays out of it (refused here anyway).
-        console.printf("> %s\n", secretCommand(remote.c_str()) ? "(a line with a secret, not repeated)" : remote.c_str());
+        // So the transcript reads the same on both ends; a secret stays out of it. Some lines with one
+        // run from here (wifi add, mesh login, mesh channel add), so the mask matters: the backlog
+        // goes to later clients.
+        console.printf("> %s\n", roro::debug::withoutSecret(remote).c_str());
         runCommand(remote.c_str());
     }
     debugResumeStep();

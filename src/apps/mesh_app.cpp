@@ -27,6 +27,7 @@ void MeshApp::onExit() {
     mesh_.viewing(-1);
     mesh_.viewingDirect(nullptr);
     dialog_.reset();
+    advertDialog_ = false;  // with its question: left set, the next "Remove?" sent a flood advert
 }
 
 void MeshApp::open(View v) {
@@ -152,7 +153,10 @@ bool MeshApp::onChannelsKey(const KeyEvent& e) {
         std::vector<mesh::ChannelSpec> list = mesh_.channels();
         int i = channels_.selected();
         if (i <= 0) say("Public stays");
-        else if (i < static_cast<int>(list.size())) dialog_.reset(new DialogModel({"Cancel", "Remove"}));
+        else if (i < static_cast<int>(list.size())) {
+            advertDialog_ = false;  // this question is Remove's, whatever came before
+            dialog_.reset(new DialogModel({"Cancel", "Remove"}));
+        }
         else say("A conversation stays: its messages go when newer ones come");
     } else return false;  // Back leaves the App
     return true;

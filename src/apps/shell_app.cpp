@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "app_keys.h"
+#include "console_lines.h"
 #include "file_names.h"
 #include "platform/console.h"
 #include "ui/fonts.h"
@@ -65,16 +66,14 @@ void ShellApp::update(uint32_t) {
 
 void ShellApp::runNow(const std::string& line) {
     // The runner echoes the line into the console, where the Shell reads it back with the reply,
-    // except a token being set, which goes nowhere (Q210): that one is shown here, masked.
-    if (startsWith(line, "debug token ") && line != "debug token new") log_.add("> debug token ...");
-    if (startsWith(line, "mesh key import ")) log_.add("> mesh key import ...");
+    // except a line with a secret, which goes nowhere (Q210): that one is shown here, masked.
+    if (debug::carriesSecret(line)) log_.add("> " + debug::withoutSecret(line));
     run_(line);
 }
 
 void ShellApp::enter(const std::string& line) {
-    // A line with a secret in it (a token, the mesh's private key) isn't kept for Fn+up to bring back.
-    bool secret = (startsWith(line, "debug token ") && line != "debug token new") || startsWith(line, "mesh key import ");
-    if (!secret) history_.add(line);
+    // A line with a secret in it (a token, the mesh's private key, a password) isn't kept for Fn+up to bring back.
+    if (!debug::carriesSecret(line)) history_.add(line);
     scroll_ = 0;
     if (line == "quit" || line == "exit") return apps_.back();
     if (line == "clear") return log_.clear();

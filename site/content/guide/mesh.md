@@ -69,7 +69,7 @@ A node is known to the others by its **advert**: its name, its key and, if you s
 
 ## Your key
 
-The device's key is made on the device, kept in it (not on the card: changing cards changes nothing) and never shown. `mesh key` in the Shell shows its public half. To keep it across a full erase, `mesh key export` prints it and `mesh key import <hex>` takes one back: **over USB or in the device's own Shell only**. Whoever has it can be your device on the mesh.
+The device's key is made on the device, kept in it (not on the card: changing cards changes nothing) and never shown. `mesh key` in the Shell shows its public half. To keep it across a full erase, `mesh key export` prints it and `mesh key import <hex>` takes one back: **over USB or in the device's own Shell only**, and only while the Debug Console is off (`debug off` first). Whoever has it can be your device on the mesh.
 
 ## Nodes
 

@@ -76,7 +76,7 @@ A command that never runs has not been dropped by the network: the main loop is 
 
 - **Off by default.** Nothing listens until the console is switched on at the device, or over USB.
 - The login is a **challenge and an answer**: the token itself is never sent, and five wrong answers close the console for a minute.
-- Anyone on the same network **with the token** can read the console, press keys, copy the SD card's files and restart the device. The console never prints stored secrets (the token, Wi-Fi and IRC passwords), but the IRC traffic it shows is readable.
+- Anyone on the same network **with the token** can read the console, press keys, copy the SD card's files and restart the device. The console never prints stored secrets (the token, Wi-Fi and IRC passwords, the mesh's private key: `mesh key export` and `mesh key import` are refused while the console is on, since a client could type them into the Shell and take a `screenshot`). A command line that carries a secret (`debug token`, `mesh key import`, `mesh login` with a password, `wifi add` and `mesh channel add` with theirs) is shown masked, as `> mesh login a1b2 ...`, when a client sends it, and isn't echoed at all when it is typed in the Shell. The IRC traffic it shows is readable.
 - They cannot change the firmware: an update still has to be **signed**.
 - The stream after the login is **plain text**: fine on a home network, not across the internet. Do not forward port 2323.
 

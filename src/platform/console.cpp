@@ -165,6 +165,17 @@ size_t Console::readSince(uint32_t& pos, uint8_t* out, size_t max, uint32_t& ski
     return readOne(ring_, head_, pos, out, max, skipped);
 }
 
+void Console::printPrivate(const char* text) {
+    size_t len = strlen(text);
+    const auto* data = reinterpret_cast<const uint8_t*>(text);
+    TaskHandle_t task = xTaskGetCurrentTaskHandle();
+    portENTER_CRITICAL(&ringLock);
+    size_t tail = std::min(len, kRingBytes);  // only the tail can fit, as in toRing
+    if (shellRing_ && fromShellLocked(task)) writeOne(shellRing_, shellHead_, data + len - tail, tail);
+    portEXIT_CRITICAL(&ringLock);
+    if (Serial.availableForWrite() >= static_cast<int>(len)) Serial.write(data, len);
+}
+
 size_t Console::readShellSince(uint32_t& pos, uint8_t* out, size_t max, uint32_t& skipped) {
     return readOne(shellRing_, shellHead_, pos, out, max, skipped);
 }
