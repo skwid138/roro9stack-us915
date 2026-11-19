@@ -231,6 +231,12 @@ void HistoryReader::line(const std::string& line) {
     if (messages_.size() > keep_) messages_.pop_front();
 }
 
+std::deque<ChannelMessage>& HistoryReader::messages() {
+    for (ChannelMessage& m : messages_)
+        if (m.own && m.state == MessageState::Sending) m.state = MessageState::Failed;
+    return messages_;
+}
+
 MessageHistory::MessageHistory(size_t channels, size_t perChannel, size_t maxBytes)
     : perChannel_(perChannel), maxBytes_(maxBytes) {
     reset(channels);
@@ -319,11 +325,11 @@ void DirectHistory::add(const uint8_t peer[32], const std::string& name, const C
 
 bool DirectHistory::update(uint32_t id, MessageState state, const ChannelMessage** found, const Thread** thread) {
     if (!id) return false;
-    for (Thread& t : threads_)
-        for (ChannelMessage& m : t.messages)
-            if (m.own && m.id == id) {
-                m.state = state;
-                if (found) *found = &m;
+    for (Thread& t : threads_)  // most recent first, and in each the newest first
+        for (auto m = t.messages.rbegin(); m != t.messages.rend(); ++m)
+            if (m->own && m->id == id && (m->state == MessageState::Sending || m->state == MessageState::Sent)) {
+                m->state = state;
+                if (found) *found = &*m;
                 if (thread) *thread = &t;
                 return true;
             }

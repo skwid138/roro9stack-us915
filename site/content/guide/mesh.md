@@ -47,7 +47,7 @@ Your own messages say where they are:
 | `sending` | Waiting for its turn: private messages go one at a time |
 | `sent` | On the air |
 | `delivered` | A private message the other node acknowledged |
-| `failed` | A private message with no acknowledgement after 3 tries. <kbd>Ctrl</kbd>+<kbd>r</kbd> sends the last failed one again |
+| `failed` | A private message with no acknowledgement after 3 tries, or still on its way when the mesh stopped (switched off, a key imported, a restart). <kbd>Ctrl</kbd>+<kbd>r</kbd> sends the last failed one again |
 | `heard repeated` | A channel message a repeater was heard passing on |
 
 A **private message** goes to a chat node in the node list: open its page and press <kbd>m</kbd>. Only that node can read it. The first one goes everywhere the mesh reaches (flood), and the answer tells the device the way to it: the next ones go straight there. Only nodes that have heard your advert can answer you.

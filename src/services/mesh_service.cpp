@@ -85,7 +85,10 @@ void MeshService::enable(uint32_t nowMs) {
     loaded_.clear();
     loadedMessages_.clear();
     std::vector<mesh::ChannelSpec> channels = node_->channels();
-    storage_.runJob([this, channels]() { loadNodes(channels); });
+    // The private conversations are read back only into an empty list: after an off and on (or a key
+    // imported) they are still in RAM, as without a card, and read again they would show twice.
+    bool directToo = dms_.threads().empty();
+    storage_.runJob([this, channels, directToo]() { loadNodes(channels, directToo); });
     radio_.listen(RadioService::Mesh, true);
     console.printf("mesh: listening (MeshCore)%s\n", keyed_ ? ", with this device's key" : ", receive only");
 }
@@ -154,6 +157,7 @@ std::string MeshService::importKey(const std::string& hex) {
 
 void MeshService::disable() {
     if (!node_) return;
+    node_->stop();  // private messages on their way: Failed, their status lines written (onSendUpdate)
     radio_.listen(RadioService::Mesh, false);
     node_.reset();
     rooms_.clear();  // logged in or not, as the next start finds out
@@ -191,7 +195,7 @@ void MeshService::applyChannels() {
 
 // nodes.log has a line per advert; the newest for each node wins, and the most recently heard of
 // them (as many as upstream's table holds) are given to the node.
-void MeshService::loadNodes(const std::vector<mesh::ChannelSpec>& channels) {
+void MeshService::loadNodes(const std::vector<mesh::ChannelSpec>& channels, bool directToo) {
     std::map<std::string, mesh::NodeRecord> found;
     File f = SD.open(kNodesFile, FILE_READ);
     if (f) {
@@ -230,7 +234,7 @@ void MeshService::loadNodes(const std::vector<mesh::ChannelSpec>& channels) {
     if (out.size() > MAX_CONTACTS) out.resize(MAX_CONTACTS);
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.heardUtc < b.heardUtc; });  // oldest first: upstream fills its table in order
     loaded_ = std::move(out);
-    loadHistory(channels, found);
+    loadHistory(channels, found, directToo);
     loadDone_.store(true, std::memory_order_release);
 }
 
@@ -261,7 +265,7 @@ void readTail(const std::string& path, size_t tail, const std::function<void(con
 }  // namespace
 
 void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
-                              const std::map<std::string, mesh::NodeRecord>& known) {
+                              const std::map<std::string, mesh::NodeRecord>& known, bool directToo) {
     constexpr size_t kTail = 12 * 1024;  // 50 messages of up to 160 bytes and their status lines, and room
     std::vector<Restored> out;
     for (size_t i = 0; i < channels.size(); ++i) {
@@ -278,7 +282,7 @@ void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
     // The private conversations most recently written to, as many as are kept in RAM; each named by the
     // node on the card whose key starts as its file's name.
     std::vector<std::pair<time_t, std::string>> files;
-    File dir = SD.open(kFolder);
+    File dir = directToo ? SD.open(kFolder) : File();
     if (dir && dir.isDirectory()) {
         for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
             std::string name = e.name();

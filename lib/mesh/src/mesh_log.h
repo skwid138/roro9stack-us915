@@ -63,12 +63,14 @@ std::string formatStatusLine(const ChannelMessage& m, uint32_t nowUtc);
 bool parseStatusLine(const std::string& line, uint32_t& senderTimestamp, MessageState& state);
 
 // A conversation's file read back in order (Q337): the newest `keep` messages, own ones in their last
-// state. Feed it every line; a status line goes to the newest own message with its timestamp.
+// state. Feed it every line; a status line goes to the newest own message with its timestamp. An own
+// message last written "sending" comes back failed: the device stopped before it went, and it can't be
+// on its way any more.
 class HistoryReader {
    public:
     HistoryReader(uint8_t channel, size_t keep) : channel_(channel), keep_(keep) {}
     void line(const std::string& line);
-    std::deque<ChannelMessage>& messages() { return messages_; }
+    std::deque<ChannelMessage>& messages();  // once every line is in
 
    private:
     uint8_t channel_;
@@ -119,6 +121,8 @@ class DirectHistory {
     DirectHistory(size_t perThread, size_t maxBytes) : perThread_(perThread), maxBytes_(maxBytes) {}
     // Adds to the peer's thread, which becomes the most recent; a new one may push out the oldest.
     void add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread);
+    // This device's message `id`, still on its way (sending or sent), now `state`: the newest with that
+    // id, never one already delivered or failed (the node's ids start at 1 again with each start).
     bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, const Thread** thread = nullptr);
     const std::deque<Thread>& threads() const { return threads_; }  // most recent first
     const Thread* find(const uint8_t peer[32]) const;

@@ -141,9 +141,11 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool storedIdentity(::mesh::LocalIdentity& out) const;
     void disable();
     void applyChannels();
-    void loadNodes(const std::vector<mesh::ChannelSpec>& channels);  // on the storage task: the nodes, then the history
+    // On the storage task: the nodes, then the history (the private conversations only when `directToo`).
+    void loadNodes(const std::vector<mesh::ChannelSpec>& channels, bool directToo);
     // The conversations' files read back (Q337), the nodes on the card naming each private one.
-    void loadHistory(const std::vector<mesh::ChannelSpec>& channels, const std::map<std::string, mesh::NodeRecord>& known);
+    void loadHistory(const std::vector<mesh::ChannelSpec>& channels, const std::map<std::string, mesh::NodeRecord>& known,
+                     bool directToo);
     void readRadio();
 
     RadioService& radio_;

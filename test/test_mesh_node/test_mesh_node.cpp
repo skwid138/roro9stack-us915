@@ -255,6 +255,66 @@ void test_history_read_back() {  // Q337: the newest messages, own ones in their
     TEST_ASSERT_FALSE(got[1].own);
 }
 
+// An own message whose last line says "sending": the device stopped before anything came of it. It can't
+// be on its way any more, so it comes back failed (ctrl+r offers it), not "sending" for good.
+void test_history_read_back_closes_what_was_sending() {
+    HistoryReader r(0, 10);
+    ChannelMessage mine;
+    mine.own = true;
+    mine.state = MessageState::Sending;
+    mine.heardUtc = mine.senderTimestamp = 300;
+    mine.text = "lost in the stop";
+    r.line(formatMessageLine(mine));
+    ChannelMessage sent = mine;
+    sent.heardUtc = sent.senderTimestamp = 310;
+    sent.text = "on the air";
+    r.line(formatMessageLine(sent));
+    sent.state = MessageState::Sent;
+    r.line(formatStatusLine(sent, 311));
+    ChannelMessage done = mine;
+    done.heardUtc = done.senderTimestamp = 320;
+    done.text = "delivered";
+    r.line(formatMessageLine(done));
+    done.state = MessageState::Delivered;
+    r.line(formatStatusLine(done, 321));
+    std::deque<ChannelMessage>& got = r.messages();
+    TEST_ASSERT_EQUAL_size_t(3, got.size());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Failed), static_cast<int>(got[0].state));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Sent), static_cast<int>(got[1].state));  // its last word
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Delivered), static_cast<int>(got[2].state));
+}
+
+// After a restart the node's ids start at 1 again: an update goes to the message still on its way with
+// that id, the newest, never to an older one already settled.
+void test_direct_history_updates_only_what_is_on_its_way() {
+    DirectHistory h(10, 1000);
+    uint8_t bob[32] = {1};
+    auto own = [](const char* t, uint32_t id, MessageState s) {
+        ChannelMessage m;
+        m.own = true;
+        m.text = t;
+        m.id = id;
+        m.state = s;
+        return m;
+    };
+    h.add(bob, "Bob", own("before the stop", 1, MessageState::Failed), false);
+    h.add(bob, "Bob", own("after it", 1, MessageState::Sending), false);
+    const ChannelMessage* found = nullptr;
+    TEST_ASSERT_TRUE(h.update(1, MessageState::Sent, &found));
+    TEST_ASSERT_EQUAL_STRING("after it", found->text.c_str());
+    TEST_ASSERT_TRUE(h.update(1, MessageState::Delivered, &found));
+    TEST_ASSERT_EQUAL_STRING("after it", found->text.c_str());
+    TEST_ASSERT_TRUE(h.find(bob)->messages.front().state == MessageState::Failed);
+    TEST_ASSERT_FALSE(h.update(1, MessageState::Failed));  // both settled: nothing on its way has id 1
+    TEST_ASSERT_TRUE(h.find(bob)->messages.back().state == MessageState::Delivered);
+
+    // Two on their way with one id, should it ever happen: the newest takes it.
+    h.add(bob, "Bob", own("older", 2, MessageState::Sent), false);
+    h.add(bob, "Bob", own("newer", 2, MessageState::Sending), false);
+    TEST_ASSERT_TRUE(h.update(2, MessageState::Delivered, &found));
+    TEST_ASSERT_EQUAL_STRING("newer", found->text.c_str());
+}
+
 void test_direct_history() {
     DirectHistory h(3, 1000);
     uint8_t bob[32] = {1}, carol[32] = {2};
@@ -478,6 +538,94 @@ void test_restored_nodes() {
     TEST_ASSERT_FALSE(f.events.nodes[0].second);
 }
 
+// What this device decided about a Node (favourite, a room's "since") and what its advert said come
+// together by one rule: "since" only grows; the favourite is the one known unless chosen since.
+void test_own_marks_merge_rule() {
+    OwnMarks m = mergeOwnMarks({false, 500}, {true, 300}, false);
+    TEST_ASSERT_TRUE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(500, m.since);
+    m = mergeOwnMarks({false, 0}, {true, 300}, false);
+    TEST_ASSERT_EQUAL_UINT32(300, m.since);
+    m = mergeOwnMarks({false, 0}, {true, 0}, true);  // cleared on purpose: stays cleared
+    TEST_ASSERT_FALSE(m.favourite);
+    m = mergeOwnMarks({true, 0}, {false, 0}, true);  // set on purpose: stays set
+    TEST_ASSERT_TRUE(m.favourite);
+}
+
+// A Node heard before the card is read back: the card's favourite and "since" still reach it, and a
+// node event follows so that the newest line on the card carries them.
+void test_restore_after_its_advert_keeps_the_marks() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng), alice(&f.rng), bob(&f.rng);
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    f.hear(advert(alice, 6000, "Alice"));
+    f.hear(advert(bob, 6000, "Bob"));
+    TEST_ASSERT_TRUE(f.node.setFavourite(bob.pub_key, true));  // chosen before the card was read
+    size_t before = f.events.nodes.size();
+
+    NodeRecord saved;
+    std::memcpy(saved.key, room.pub_key, 32);
+    saved.name = "Room";
+    saved.type = ADV_TYPE_ROOM;
+    saved.advertTimestamp = 5000;
+    saved.favourite = true;
+    saved.syncSince = 1794310000;
+    f.node.restore(saved);
+    NodeRecord back;
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_TRUE(back.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(6000, back.advertTimestamp);  // what the advert said stays the advert's
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+    TEST_ASSERT_TRUE(f.events.nodes.back().first.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);
+    TEST_ASSERT_FALSE(f.events.nodes.back().second);
+
+    NodeRecord same;  // nothing to add: no event
+    std::memcpy(same.key, alice.pub_key, 32);
+    same.name = "Alice";
+    same.type = ADV_TYPE_CHAT;
+    f.node.restore(same);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+
+    NodeRecord old;  // the card says not a favourite, but it was chosen since the start
+    std::memcpy(old.key, bob.pub_key, 32);
+    old.name = "Bob";
+    old.type = ADV_TYPE_CHAT;
+    f.node.restore(old);
+    TEST_ASSERT_TRUE(f.node.node(bob.pub_key, back));
+    TEST_ASSERT_TRUE(back.favourite);
+}
+
+// A room pushed off the full table, heard again: its "since" is the one it had, so the next login
+// doesn't have it send its posts again.
+void test_a_room_pushed_off_the_table_keeps_its_since() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng);
+    NodeRecord saved;
+    std::memcpy(saved.key, room.pub_key, 32);
+    saved.name = "Room";
+    saved.type = ADV_TYPE_ROOM;
+    saved.advertTimestamp = 5000;
+    saved.heardUtc = f.host.now - 3600;  // the least recently heard
+    saved.syncSince = 1794310000;
+    f.node.restore(saved);
+    std::vector<::mesh::LocalIdentity> ids;
+    for (int i = 0; i < MAX_CONTACTS; ++i) {
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    NodeRecord back;
+    TEST_ASSERT_FALSE(f.node.node(room.pub_key, back));  // overwritten
+    f.host.now += 10;
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);  // and so on the card
+    TEST_ASSERT_TRUE(f.events.nodes.back().second);
+}
+
 void test_meshcore_paces_itself_at_the_cap() {  // M5, Q305
     struct Peek : MeshNode {
         using MeshNode::MeshNode;
@@ -649,8 +797,13 @@ int main() {
     RUN_TEST(test_history_caps);
     RUN_TEST(test_own_messages_on_the_card);
     RUN_TEST(test_history_read_back);
+    RUN_TEST(test_history_read_back_closes_what_was_sending);
     RUN_TEST(test_room_passwords);
     RUN_TEST(test_direct_history);
+    RUN_TEST(test_direct_history_updates_only_what_is_on_its_way);
+    RUN_TEST(test_own_marks_merge_rule);
+    RUN_TEST(test_restore_after_its_advert_keeps_the_marks);
+    RUN_TEST(test_a_room_pushed_off_the_table_keeps_its_since);
     RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
     RUN_TEST(test_replay_and_forgery_dropped);
