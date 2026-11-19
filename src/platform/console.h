@@ -33,6 +33,10 @@ class Console : public Print {
     uint32_t oldest() const;
     // The ring only, for output that already reaches the serial port another way.
     void toRing(const uint8_t* data, size_t len);
+    // A reply that is a secret (`mesh key export`, M5 Q306): the serial port, and the Shell's ring when
+    // it is the Shell that asked, but never the Debug Console's ring, which a client reads over Wi-Fi
+    // and whose backlog a later client gets.
+    void printPrivate(const char* text);
 
     // Who asked for what is being printed. A command typed in the Shell App prints its reply `As`
     // the Shell, and so does whatever answers it later from another task (a listing read by the
