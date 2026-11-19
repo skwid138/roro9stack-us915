@@ -180,7 +180,12 @@ void ScpService::Job::upload(ssh_session s) {
     size_t sent = 0;
     while (ok && sent < size && !stopped()) {
         int n = 0;
-        onCard([&]() { n = f.read(buf, std::min(sizeof buf, size - sent)); });
+        bool answered = onCard([&]() { n = f.read(buf, std::min(sizeof buf, size - sent)); });
+        if (!answered) {
+            console.println("scp: error the card isn't answering");
+            ok = false;
+            break;
+        }
         if (n <= 0) {
             console.printf("scp: error the card stopped reading at %u of %u\n", (unsigned)sent, (unsigned)size);
             ok = false;
@@ -193,7 +198,13 @@ void ScpService::Job::upload(ssh_session s) {
         }
         sent += static_cast<size_t>(n);
     }
-    onCard([&]() { f.close(); });
+    if (!onCard([&]() { f.close(); })) {  // closed on the card's task, never on this one
+        File held = f;
+        f = File();
+        owner->storage_.runJob([held]() mutable {
+            if (held) held.close();
+        });
+    }
     if (ok && stopped()) console.printf("scp: stopped at %u of %u bytes\n", (unsigned)sent, (unsigned)size);
     else if (ok) console.printf("scp: sent %u bytes in %lu ms\n", (unsigned)sent, (unsigned long)(millis() - started));
     else if (!ok && sent == 0) console.printf("scp: error the server refused it: %s\n", ssh_get_error(s));
@@ -211,7 +222,7 @@ void ScpService::Job::download(ssh_session s) {
     // Into a part file, renamed once it is all there: a failure never leaves half a file under the real name.
     std::string part = args.local + ".part";
     File f;
-    bool ok = false;
+    bool ok = false, unanswered = false;
     size_t got = 0, size = 0;
     uint32_t started = millis();
     if (ssh_scp_pull_request(scp) != SSH_SCP_REQUEST_NEWFILE) {
@@ -240,9 +251,10 @@ void ScpService::Job::download(ssh_session s) {
                 break;
             }
             size_t written = 0;
-            onCard([&]() { written = f.write(buf, static_cast<size_t>(n)); });
+            bool answered = onCard([&]() { written = f.write(buf, static_cast<size_t>(n)); });
+            if (!answered) unanswered = true;
             if (written != static_cast<size_t>(n)) {
-                console.println("scp: error the card refused the write: is it full?");
+                console.println(answered ? "scp: error the card refused the write: is it full?" : "scp: error the card isn't answering");
                 ok = false;
                 break;
             }
@@ -250,9 +262,18 @@ void ScpService::Job::download(ssh_session s) {
         }
         if (ok && got < size) ok = false, console.printf("scp: stopped at %u of %u bytes\n", (unsigned)got, (unsigned)size);
     }
-    bool renamed = false;
-    onCard([&]() {
+    bool renamed = false, cut = false;
+    size_t kept = 0;
+    // A card that didn't answer a write gets no second 2 s wait: the clean-up below is queued instead.
+    bool ran = !unanswered && onCard([&]() {
         if (f) f.close();
+        // close() flushes the last piece and doesn't say whether the card took it: the size does.
+        if (ok) {
+            File check = SD.open(part.c_str(), FILE_READ);
+            kept = check ? check.size() : 0;
+            if (check) check.close();
+            if (kept != got) ok = false, cut = true;  // said below, on this task, so that it reaches the Shell
+        }
         if (ok) {
             if (SD.exists(args.local.c_str())) SD.remove(args.local.c_str());
             renamed = SD.rename(part.c_str(), args.local.c_str());
@@ -260,7 +281,19 @@ void ScpService::Job::download(ssh_session s) {
             SD.remove(part.c_str());
         }
     });
-    if (ok && !renamed) console.println("scp: error the card refused the new name");
+    // Not run: nothing was closed, measured or renamed. The card's task closes it and removes the
+    // .part when it can: a File is never closed on this task.
+    if (!ran) {
+        File held = f;
+        f = File();
+        owner->storage_.runJob([held, part]() mutable {
+            if (held) held.close();
+            SD.remove(part.c_str());
+        });
+        if (!unanswered) console.println("scp: error the card isn't answering");  // said once
+    } else if (cut) {
+        console.printf("scp: error the card kept %u of %u bytes\n", (unsigned)kept, (unsigned)got);
+    } else if (ok && !renamed) console.printf("scp: error the card refused the new name: the file is kept as %s\n", part.c_str());
     else if (ok) console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(millis() - started));
     ssh_scp_close(scp);
     ssh_scp_free(scp);

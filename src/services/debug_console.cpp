@@ -354,14 +354,16 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
             }
         }
         f.close();
-        if (r.state() == S::Finishing) {  // read it back: the received checksum doesn't cover the card
+        if (r.state() == S::Verifying) {  // read it back: the received checksum doesn't cover the card
             Sha256 sha;
+            uint32_t onCard = 0;
             f = SD.open(part.c_str(), FILE_READ);
-            for (int n; f && (n = f.read(buf, sizeof buf)) > 0;) sha.update(buf, n);
+            bool opened = f;
+            for (int n; f && (n = f.read(buf, sizeof buf)) > 0; onCard += n) sha.update(buf, n);
             if (f) f.close();
             uint8_t digest[32];
             sha.finish(digest);
-            r.cardChecked(digest);
+            r.cardChecked(onCard, opened ? digest : nullptr, millis());
         }
         if (r.state() == S::Finishing) {
             if (SD.exists(r.path().c_str())) SD.remove(r.path().c_str());
@@ -369,7 +371,7 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
         }
         if (r.state() == S::Done) client.printf("put: done %s %u B\n", r.path().c_str(), (unsigned)r.size());
         else {
-            SD.remove(part.c_str());
+            if (!r.partIsWhole()) SD.remove(part.c_str());  // a checked copy whose rename failed is kept
             client.printf("put: error %s\n", r.error().empty() ? "connection lost" : r.error().c_str());
             // The rest of the file is still on its way: never read it as commands.
             client.flush();

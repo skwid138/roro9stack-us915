@@ -3,8 +3,12 @@
 
 Usage: scripts/sd_put.sh <file> [card path]
 The card path defaults to /updates/<file name>, where Settings > System > Firmware finds Update Files.
-The device acknowledges each chunk once it's on the card, checks the SHA-256 of the whole file,
-and only then renames <card path>.part to <card path>.
+The device appends each chunk to <card path>.part and acknowledges it once the write has returned;
+that doesn't prove the card kept it (a write is buffered, and a failed flush isn't reported), so a
+chunk lost that way stops the transfer at the next one, by the size on the card. At the end it
+checks the SHA-256 of the bytes received, reads the whole file back from the card and checks that
+too, and only then renames <card path>.part to <card path>. If that rename is refused, the checked
+copy is kept as <card path>.part, and the device says so.
 """
 import glob
 import hashlib
@@ -68,7 +72,9 @@ def main():
                 answer = reply(port, 10)
                 if answer != f"ok {sent}":
                     fail(answer)
-        answer = reply(port, 15)
+        # The read-back comes before "done": allow it 64 KB/s on top of the rename's wait (the Debug
+        # Console's put, its read-back included, runs at about 288 KB/s: docs/milestones/S1.md).
+        answer = reply(port, 15 + len(data) // (64 * 1024))
         if not answer.startswith("done "):
             fail(answer)
         seconds = time.time() - start

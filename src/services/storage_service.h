@@ -44,9 +44,17 @@ class StorageService : public Service {
 
     // Runs `job` on the storage task, where card access is safe (e.g. reading an Update File).
     void runJob(std::function<void()> job);
-    // The same, and waits for it (from another task, never the storage task itself). False if it
-    // never started within 5 s: no card mounted, and then it never will run.
+    // The same, and waits for it (from another task, never the storage task itself). False at once
+    // while no card is mounted (it would never run), and false if it hasn't started within
+    // kStartWithinMs. On the main loop, whose watchdog allows it 5 s, that is a budget for the whole
+    // pass: the time its waits spend before their jobs start adds up, and once kStartWithinMs is
+    // spent the next wait answers false at once, whatever else the pass runs. Other tasks get
+    // kStartWithinMs for each wait. A job that has started is waited for to its end.
     bool runAndWait(std::function<void()> job);
+    static constexpr uint32_t kStartWithinMs = 2000;
+    // Called by the main loop at the start of each pass: it starts a new budget, and names the task
+    // whose waits share it.
+    void newPass();
 
     // Erases the whole card: one partition spanning the card, formatted FAT32.
     bool requestFormat();
@@ -71,7 +79,9 @@ class StorageService : public Service {
 
     StorageMonitor monitor_;
     EventBus& bus_;
-    bool mounted_ = false;
+    volatile bool mounted_ = false;  // read by runAndWait, on other tasks
+    TaskHandle_t mainLoop_ = nullptr;  // set by newPass, on the main loop
+    uint32_t passQueuedMs_ = 0;       // this pass's waits before their jobs started: main loop only
     TaskHandle_t task_ = nullptr;
     mutable SemaphoreHandle_t lock_ = nullptr;
 

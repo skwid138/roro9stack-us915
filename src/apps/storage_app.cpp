@@ -115,8 +115,9 @@ void StorageApp::update(uint32_t nowMs) {
         wantList_ = present;
         clip_ = Item();
         if (view_ == View::Viewer) viewer_.close();
-        if (view_ == View::Editor) noteEditor_.close();
-        if (view_ == View::Details || view_ == View::Name || view_ == View::Viewer || view_ == View::Editor) view_ = View::Browse;
+        // The editor stays, as in the Notes App: what was typed is still there, NOT SAVED says
+        // so, the save is tried again, and Back asks Stay or Leave.
+        if (view_ == View::Details || view_ == View::Name || view_ == View::Viewer) view_ = View::Browse;
         requestRedraw();
     }
     if (wantList_ && present && wait_ == Wait::None && !ops_.busy() && ops_.list(want_).empty()) {

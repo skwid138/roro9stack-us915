@@ -105,7 +105,7 @@ Paths on the card start with a slash. A path on the server is the server's own, 
 
 - **The server has to be one you have already trusted** in this App (the fingerprint question above). `scp` can't ask that question, and refuses a server it doesn't know, or one whose key changed.
 - **It logs in with the device's key, and asks for the password** if the server doesn't accept the key: the Shell shows the question and what you type is masked (<kbd>Back</kbd> cancels). The password is asked only in the Shell, not from a PC on the USB port or the Debug Console.
-- **A download arrives under a temporary name** and takes its real one when it is all there, so a cut connection never leaves half a file. A file already there is not replaced without `-f`.
+- **A download arrives under a temporary name** and takes its real one when it is all there (the card's copy is measured first), so a cut connection never leaves half a file. If the card refuses the new name, the file stays under the temporary one, and `scp` says where. A file already there is not replaced without `-f`.
 - It prints how long it took. `cancel` stops it. It needs the same 75 KB of free memory as a session, and **not while a session is open**.
 
 See [Copy a file to or from a server](/howto/scp/).
