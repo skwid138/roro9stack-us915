@@ -113,6 +113,7 @@ bool StorageService::runAndWait(std::function<void()> job) {
         ~Run() { vSemaphoreDelete(done); }
     };
     auto run = std::make_shared<Run>();
+    TickType_t from = xTaskGetTickCount();  // before queueing: the job can't start before it
     runJob([run, job]() {
         int expected = Queued;
         if (!run->state.compare_exchange_strong(expected, Running)) return;
@@ -120,7 +121,6 @@ bool StorageService::runAndWait(std::function<void()> job) {
         job();
         xSemaphoreGive(run->done);
     });
-    TickType_t from = xTaskGetTickCount();
     auto queuedMs = [&]() {  // how long the job waited to start, so far or in all
         TickType_t started = run->startedTick;
         TickType_t to = run->state == Queued || started == 0 ? xTaskGetTickCount() : started;
