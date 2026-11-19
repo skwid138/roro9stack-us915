@@ -81,20 +81,32 @@ void MeshService::enable(uint32_t nowMs) {
     readSeq_ = radio_.received();  // from now on
     advertised_ = false;
     restored_ = false;
-    loadDone_ = false;
-    loaded_.clear();
-    loadedSince_.clear();
-    loadedMessages_.clear();
+    dropLoaded();
     std::vector<mesh::ChannelSpec> channels = node_->channels();
     // The private conversations are read back once a boot: after an off and on (or a key imported) they
     // are still in RAM, as without a card, and read again they would show twice. A boot without the card
-    // reads them at the first start after it is in (the job runs only with a card).
+    // reads them at the first start after it is in (the job runs only with a card); what came meanwhile
+    // stays (DirectHistory::restore).
     bool directToo = !directRestored_;
-    loadingDirect_ = directToo;
-    // The node lines this start writes before the job runs reach the node live: the job leaves them out,
-    // so that an advert's line (no favourite, since 0) can't stand for the node's own marks.
+    // The lines this start writes before the job runs reach the node and the history live: the job leaves
+    // them out, so that an advert's line (no favourite, since 0) can't stand for the node's own marks, and
+    // a message doesn't show twice (an own one, still sending in the file, as failed beside itself).
     uint32_t startUtc = utc();
-    storage_.runJob([this, channels, directToo, startUtc]() { loadNodes(channels, directToo, startUtc); });
+    // The job is this start's: one queued by an earlier start (enable() then restart() at the first
+    // Sending queue two back to back) reads nothing, or drops what it read (Loaded).
+    uint32_t generation = generation_.load(std::memory_order_relaxed) + 1;
+    generation_.store(generation, std::memory_order_release);
+    storage_.runJob([this, channels, directToo, startUtc, generation]() {
+        if (generation_.load(std::memory_order_acquire) != generation) return;
+        std::unique_ptr<Loaded> out(new (std::nothrow) Loaded);
+        if (!out) return;
+        out->generation = generation;
+        out->directToo = directToo;
+        loadNodes(*out, channels, startUtc);
+        if (generation_.load(std::memory_order_acquire) != generation) return;  // stopped or started again
+        // Handed over whole; one this replaces was never taken (a stale one): freed here, as its owner.
+        delete loaded_.exchange(out.release(), std::memory_order_acq_rel);
+    });
     radio_.listen(RadioService::Mesh, true);
     console.printf("mesh: listening (MeshCore)%s\n", keyed_ ? ", with this device's key" : ", receive only");
 }
@@ -125,6 +137,9 @@ static bool onOwnStack(const std::function<void()>& job) {
     delete ctx;
     return true;
 }
+
+// The main loop's: the read-back handed over and not applied, if any, is taken and freed.
+void MeshService::dropLoaded() { delete loaded_.exchange(nullptr, std::memory_order_acquire); }
 
 bool MeshService::storedIdentity(::mesh::LocalIdentity& out) const {
     const std::string& hex = settings_.getString(Setting::MeshKey);
@@ -166,6 +181,9 @@ void MeshService::disable() {
     node_->stop();  // private messages on their way: Failed, their status lines written (onSendUpdate)
     radio_.listen(RadioService::Mesh, false);
     node_.reset();
+    // A read-back under way is this start's: dropped, so it isn't held while the mesh is off.
+    generation_.store(generation_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+    dropLoaded();
     rooms_.clear();  // logged in or not, as the next start finds out
     history_.reset(1);
     unread_.clear();
@@ -202,7 +220,7 @@ void MeshService::applyChannels() {
 // nodes.log has a line per advert; the lines of each node come together by mergeNodeLines (the newest
 // advert's, a room's "since" the largest), and the most recently heard of them (as many as upstream's
 // table holds) are given to the node. A room left out of the table hands over its "since" apart.
-void MeshService::loadNodes(const std::vector<mesh::ChannelSpec>& channels, bool directToo, uint32_t startUtc) {
+void MeshService::loadNodes(Loaded& loaded, const std::vector<mesh::ChannelSpec>& channels, uint32_t startUtc) {
     std::map<std::string, mesh::NodeRecord> found;
     File f = SD.open(kNodesFile, FILE_READ);
     if (f) {
@@ -253,10 +271,9 @@ void MeshService::loadNodes(const std::vector<mesh::ChannelSpec>& channels, bool
         }
     if (out.size() > MAX_CONTACTS) out.resize(MAX_CONTACTS);
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.heardUtc < b.heardUtc; });  // oldest first: upstream fills its table in order
-    loaded_ = std::move(out);
-    loadedSince_ = std::move(since);
-    loadHistory(channels, found, directToo);
-    loadDone_.store(true, std::memory_order_release);
+    loaded.nodes = std::move(out);
+    loaded.since = std::move(since);
+    loadHistory(loaded, channels, found, startUtc);
 }
 
 namespace {
@@ -285,15 +302,18 @@ void readTail(const std::string& path, size_t tail, const std::function<void(con
 
 }  // namespace
 
-void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
-                              const std::map<std::string, mesh::NodeRecord>& known, bool directToo) {
+void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpec>& channels,
+                              const std::map<std::string, mesh::NodeRecord>& known, uint32_t startUtc) {
     constexpr size_t kTail = 12 * 1024;  // 50 messages of up to 160 bytes and their status lines, and room
+    // A message heard (or sent) since this start began is in RAM already; time unknown at the start: none skipped.
+    auto thisStart = [startUtc](const mesh::ChannelMessage& m) { return startUtc && m.heardUtc >= startUtc; };
     std::vector<Restored> out;
     for (size_t i = 0; i < channels.size(); ++i) {
         mesh::HistoryReader reader(static_cast<uint8_t>(i), kPerChannel);
         readTail(std::string(kFolder) + "/" + mesh::channelFileName(channels[i]), kTail,
                  [&](const std::string& line) { reader.line(line); });
         for (mesh::ChannelMessage& m : reader.messages()) {
+            if (thisStart(m)) continue;
             Restored r;
             r.channel = channels[i].name;
             r.message = std::move(m);
@@ -303,7 +323,7 @@ void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
     // The private conversations most recently written to, as many as are kept in RAM; each named by the
     // node on the card whose key starts as its file's name.
     std::vector<std::pair<time_t, std::string>> files;
-    File dir = directToo ? SD.open(kFolder) : File();
+    File dir = loaded.directToo ? SD.open(kFolder) : File();
     if (dir && dir.isDirectory()) {
         for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
             std::string name = e.name();
@@ -325,6 +345,7 @@ void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
         mesh::HistoryReader reader(0, kPerChannel);
         readTail(std::string(kFolder) + "/" + file.second, kTail, [&](const std::string& line) { reader.line(line); });
         for (mesh::ChannelMessage& m : reader.messages()) {
+            if (thisStart(m)) continue;
             Restored r;
             std::memcpy(r.peer, node->key, 32);
             r.peerName = node->name;
@@ -334,7 +355,7 @@ void MeshService::loadHistory(const std::vector<mesh::ChannelSpec>& channels,
     }
     std::stable_sort(out.begin(), out.end(),
                      [](const Restored& a, const Restored& b) { return a.message.heardUtc < b.message.heardUtc; });
-    loadedMessages_ = std::move(out);
+    loaded.messages = std::move(out);
 }
 
 void MeshService::tick(uint32_t nowMs) {
@@ -364,46 +385,63 @@ void MeshService::tick(uint32_t nowMs) {
         restart();
         return;
     }
-    if (!restored_ && loadDone_.load(std::memory_order_acquire)) {
-        for (const mesh::NodeRecord& n : loaded_) node_->restore(n);
-        if (!loaded_.empty()) console.printf("mesh: %u nodes from the card\n", (unsigned)loaded_.size());
-        loaded_.clear();
-        loaded_.shrink_to_fit();
-        // The rooms left out: those with a password kept first (a login is likely), as many as the node keeps.
-        mesh::RoomPasswords passwords(settings_.getString(Setting::MeshRooms));
-        std::stable_partition(loadedSince_.begin(), loadedSince_.end(),
-                              [&](const KeptSince& k) { return passwords.has(k.key); });
-        for (const KeptSince& k : loadedSince_) node_->keepSince(k.key, k.since);
-        loadedSince_.clear();
-        loadedSince_.shrink_to_fit();
-        if (loadingDirect_) directRestored_ = true;  // the job ran: a card was there
-        // The history, oldest first, as it came: each channel by name (the list may have changed meanwhile).
-        std::vector<mesh::ChannelSpec> list = node_->channels();
-        size_t restored = 0;
-        for (Restored& r : loadedMessages_) {
-            if (r.channel.empty()) {
-                dms_.add(r.peer, r.peerName, r.message, false);
-                ++restored;
-                continue;
-            }
-            for (size_t i = 0; i < list.size() && i < history_.channels(); ++i)
-                if (list[i].name == r.channel) {
-                    r.message.channel = static_cast<uint8_t>(i);
-                    history_.add(r.message);
-                    ++restored;
-                    break;
-                }
-        }
-        if (restored) console.printf("mesh: %u messages from the card\n", (unsigned)restored);
-        loadedMessages_.clear();
-        loadedMessages_.shrink_to_fit();
-        ++revision_;
-        restored_ = true;
+    // The read-back, once its job has handed it over (Loaded): one of an earlier start is only freed.
+    if (!restored_) {
+        if (std::unique_ptr<Loaded> done{loaded_.exchange(nullptr, std::memory_order_acquire)};
+            done && done->generation == generation_.load(std::memory_order_relaxed))
+            applyLoaded(*done);
     }
     // This start's advert (Q309): zero-hop, once Sending with a key and the time known.
     if (!advertised_ && keyed_ && sending() && utc() != 0 && !radio_.meshPaused()) advertised_ = advertise(false).empty();
     readRadio();
     node_->loop();
+}
+
+void MeshService::applyLoaded(Loaded& done) {
+    for (const mesh::NodeRecord& n : done.nodes) node_->restore(n);
+    if (!done.nodes.empty()) console.printf("mesh: %u nodes from the card\n", (unsigned)done.nodes.size());
+    // The rooms left out: those with a password kept first (a login is likely), as many as the node keeps.
+    mesh::RoomPasswords passwords(settings_.getString(Setting::MeshRooms));
+    std::stable_partition(done.since.begin(), done.since.end(), [&](const KeptSince& k) { return passwords.has(k.key); });
+    for (const KeptSince& k : done.since) node_->keepSince(k.key, k.since);
+    if (done.directToo) directRestored_ = true;  // the job ran: a card was there
+    // The history, oldest first, as it came: each channel by name (the list may have changed meanwhile).
+    std::vector<mesh::ChannelSpec> list = node_->channels();
+    size_t restored = 0;
+    for (Restored& r : done.messages) {
+        if (r.channel.empty()) continue;
+        for (size_t i = 0; i < list.size() && i < history_.channels(); ++i)
+            if (list[i].name == r.channel) {
+                r.message.channel = static_cast<uint8_t>(i);
+                history_.add(r.message);
+                ++restored;
+                break;
+            }
+    }
+    // The private conversations, the most recently written to first, each before what RAM has of it.
+    struct Thread {
+        const Restored* who;
+        std::vector<mesh::ChannelMessage> older;
+    };
+    std::vector<Thread> threads;
+    for (auto r = done.messages.rbegin(); r != done.messages.rend(); ++r) {
+        if (!r->channel.empty()) continue;
+        auto t = std::find_if(threads.begin(), threads.end(),
+                              [&](const Thread& t) { return std::memcmp(t.who->peer, r->peer, 32) == 0; });
+        if (t == threads.end()) t = threads.insert(threads.end(), Thread{&*r, {}});
+        t->older.push_back(std::move(r->message));
+    }
+    for (Thread& t : threads) {
+        std::reverse(t.older.begin(), t.older.end());
+        restored += dms_.restore(t.who->peer, t.who->peerName, t.older);
+    }
+    if (restored) console.printf("mesh: %u messages from the card\n", (unsigned)restored);
+    ++revision_;
+    restored_ = true;
+}
+
+bool MeshService::keepsPassword(const uint8_t key[32]) {
+    return mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).has(key);
 }
 
 void MeshService::readRadio() {

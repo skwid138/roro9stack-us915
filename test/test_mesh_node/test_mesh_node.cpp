@@ -5,6 +5,7 @@
 
 #include <helpers/AdvertDataHelpers.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -33,6 +34,11 @@ struct Recorder : Listener {
     std::vector<ChannelMessage> messages;
     void onNode(const NodeRecord& n, bool isNew) override { nodes.push_back({n, isNew}); }
     void onChannelMessage(const ChannelMessage& m) override { messages.push_back(m); }
+    std::vector<std::string> passwords;  // the keys of the rooms with one kept
+    bool keepsPassword(const uint8_t key[32]) override {
+        return std::find(passwords.begin(), passwords.end(), std::string(reinterpret_cast<const char*>(key), 32)) !=
+               passwords.end();
+    }
 };
 
 struct SodiumRng : ::mesh::RNG {
@@ -347,6 +353,56 @@ void test_direct_history() {
     TEST_ASSERT_NULL(h.find(carol));  // the least recent conversation went
 }
 
+// Read back after a boot without the card, or at a start while messages come (Q337): the card's go
+// before what came live, the caps take only from them, and one both have shows once.
+void test_direct_history_restore_keeps_the_live_messages() {
+    auto msg = [](const char* t, uint32_t heard, bool own = false) {
+        ChannelMessage m;
+        m.text = t;
+        m.heardUtc = m.senderTimestamp = heard;
+        m.own = own;
+        return m;
+    };
+    DirectHistory h(4, 1000);
+    uint8_t bob[32] = {1}, carol[32] = {2};
+    h.add(bob, "Bob", msg("live 1", 2000), true);
+    h.add(bob, "Bob", msg("live 2", 2001, true), false);
+    std::vector<ChannelMessage> card = {msg("card 1", 1000), msg("card 2", 1001), msg("card 3", 1002, true),
+                                        msg("live 1", 2000)};
+    TEST_ASSERT_EQUAL_size_t(2, h.restore(bob, "", card));  // room for 2: the newest not kept already
+    const std::deque<ChannelMessage>& m = h.find(bob)->messages;
+    TEST_ASSERT_EQUAL_size_t(4, m.size());
+    TEST_ASSERT_EQUAL_STRING("card 2", m[0].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("card 3", m[1].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("live 1", m[2].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("live 2", m[3].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("Bob", h.find(bob)->name.c_str());
+    TEST_ASSERT_EQUAL_INT(1, h.totalUnread());
+    TEST_ASSERT_EQUAL_size_t(0, h.restore(bob, "Bob", card));  // full: nothing live goes for them
+
+    // A conversation new here comes after those kept: the least recent.
+    TEST_ASSERT_EQUAL_size_t(1, h.restore(carol, "Carol", {msg("old", 900)}));
+    TEST_ASSERT_EQUAL_STRING("Bob", h.threads().front().name.c_str());
+    TEST_ASSERT_EQUAL_STRING("Carol", h.threads().back().name.c_str());
+    for (uint8_t k = 3; h.threads().size() < DirectHistory::kThreads; ++k) {
+        uint8_t key[32] = {k};
+        h.add(key, "n", msg("x", 3000), false);
+    }
+    uint8_t dave[32] = {99};
+    TEST_ASSERT_EQUAL_size_t(0, h.restore(dave, "Dave", {msg("old", 900)}));  // 8 kept: it stays on the card
+    TEST_ASSERT_NULL(h.find(dave));
+    TEST_ASSERT_NOT_NULL(h.find(carol));
+
+    // The bytes too: only what fits beside the live ones.
+    DirectHistory small(10, 12);
+    small.add(bob, "Bob", msg("live 123", 2000), false);
+    TEST_ASSERT_EQUAL_size_t(1, small.restore(bob, "Bob", {msg("old1", 1000), msg("old2", 1001)}));
+    TEST_ASSERT_EQUAL_size_t(2, small.find(bob)->messages.size());
+    TEST_ASSERT_EQUAL_STRING("old2", small.find(bob)->messages.front().text.c_str());
+    TEST_ASSERT_EQUAL_STRING("live 123", small.find(bob)->messages.back().text.c_str());
+    TEST_ASSERT_EQUAL_size_t(12, small.bytes());
+}
+
 void test_history_caps() {
     MessageHistory h(2, 3, 30);
     for (int i = 0; i < 5; ++i) {
@@ -626,6 +682,46 @@ void test_a_room_pushed_off_the_table_keeps_its_since() {
     TEST_ASSERT_TRUE(f.events.nodes.back().second);
 }
 
+// More rooms off the table than are kept (Q342): one pushed off later takes the place of the oldest
+// without a password, so the rooms a login is likely to keep their "since".
+void test_kept_since_keeps_the_rooms_with_a_password() {
+    Fixture f;
+    std::vector<::mesh::LocalIdentity> rooms;
+    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {  // those with a password first, as the Mesh Service gives them
+        rooms.emplace_back(&f.rng);
+        if (i < 2) f.events.passwords.emplace_back(reinterpret_cast<const char*>(rooms.back().pub_key), 32);
+        TEST_ASSERT_TRUE(f.node.keepSince(rooms.back().pub_key, 1794300000 + i));
+    }
+    ::mesh::LocalIdentity room(&f.rng);
+    NodeRecord saved;
+    std::memcpy(saved.key, room.pub_key, 32);
+    saved.name = "Room";
+    saved.type = ADV_TYPE_ROOM;
+    saved.advertTimestamp = 5000;
+    saved.heardUtc = f.host.now - 3600;
+    saved.syncSince = 1794310000;
+    f.node.restore(saved);
+    std::vector<::mesh::LocalIdentity> ids;
+    for (int i = 0; i < MAX_CONTACTS; ++i) {  // the room pushed off the table: one more kept
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    NodeRecord back;
+    TEST_ASSERT_FALSE(f.node.node(room.pub_key, back));
+    const char* names[] = {"First", "Second", "Third"};
+    for (size_t i = 0; i < 3; ++i) f.hear(advert(rooms[i], 6000, names[i], ADV_TYPE_ROOM));
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(rooms[0].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300000, back.syncSince);  // a password: kept
+    TEST_ASSERT_TRUE(f.node.node(rooms[1].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300001, back.syncSince);
+    TEST_ASSERT_TRUE(f.node.node(rooms[2].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);  // the oldest without one: gone
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+}
+
 // Two lines of one Node in nodes.log: the newer advert's line wins (on a tie the later line), its
 // favourite with it, as one cleared on purpose must stay cleared; "since" is the larger of the two, as
 // a line made from an advert alone says 0.
@@ -898,9 +994,11 @@ int main() {
     RUN_TEST(test_room_passwords);
     RUN_TEST(test_direct_history);
     RUN_TEST(test_direct_history_updates_only_what_is_on_its_way);
+    RUN_TEST(test_direct_history_restore_keeps_the_live_messages);
     RUN_TEST(test_own_marks_merge_rule);
     RUN_TEST(test_restore_after_its_advert_keeps_the_marks);
     RUN_TEST(test_a_room_pushed_off_the_table_keeps_its_since);
+    RUN_TEST(test_kept_since_keeps_the_rooms_with_a_password);
     RUN_TEST(test_node_lines_merge_rule);
     RUN_TEST(test_a_room_left_off_at_start_keeps_its_since);
     RUN_TEST(test_a_room_heard_before_the_card_gets_its_kept_since);

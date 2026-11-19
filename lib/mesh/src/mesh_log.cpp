@@ -330,6 +330,41 @@ void DirectHistory::add(const uint8_t peer[32], const std::string& name, const C
         }
 }
 
+size_t DirectHistory::restore(const uint8_t peer[32], const std::string& name, const std::vector<ChannelMessage>& older) {
+    auto it = std::find_if(threads_.begin(), threads_.end(),
+                           [&](const Thread& t) { return std::memcmp(t.peer, peer, 32) == 0; });
+    bool have = it != threads_.end();
+    if (!have && threads_.size() >= kThreads) return 0;
+    size_t live = have ? it->messages.size() : 0;
+    size_t room = perThread_ > live ? perThread_ - live : 0;
+    auto kept = [&](const ChannelMessage& m) {
+        return have && std::any_of(it->messages.begin(), it->messages.end(), [&](const ChannelMessage& k) {
+                   return k.own == m.own && k.senderTimestamp == m.senderTimestamp && k.heardUtc == m.heardUtc &&
+                          k.text == m.text;
+               });
+    };
+    std::deque<ChannelMessage> in;  // the newest that fit, back to oldest first
+    for (auto m = older.rbegin(); m != older.rend() && in.size() < room; ++m) {
+        if (kept(*m)) continue;
+        if (bytes_ + m->text.size() > maxBytes_) break;  // what is older stays on the card
+        bytes_ += m->text.size();
+        in.push_front(*m);
+    }
+    if (in.empty()) return 0;
+    size_t n = in.size();
+    if (have) {
+        if (it->name.empty()) it->name = name;
+        it->messages.insert(it->messages.begin(), in.begin(), in.end());
+        return n;
+    }
+    Thread t;
+    std::memcpy(t.peer, peer, 32);
+    t.name = name;
+    t.messages = std::move(in);
+    threads_.push_back(std::move(t));
+    return n;
+}
+
 bool DirectHistory::update(uint32_t id, MessageState state, const ChannelMessage** found, const Thread** thread) {
     if (!id) return false;
     for (Thread& t : threads_)  // most recent first, and in each the newest first

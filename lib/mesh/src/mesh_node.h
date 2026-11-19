@@ -79,6 +79,12 @@ class Listener {
     virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
     virtual void onPathUpdated(const uint8_t key[32]) { (void)key; }  // a route to that node was learned (M6)
     virtual void onLogin(const LoginResult& result) { (void)result; }  // M6, Q339
+    // The device keeps a password for this room (M6): its "since", kept while it is off the table, is
+    // the last to go when more rooms are off it than are kept (a login to it is likely).
+    virtual bool keepsPassword(const uint8_t key[32]) {
+        (void)key;
+        return false;
+    }
 };
 
 // A node's route, as upstream keeps it (M6: the companion app's contact record).
@@ -245,6 +251,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // MAX_CONTACTS): kept as one overwritten, so its next advert brings it back. One on the list already
     // (heard before the card was read) gets it now by mergeOwnMarks, with a node event when it grew. At
     // most RoomPasswords::kMaxRooms are kept, the first given: false when it isn't (full, or since 0).
+    // One overwritten later pushes out the oldest kept without a password (Listener::keepsPassword).
     bool keepSince(const uint8_t key[32], uint32_t since);
     bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
     // Logs in to a room server (M6, Q339): its posts newer than the last one received come after a yes
@@ -339,10 +346,12 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     bool loginPending_ = false;
     uint32_t nextId_ = 1;
     // The "since" of rooms overwritten when the list was full (upstream gives one heard again 0): given
-    // back when it is heard again. The most recent RoomPasswords::kMaxRooms, by the key's first 4 bytes.
+    // back when it is heard again. RoomPasswords::kMaxRooms, by the key's first 4 bytes: when one more
+    // comes, the oldest without a password goes (Listener::keepsPassword), or the oldest if all have one.
     struct KeptSince {
         uint8_t key[4];
         uint32_t since;
+        bool password;
     };
     KeptSince keptSince_[RoomPasswords::kMaxRooms] = {};
     uint8_t keptSinceCount_ = 0;

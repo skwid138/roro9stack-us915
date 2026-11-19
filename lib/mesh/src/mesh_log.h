@@ -126,6 +126,12 @@ class DirectHistory {
     DirectHistory(size_t perThread, size_t maxBytes) : perThread_(perThread), maxBytes_(maxBytes) {}
     // Adds to the peer's thread, which becomes the most recent; a new one may push out the oldest.
     void add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread);
+    // The peer's conversation as read back from the card (Q337), `older` oldest first: it goes before the
+    // messages kept already (those heard live, newer), and only as many of its newest as there is room
+    // for, so that no live message goes for one of them. One kept already (same own, timestamps and
+    // text) isn't added twice. A conversation not kept yet comes after the others (the least recent),
+    // and none when 8 are kept: give them most recent first. Not unread. The number added.
+    size_t restore(const uint8_t peer[32], const std::string& name, const std::vector<ChannelMessage>& older);
     // This device's message `id`, still on its way (sending or sent), now `state`: the newest with that
     // id, never one already delivered or failed (the node's ids start at 1 again with each start).
     bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, const Thread** thread = nullptr);
