@@ -1,5 +1,6 @@
 #include "mesh_log.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -120,6 +121,12 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
     n.syncSince = static_cast<uint32_t>(since);
     out = n;
     return true;
+}
+
+NodeRecord mergeNodeLines(const NodeRecord& kept, const NodeRecord& later) {
+    NodeRecord out = later.advertTimestamp >= kept.advertTimestamp ? later : kept;
+    out.syncSince = std::max(kept.syncSince, later.syncSince);
+    return out;
 }
 
 const char* messageStateText(MessageState s) {

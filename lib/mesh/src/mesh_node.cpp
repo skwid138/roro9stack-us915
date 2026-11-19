@@ -422,6 +422,29 @@ void MeshNode::restore(const NodeRecord& node) {
     heard_.push_back(h);
 }
 
+bool MeshNode::keepSince(const uint8_t key[32], uint32_t since) {
+    if (!since) return false;
+    if (ContactInfo* have = lookupContactByPubKey(key, PUB_KEY_SIZE)) {  // heard before the card was read
+        if (have->type == ADV_TYPE_NONE) return false;
+        uint32_t s = mergeOwnMarks({false, have->sync_since}, {false, since}, true).since;
+        if (s != have->sync_since) {
+            have->sync_since = s;
+            listener_.onNode(recordOf(*have), false);  // so its newest line on the card carries it again
+        }
+        return true;
+    }
+    for (uint8_t i = 0; i < keptSinceCount_; ++i)
+        if (std::memcmp(keptSince_[i].key, key, sizeof keptSince_[i].key) == 0) {
+            keptSince_[i].since = std::max(keptSince_[i].since, since);
+            return true;
+        }
+    if (keptSinceCount_ == RoomPasswords::kMaxRooms) return false;
+    KeptSince& k = keptSince_[keptSinceCount_++];
+    std::memcpy(k.key, key, sizeof k.key);
+    k.since = since;
+    return true;
+}
+
 bool MeshNode::setFavourite(const uint8_t key[32], bool on) {
     ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
     if (!c || c->type == ADV_TYPE_NONE) return false;

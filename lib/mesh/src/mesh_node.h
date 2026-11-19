@@ -192,7 +192,7 @@ struct Parts {
 }  // namespace detail
 
 // What this device decided about a Node, as against what its advert said: kept on the list when it's
-// full (Q336), and a room's "since" (Q342). Both ride on its line in nodes.log, the newest winning, so
+// full (Q336), and a room's "since" (Q342). Both ride on its line in nodes.log (mergeNodeLines), so
 // a record made from an advert alone must not carry them away. One rule brings two records of a Node
 // together: "since" only grows, the larger kept; the favourite is the known one's, unless it was chosen
 // on purpose since (setFavourite).
@@ -241,6 +241,11 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // From the card at start: no event. A node heard already (the card is read while the node runs) gets
     // the card's own marks by mergeOwnMarks, with a node event when they changed it, so they are saved.
     void restore(const NodeRecord& node);
+    // A room's "since" from the card, for a room not among the Nodes restored at start (the table holds
+    // MAX_CONTACTS): kept as one overwritten, so its next advert brings it back. One on the list already
+    // (heard before the card was read) gets it now by mergeOwnMarks, with a node event when it grew. At
+    // most RoomPasswords::kMaxRooms are kept, the first given: false when it isn't (full, or since 0).
+    bool keepSince(const uint8_t key[32], uint32_t since);
     bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
     // Logs in to a room server (M6, Q339): its posts newer than the last one received come after a yes
     // (onLogin). The password is sent, at most 15 bytes of it, never kept here. 0 on refusal, with `why`.

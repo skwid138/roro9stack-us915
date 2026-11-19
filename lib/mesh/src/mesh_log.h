@@ -48,12 +48,17 @@ struct ChannelMessage {
 };
 
 // The card's files, under /mesh/ (M4, Q299, Q300): plain text, one record a line, tab-separated,
-// appended to and never rewritten. nodes.log has a line per verified advert, the newest for a key
-// winning; <channel>.log (mesh_channels.h) a line per message, and dm-<key's first 8 hex>.log a
+// appended to and never rewritten. nodes.log has a line per verified advert, a key's lines brought
+// together by mergeNodeLines; <channel>.log (mesh_channels.h) a line per message, and dm-<key's first 8 hex>.log a
 // line per private message (M5). This device's own have "me" where the hops go; their state isn't
 // written. Tabs and line breaks in names and messages become spaces.
 std::string formatNodeLine(const NodeRecord& n);
 bool parseNodeLine(const std::string& line, NodeRecord& out);
+// Two lines of one node in nodes.log, `later` read after `kept`: the line of the newer advert wins (on a
+// tie the later line), with its favourite, as one cleared on purpose stays cleared; a room's "since" is
+// the larger of the two, as a line written from an advert alone (the room overwritten, or not given to
+// the table at start) says 0 and must not carry it away (Q342).
+NodeRecord mergeNodeLines(const NodeRecord& kept, const NodeRecord& later);
 // A message: own ones carry their state as written ("me:sending", "me:sent"; a bare "me" from before
 // Q338 reads as sent). A later state of an own message is a status line: "=delivered" in that field,
 // the message's own timestamp, no text (Q338).

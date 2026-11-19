@@ -626,6 +626,103 @@ void test_a_room_pushed_off_the_table_keeps_its_since() {
     TEST_ASSERT_TRUE(f.events.nodes.back().second);
 }
 
+// Two lines of one Node in nodes.log: the newer advert's line wins (on a tie the later line), its
+// favourite with it, as one cleared on purpose must stay cleared; "since" is the larger of the two, as
+// a line made from an advert alone says 0.
+void test_node_lines_merge_rule() {
+    NodeRecord kept;
+    kept.name = "Room";
+    kept.advertTimestamp = 5000;
+    kept.favourite = true;
+    kept.syncSince = 1794310000;
+    NodeRecord later = kept;
+    later.name = "Room renamed";
+    later.advertTimestamp = 6000;
+    later.favourite = false;
+    later.syncSince = 0;
+    NodeRecord m = mergeNodeLines(kept, later);
+    TEST_ASSERT_EQUAL_STRING("Room renamed", m.name.c_str());
+    TEST_ASSERT_EQUAL_UINT32(6000, m.advertTimestamp);
+    TEST_ASSERT_FALSE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, m.syncSince);
+
+    NodeRecord tie = kept;  // the same advert written again (a merge, a room's post): the later line
+    tie.favourite = false;
+    tie.syncSince = 1794310500;
+    m = mergeNodeLines(kept, tie);
+    TEST_ASSERT_FALSE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310500, m.syncSince);
+
+    NodeRecord older = kept;  // an older advert's line after a newer one: the newer stays, since the larger
+    older.name = "Old name";
+    older.advertTimestamp = 4000;
+    older.favourite = false;
+    older.syncSince = 1794320000;
+    m = mergeNodeLines(kept, older);
+    TEST_ASSERT_EQUAL_STRING("Room", m.name.c_str());
+    TEST_ASSERT_TRUE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794320000, m.syncSince);
+}
+
+// A room the card knows but that didn't make the 24 Nodes given to the table at start: its "since" is
+// handed over apart, and its next advert brings it back, so the next login doesn't fetch every post.
+void test_a_room_left_off_at_start_keeps_its_since() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng), alice(&f.rng);
+    NodeRecord a;  // what was restored: not the room
+    std::memcpy(a.key, alice.pub_key, 32);
+    a.name = "Alice";
+    a.type = ADV_TYPE_CHAT;
+    a.advertTimestamp = 5000;
+    f.node.restore(a);
+    TEST_ASSERT_TRUE(f.node.keepSince(room.pub_key, 1794310000));
+    NodeRecord back;
+    TEST_ASSERT_FALSE(f.node.node(room.pub_key, back));  // not on the list for that
+    TEST_ASSERT_TRUE(f.events.nodes.empty());
+
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);  // and so on the card
+    TEST_ASSERT_TRUE(f.events.nodes.back().second);
+    TEST_ASSERT_FALSE(f.node.keepSince(alice.pub_key, 0));  // nothing to keep
+
+    // At most RoomPasswords::kMaxRooms are kept: one more is refused.
+    std::vector<::mesh::LocalIdentity> rooms;
+    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {
+        rooms.emplace_back(&f.rng);
+        TEST_ASSERT_TRUE(f.node.keepSince(rooms.back().pub_key, 1794300000 + i));
+    }
+    ::mesh::LocalIdentity extra(&f.rng);
+    TEST_ASSERT_FALSE(f.node.keepSince(extra.pub_key, 1794300100));
+    f.hear(advert(extra, 6000, "Extra", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(extra.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);
+    f.hear(advert(rooms.back(), 6000, "Twelfth", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(rooms.back().pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300000 + RoomPasswords::kMaxRooms - 1, back.syncSince);
+}
+
+// A room heard before the card was read, and not among the 24 restored: its "since" reaches it at once,
+// with a node event so that its line on the card carries it; a larger one it has already stays.
+void test_a_room_heard_before_the_card_gets_its_kept_since() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng);
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    size_t before = f.events.nodes.size();
+    TEST_ASSERT_TRUE(f.node.keepSince(room.pub_key, 1794310000));
+    NodeRecord back;
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);
+    TEST_ASSERT_FALSE(f.events.nodes.back().second);
+    TEST_ASSERT_TRUE(f.node.keepSince(room.pub_key, 1794300000));  // older: nothing changes, no event
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+}
+
 void test_meshcore_paces_itself_at_the_cap() {  // M5, Q305
     struct Peek : MeshNode {
         using MeshNode::MeshNode;
@@ -804,6 +901,9 @@ int main() {
     RUN_TEST(test_own_marks_merge_rule);
     RUN_TEST(test_restore_after_its_advert_keeps_the_marks);
     RUN_TEST(test_a_room_pushed_off_the_table_keeps_its_since);
+    RUN_TEST(test_node_lines_merge_rule);
+    RUN_TEST(test_a_room_left_off_at_start_keeps_its_since);
+    RUN_TEST(test_a_room_heard_before_the_card_gets_its_kept_since);
     RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
     RUN_TEST(test_replay_and_forgery_dropped);
