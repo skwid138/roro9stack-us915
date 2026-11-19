@@ -7,14 +7,26 @@
 
 namespace roro::mesh {
 
-namespace {
-
-std::string tidy(const std::string& text) {
+std::string tidyText(const std::string& text) {
     std::string out = text;
     for (char& c : out)
         if (c == '\t' || c == '\n' || c == '\r') c = ' ';
     return out;
 }
+
+bool sameAsCard(const ChannelMessage& kept, const ChannelMessage& card) {
+    if (kept.own != card.own || kept.senderTimestamp != card.senderTimestamp || kept.heardUtc != card.heardUtc ||
+        kept.text.size() != card.text.size())
+        return false;
+    for (size_t i = 0; i < kept.text.size(); ++i) {  // tidyText's rule, without a copy
+        char c = kept.text[i];
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+        if (c != card.text[i]) return false;
+    }
+    return true;
+}
+
+namespace {
 
 // The fields of a tab-separated line; the last one keeps any tabs left (there are none once tidied).
 std::vector<std::string> fields(const std::string& line, size_t count) {
@@ -84,7 +96,7 @@ std::string formatNodeLine(const NodeRecord& n) {
                   n.hasLocation ? 'L' : '-', n.favourite ? "F" : "", n.rssi, n.snr, n.hops);
     char since[16];
     std::snprintf(since, sizeof since, "%lu\t", (unsigned long)n.syncSince);
-    return head + std::string(since) + tidy(n.name);
+    return head + std::string(since) + tidyText(n.name);
 }
 
 bool parseNodeLine(const std::string& line, NodeRecord& out) {
@@ -173,7 +185,7 @@ std::string formatMessageLine(const ChannelMessage& m) {
     else
         std::snprintf(head, sizeof head, "%lu\t%lu\t%d\t%.1f\t%u\t", (unsigned long)m.heardUtc,
                       (unsigned long)m.senderTimestamp, m.rssi, m.snr, m.hops);
-    return head + tidy(m.text);
+    return head + tidyText(m.text);
 }
 
 std::string directFileName(const uint8_t peer[32]) {
@@ -273,11 +285,11 @@ void MessageHistory::remap(const std::vector<int>& from) {
     serials_ = std::move(serials);
 }
 
-void MessageHistory::add(const ChannelMessage& m) {
+void MessageHistory::add(ChannelMessage m) {
     if (m.channel >= lists_.size()) return;
-    lists_[m.channel].push_back(m);
-    serials_[m.channel].push_back(next_++);
     bytes_ += m.text.size();
+    serials_[m.channel].push_back(next_++);
+    lists_[m.channel].push_back(std::move(m));
     if (lists_[m.channel].size() > perChannel_) {
         bytes_ -= lists_[m.channel].front().text.size();
         lists_[m.channel].pop_front();
@@ -299,7 +311,37 @@ bool MessageHistory::update(uint32_t id, MessageState state, const ChannelMessag
     return false;
 }
 
-void DirectHistory::add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread) {
+MessageHistory::Kept MessageHistory::takeKept() {
+    Kept kept{std::move(lists_), std::move(serials_)};
+    reset(kept.lists.size());
+    return kept;
+}
+
+bool MessageHistory::putRestored(const Kept& kept, ChannelMessage& m) {
+    if (m.channel < kept.lists.size())
+        for (const ChannelMessage& k : kept.lists[m.channel])
+            if (sameAsCard(k, m)) return false;
+    add(std::move(m));
+    return true;
+}
+
+// Back in the order they came (the smallest serial first, across the channels), each moved, so the
+// oldest anywhere is still the first to go.
+void MessageHistory::putKept(Kept& kept) {
+    for (;;) {
+        size_t next = kept.lists.size();
+        for (size_t c = 0; c < kept.lists.size(); ++c)
+            if (!kept.serials[c].empty() &&
+                (next == kept.lists.size() || kept.serials[c].front() < kept.serials[next].front()))
+                next = c;
+        if (next == kept.lists.size()) return;
+        add(std::move(kept.lists[next].front()));
+        kept.lists[next].pop_front();
+        kept.serials[next].pop_front();
+    }
+}
+
+void DirectHistory::add(const uint8_t peer[32], const std::string& name, ChannelMessage m, bool unread) {
     auto it = threads_.begin();
     while (it != threads_.end() && std::memcmp(it->peer, peer, 32) != 0) ++it;
     Thread t;
@@ -310,8 +352,8 @@ void DirectHistory::add(const uint8_t peer[32], const std::string& name, const C
         std::memcpy(t.peer, peer, 32);
     }
     if (!name.empty()) t.name = name;
-    t.messages.push_back(m);
     bytes_ += m.text.size();
+    t.messages.push_back(std::move(m));
     if (unread) ++t.unread;
     if (t.messages.size() > perThread_) {
         bytes_ -= t.messages.front().text.size();
@@ -330,39 +372,43 @@ void DirectHistory::add(const uint8_t peer[32], const std::string& name, const C
         }
 }
 
-size_t DirectHistory::restore(const uint8_t peer[32], const std::string& name, const std::vector<ChannelMessage>& older) {
-    auto it = std::find_if(threads_.begin(), threads_.end(),
-                           [&](const Thread& t) { return std::memcmp(t.peer, peer, 32) == 0; });
-    bool have = it != threads_.end();
-    if (!have && threads_.size() >= kThreads) return 0;
-    size_t live = have ? it->messages.size() : 0;
-    size_t room = perThread_ > live ? perThread_ - live : 0;
-    auto kept = [&](const ChannelMessage& m) {
-        return have && std::any_of(it->messages.begin(), it->messages.end(), [&](const ChannelMessage& k) {
-                   return k.own == m.own && k.senderTimestamp == m.senderTimestamp && k.heardUtc == m.heardUtc &&
-                          k.text == m.text;
-               });
-    };
-    std::deque<ChannelMessage> in;  // the newest that fit, back to oldest first
-    for (auto m = older.rbegin(); m != older.rend() && in.size() < room; ++m) {
-        if (kept(*m)) continue;
-        if (bytes_ + m->text.size() > maxBytes_) break;  // what is older stays on the card
-        bytes_ += m->text.size();
-        in.push_front(*m);
+// The card's get the room the conversations kept leave: added by add() in it, the least recent are cut
+// first, each to its newest, before any kept one has to go for them.
+DirectHistory::Kept DirectHistory::takeKept() {
+    Kept kept{std::move(threads_), maxBytes_};
+    threads_.clear();
+    maxBytes_ = bytes_ < maxBytes_ ? maxBytes_ - bytes_ : 0;
+    bytes_ = 0;
+    return kept;
+}
+
+bool DirectHistory::putRestored(const Kept& kept, const uint8_t peer[32], const std::string& name, ChannelMessage& m) {
+    for (const Thread& t : kept.threads)
+        if (std::memcmp(t.peer, peer, 32) == 0) {
+            for (const ChannelMessage& k : t.messages)
+                if (sameAsCard(k, m)) return false;
+            break;
+        }
+    add(peer, name, std::move(m), false);
+    return true;
+}
+
+// The least recent first, so the most recent is first again; none cut for the bytes: they were kept
+// within them, and the card's beside them were cut as far as they can be.
+void DirectHistory::putKept(Kept& kept) {
+    maxBytes_ = SIZE_MAX;
+    while (!kept.threads.empty()) {
+        Thread& t = kept.threads.back();
+        int unread = t.unread;
+        bool any = !t.messages.empty();
+        while (!t.messages.empty()) {
+            add(t.peer, t.name, std::move(t.messages.front()), false);
+            t.messages.pop_front();
+        }
+        if (any) threads_.front().unread = unread;
+        kept.threads.pop_back();
     }
-    if (in.empty()) return 0;
-    size_t n = in.size();
-    if (have) {
-        if (it->name.empty()) it->name = name;
-        it->messages.insert(it->messages.begin(), in.begin(), in.end());
-        return n;
-    }
-    Thread t;
-    std::memcpy(t.peer, peer, 32);
-    t.name = name;
-    t.messages = std::move(in);
-    threads_.push_back(std::move(t));
-    return n;
+    maxBytes_ = kept.maxBytes;
 }
 
 bool DirectHistory::update(uint32_t id, MessageState state, const ChannelMessage** found, const Thread** thread) {

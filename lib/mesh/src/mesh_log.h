@@ -53,6 +53,11 @@ struct ChannelMessage {
 // line per private message (M5). This device's own have "me" where the hops go; their state isn't
 // written. Tabs and line breaks in names and messages become spaces.
 std::string formatNodeLine(const NodeRecord& n);
+// A name or a message's text as the files keep it: tabs and line breaks as spaces.
+std::string tidyText(const std::string& text);
+// `card`, read back, is the card's line of `kept`, a message in RAM: the same own flag and timestamps,
+// and kept's text as written (tidyText). Its state may differ: the card's is the last one written.
+bool sameAsCard(const ChannelMessage& kept, const ChannelMessage& card);
 bool parseNodeLine(const std::string& line, NodeRecord& out);
 // Two lines of one node in nodes.log, `later` read after `kept`: the line of the newer advert wins (on a
 // tie the later line), with its favourite, as one cleared on purpose stays cleared; a room's "since" is
@@ -90,7 +95,20 @@ std::string directFileName(const uint8_t peer[32]);  // "dm-43b6ef3e.log"
 class MessageHistory {
    public:
     MessageHistory(size_t channels, size_t perChannel, size_t maxBytes);
-    void add(const ChannelMessage& m);
+    void add(ChannelMessage m);
+    // The card's messages read back (Q337), "restored, then live": the messages kept are taken out, the
+    // card's added by add() as at a cold boot (`card(put)` calls put(ChannelMessage&) with each, oldest
+    // first, and may be moved from), leaving out each that is the card's line of one kept (sameAsCard),
+    // then those kept added back after them, in their order, with their ids and states. So the caps
+    // take the card's first, and a message shows once. The number taken from the card.
+    template <class Card>
+    size_t restore(Card&& card) {
+        Kept kept = takeKept();
+        size_t n = 0;
+        card([&](ChannelMessage& m) { n += putRestored(kept, m); });
+        putKept(kept);
+        return n;
+    }
     const std::deque<ChannelMessage>& of(size_t channel) const { return lists_[channel]; }
     size_t channels() const { return lists_.size(); }
     size_t bytes() const { return bytes_; }
@@ -105,6 +123,13 @@ class MessageHistory {
     bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, size_t* channel = nullptr);
 
    private:
+    struct Kept {
+        std::vector<std::deque<ChannelMessage>> lists;
+        std::vector<std::deque<uint32_t>> serials;
+    };
+    Kept takeKept();
+    bool putRestored(const Kept& kept, ChannelMessage& m);
+    void putKept(Kept& kept);
     void dropOldest();
     std::vector<std::deque<ChannelMessage>> lists_;
     std::vector<std::deque<uint32_t>> serials_;  // when each was added: the oldest anywhere is the smallest front
@@ -125,13 +150,24 @@ class DirectHistory {
     static constexpr size_t kThreads = 8;
     DirectHistory(size_t perThread, size_t maxBytes) : perThread_(perThread), maxBytes_(maxBytes) {}
     // Adds to the peer's thread, which becomes the most recent; a new one may push out the oldest.
-    void add(const uint8_t peer[32], const std::string& name, const ChannelMessage& m, bool unread);
-    // The peer's conversation as read back from the card (Q337), `older` oldest first: it goes before the
-    // messages kept already (those heard live, newer), and only as many of its newest as there is room
-    // for, so that no live message goes for one of them. One kept already (same own, timestamps and
-    // text) isn't added twice. A conversation not kept yet comes after the others (the least recent),
-    // and none when 8 are kept: give them most recent first. Not unread. The number added.
-    size_t restore(const uint8_t peer[32], const std::string& name, const std::vector<ChannelMessage>& older);
+    void add(const uint8_t peer[32], const std::string& name, ChannelMessage m, bool unread);
+    // The private conversations read back from the card (Q337), "restored, then live", as
+    // MessageHistory::restore: `card(put)` calls put(peer, name, ChannelMessage&) with each message,
+    // oldest first across them all. The card's are added by add(), not unread, in the room the
+    // conversations kept leave (maxBytes less their text), so the caps take from the card's alone: the
+    // least recent cut first, each keeping its newest. Those kept then come back after them as they were
+    // (most recent first again, ids, states, unread counts): none is lost for a message from the card,
+    // and one there is the card's line of (sameAsCard) shows once. The number taken from the card.
+    template <class Card>
+    size_t restore(Card&& card) {
+        Kept kept = takeKept();
+        size_t n = 0;
+        card([&](const uint8_t peer[32], const std::string& name, ChannelMessage& m) {
+            n += putRestored(kept, peer, name, m);
+        });
+        putKept(kept);
+        return n;
+    }
     // This device's message `id`, still on its way (sending or sent), now `state`: the newest with that
     // id, never one already delivered or failed (the node's ids start at 1 again with each start).
     bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, const Thread** thread = nullptr);
@@ -142,6 +178,13 @@ class DirectHistory {
     size_t bytes() const { return bytes_; }
 
    private:
+    struct Kept {
+        std::deque<Thread> threads;
+        size_t maxBytes;
+    };
+    Kept takeKept();
+    bool putRestored(const Kept& kept, const uint8_t peer[32], const std::string& name, ChannelMessage& m);
+    void putKept(Kept& kept);
     std::deque<Thread> threads_;
     size_t perThread_, maxBytes_, bytes_ = 0;
 };

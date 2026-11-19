@@ -144,12 +144,13 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void applyChannels();
     struct Loaded;
     // On the storage task, into `out` alone: the nodes, then the history (the private conversations only
-    // when out.directToo). `startUtc`: the time this start began (0 if unknown); the node and message
-    // lines heard from then on are skipped, as this start's node has them already.
+    // when out.directToo). `startUtc`: the time this start began (0 if unknown); the node lines heard
+    // from then on are skipped, as this start's node has them already.
     static void loadNodes(Loaded& out, const std::vector<mesh::ChannelSpec>& channels, uint32_t startUtc);
-    // The conversations' files read back (Q337), the nodes on the card naming each private one.
+    // The conversations' files read back (Q337), the nodes on the card naming each private one. All their
+    // messages: those RAM has already are left out as they are restored (sameAsCard).
     static void loadHistory(Loaded& out, const std::vector<mesh::ChannelSpec>& channels,
-                            const std::map<std::string, mesh::NodeRecord>& known, uint32_t startUtc);
+                            const std::map<std::string, mesh::NodeRecord>& known);
     void dropLoaded();  // a read-back handed over and not applied: freed
     void applyLoaded(Loaded& done);  // the main loop's: this start's read-back given to the node and the history
     void readRadio();

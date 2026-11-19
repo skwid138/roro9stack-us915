@@ -306,18 +306,23 @@ void MeshNode::onContactOverwrite(const uint8_t* pub_key) {
     // Still intact here: a room's "since" is kept for its next advert (forget() calls this after the
     // removal, so a node forgotten on purpose keeps nothing).
     ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
-    if (c && c->sync_since) {
-        if (keptSinceCount_ == RoomPasswords::kMaxRooms) {  // the oldest without a password goes
-            uint8_t i = 0;
-            while (i < keptSinceCount_ && keptSince_[i].password) ++i;
-            if (i == keptSinceCount_) i = 0;
+    bool password = c && c->sync_since && listener_.keepsPassword(pub_key);
+    if (c && c->sync_since && keptSinceCount_ == RoomPasswords::kMaxRooms) {
+        // Full: the oldest without a password goes; if all have one, the oldest, but only for a room with
+        // one too (one without isn't kept).
+        uint8_t i = 0;
+        while (i < keptSinceCount_ && keptSince_[i].password) ++i;
+        if (i == keptSinceCount_ && password) i = 0;
+        if (i < keptSinceCount_) {
             std::memmove(keptSince_ + i, keptSince_ + i + 1, (keptSinceCount_ - i - 1) * sizeof keptSince_[0]);
             --keptSinceCount_;
         }
+    }
+    if (c && c->sync_since && keptSinceCount_ < RoomPasswords::kMaxRooms) {
         KeptSince& k = keptSince_[keptSinceCount_++];
         std::memcpy(k.key, pub_key, sizeof k.key);
         k.since = c->sync_since;
-        k.password = listener_.keepsPassword(pub_key);
+        k.password = password;
     }
     heard_.erase(std::remove_if(heard_.begin(), heard_.end(),
                                 [&](const Heard& h) { return std::memcmp(h.key, pub_key, sizeof h.key) == 0; }),
