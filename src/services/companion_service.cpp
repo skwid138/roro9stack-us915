@@ -373,10 +373,16 @@ void CompanionService::meshNode(const mesh::NodeRecord& node) { session_->compan
 void CompanionService::meshPathUpdated(const uint8_t key[32]) { session_->companion.pathUpdated(key); }
 
 void CompanionService::meshSendUpdate(const mesh::SendUpdate& update) {
-    if (update.state != mesh::SendState::Delivered) return;
+    // Delivered, or failed (after 3 tries, or the mesh stopped): the id is let go either way, as the
+    // next start's ids begin at 1 again and a new message's delivered must not reach the old one.
+    // Ids are unique within a start, so a Failed reaches the app's entry with that id even when it is
+    // no longer pending here (one from before the start is stale anyway).
+    bool delivered = update.state == mesh::SendState::Delivered;
+    if (!delivered && update.state != mesh::SendState::Failed) return;
+    if (!delivered) session_->companion.failed(update.id);
     for (auto it = session_->pending.begin(); it != session_->pending.end(); ++it)
         if (it->id == update.id) {
-            session_->companion.delivered(update.id, ::millis() - it->sentMs);
+            if (delivered) session_->companion.delivered(update.id, ::millis() - it->sentMs);
             session_->pending.erase(it);
             return;
         }

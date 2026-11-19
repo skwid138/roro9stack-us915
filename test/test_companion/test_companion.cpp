@@ -4,6 +4,7 @@
 
 #include <Utils.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -460,6 +461,33 @@ void test_a_private_message_is_sent_and_confirmed() {
     TEST_ASSERT_TRUE(r.sink.out.empty());
 }
 
+// A message that failed (or was still on its way when the mesh stopped) is let go: after a restart the
+// node's ids start again, and a new message with the same id must have its own ACK code confirmed.
+void test_a_failed_message_lets_its_id_go() {
+    Rig r;
+    r.dev.nodes.push_back(alice());
+    Bytes first = r.ask(hex("02 00 00 50 40 15 69 ab cd ef 01 23 45 68 69"));  // "hi", id 7
+    r.c.failed(7);
+    r.dev.nextId = 7;  // the mesh started again
+    Bytes second = r.ask(hex("02 00 00 60 40 15 69 ab cd ef 01 23 45 79 6f"));  // "yo", id 7 too
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.directs.size());
+    TEST_ASSERT_FALSE(std::equal(first.begin() + 2, first.begin() + 6, second.begin() + 2));
+    r.sink.out.clear();
+    r.c.delivered(7, 1200);
+    Bytes confirmed = r.sink.last();
+    TEST_ASSERT_EQUAL_HEX8(kPushSendConfirmed, confirmed[0]);
+    uint32_t ack = Companion::ackCode(0x69154060, 0, "yo", r.dev.me.key);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(&ack, &confirmed[1], 4);
+
+    // The app trying a failed one again: sent again, not answered as the first.
+    r.c.failed(8);  // not one of the app's: nothing
+    r.ask(hex("02 00 00 70 40 15 69 ab cd ef 01 23 45 68 69"));  // id 8
+    r.c.failed(8);
+    Bytes retry = r.ask(hex("02 00 01 70 40 15 69 ab cd ef 01 23 45 68 69"));
+    TEST_ASSERT_EQUAL_size_t(4, r.dev.directs.size());
+    TEST_ASSERT_EQUAL_HEX8(kSent, retry[0]);
+}
+
 void test_the_ack_code_is_upstreams() {
     uint8_t key[32];
     keyOf(key, 0x40);
@@ -661,6 +689,7 @@ int main(int, char**) {
     RUN_TEST(test_add_update_contact_takes_only_the_favourite_flag);
     RUN_TEST(test_channels_are_read_and_written);
     RUN_TEST(test_a_private_message_is_sent_and_confirmed);
+    RUN_TEST(test_a_failed_message_lets_its_id_go);
     RUN_TEST(test_the_ack_code_is_upstreams);
     RUN_TEST(test_the_apps_retry_is_answered_as_the_first_send);
     RUN_TEST(test_sending_refusals_are_the_devices);

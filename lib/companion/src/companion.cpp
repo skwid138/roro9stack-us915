@@ -359,6 +359,14 @@ void Companion::delivered(uint32_t id, uint32_t roundTripMs) {
     }
 }
 
+void Companion::failed(uint32_t id) {
+    for (auto it = sends_.begin(); it != sends_.end(); ++it)
+        if (it->id == id) {
+            sends_.erase(it);  // nothing goes to the app: it gives up by itself at the timeout SENT gave
+            return;
+        }
+}
+
 void Companion::received(const Received& m) {
     queue_.push_back(m);
     if (queue_.size() > kQueue) {  // the oldest goes (Q327)
