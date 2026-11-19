@@ -66,7 +66,7 @@ What to know:
 - **It is not encrypted.** On your own network that is the usual trade; on a network you don't trust, someone listening could read the files and the code. Through the [VPN](/guide/vpn/) it is protected.
 - **One thing at a time:** while a big file is going up or down, the page waits. About 200 KB a second.
 - The same rules as on the device: the folders the firmware keeps for itself can't be deleted, and a folder has to be empty to be deleted from the page.
-- An upload is written under a temporary name and renamed when it is whole, so a transfer that is cut leaves nothing behind.
+- An upload is written under a temporary name and renamed when it is whole (the card's copy is measured first), so a transfer that is cut leaves nothing behind. If the card refuses that rename, the upload stays under its temporary name (`photo.jpg.part`), and the page says so.
 
 ## Maintenance
 
