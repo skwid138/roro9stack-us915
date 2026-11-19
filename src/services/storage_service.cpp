@@ -93,7 +93,7 @@ void StorageService::runJob(std::function<void()> job) {
 }
 
 bool StorageService::runAndWait(std::function<void()> job) {
-    if (!mounted_) return false;  // the task drops jobs then: waiting would only hold the caller
+    if (!mounted_ || stalled_) return false;  // dropped, or the task hasn't answered the last wait
     // Shared with the job, which outlives this wait if the card is missing and it never starts.
     // Exactly one side wins the state change: the job (Queued -> Running) or the wait giving up
     // (Queued -> Abandoned), so an abandoned job can never touch this stack frame.
@@ -113,14 +113,17 @@ bool StorageService::runAndWait(std::function<void()> job) {
     constexpr uint32_t kSliceMs = 250;
     for (uint32_t waited = kSliceMs; xSemaphoreTake(run->done, pdMS_TO_TICKS(kSliceMs)) != pdTRUE; waited += kSliceMs) {
         int expected = Queued;
-        if (waited >= kStartWithinMs && run->state.compare_exchange_strong(expected, Abandoned)) return false;
+        if (waited >= kStartWithinMs && run->state.compare_exchange_strong(expected, Abandoned)) {
+            stalled_ = true;
+            return false;
+        }
     }
     return true;
 }
 
 #ifdef CONFIG_ESP_TASK_WDT_TIMEOUT_S
-// Two waits that give up in one pass of the main loop (`cp a b` asks about both paths) still end
-// before its watchdog does (ADR 0005).
+// A pass of the main loop waits kStartWithinMs at most for a task that doesn't answer (the waits
+// after the first fail at once), well before its watchdog (ADR 0005); twice, for the margin.
 static_assert(2 * StorageService::kStartWithinMs < CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000, "a main-loop wait outlasts the loop watchdog");
 #endif
 
@@ -162,6 +165,7 @@ void StorageService::loop() {
         std::vector<std::function<void()>> jobs;
         jobs.swap(jobs_);
         unlock();
+        stalled_ = false;  // the task answers again: the next wait may wait
         for (auto& job : jobs)
             if (mounted_) job();
 

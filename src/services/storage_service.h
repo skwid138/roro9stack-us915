@@ -46,7 +46,9 @@ class StorageService : public Service {
     void runJob(std::function<void()> job);
     // The same, and waits for it (from another task, never the storage task itself). False at once
     // while no card is mounted (it would never run), and false if it hasn't started within
-    // kStartWithinMs: the main loop waits here, and its watchdog allows it 5 s. A job that has
+    // kStartWithinMs: the main loop waits here, and its watchdog allows it 5 s. Once a wait has
+    // given up, the task counts as stalled and every wait fails at once until it reaches its jobs
+    // again: a pass that runs several file commands waits kStartWithinMs at most. A job that has
     // started is waited for to its end.
     bool runAndWait(std::function<void()> job);
     static constexpr uint32_t kStartWithinMs = 2000;
@@ -75,6 +77,7 @@ class StorageService : public Service {
     StorageMonitor monitor_;
     EventBus& bus_;
     volatile bool mounted_ = false;  // read by runAndWait, on other tasks
+    volatile bool stalled_ = false;  // a wait gave up; cleared when the task reaches its jobs
     TaskHandle_t task_ = nullptr;
     mutable SemaphoreHandle_t lock_ = nullptr;
 
