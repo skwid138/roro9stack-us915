@@ -158,6 +158,26 @@ void test_messages_wait_their_turn() {
     TEST_ASSERT_EQUAL_STRING("two", p.b.events.direct[1].text.c_str());
 }
 
+// The mesh stops (Settings, a key imported) with private messages waiting and one in flight: each is
+// Failed, with an update, so none stays "sending" and the next start's ids can't reach them.
+void test_messages_on_their_way_fail_when_the_node_stops() {
+    Pair p;
+    p.meet();
+    p.carryBtoA = false;  // no ACK comes back: the first stays in flight
+    uint32_t one = p.a.node.sendDirect(p.b.id.pub_key, "one");
+    uint32_t two = p.a.node.sendDirect(p.b.id.pub_key, "two");
+    p.run(3);
+    TEST_ASSERT_TRUE(p.a.events.last(one, SendState::Sent));
+    TEST_ASSERT_FALSE(p.a.events.last(two, SendState::Sent));  // still waiting its turn
+    p.a.node.stop();
+    TEST_ASSERT_TRUE(p.a.events.last(one, SendState::Failed));
+    TEST_ASSERT_TRUE(p.a.events.last(two, SendState::Failed));
+    TEST_ASSERT_EQUAL_size_t(0, p.a.node.directQueued());
+    size_t updates = p.a.events.updates.size();
+    p.a.node.stop();  // nothing left
+    TEST_ASSERT_EQUAL_size_t(updates, p.a.events.updates.size());
+}
+
 void test_refusals() {
     Pair p;
     std::string why;
@@ -310,6 +330,7 @@ int main() {
     RUN_TEST(test_private_message_delivered_then_direct);
     RUN_TEST(test_private_message_fails_after_three_attempts);
     RUN_TEST(test_messages_wait_their_turn);
+    RUN_TEST(test_messages_on_their_way_fail_when_the_node_stops);
     RUN_TEST(test_refusals);
     RUN_TEST(test_channel_message_and_its_echo);
     RUN_TEST(test_room_login_and_posts);

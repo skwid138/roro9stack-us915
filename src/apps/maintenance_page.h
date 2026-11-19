@@ -16,11 +16,14 @@
 
 namespace roro {
 
+class FileOps;
+
 // Storage → Maintenance: card usage, Storage Clean-up (category → age → confirm) and erasing the card.
+// Clean-up leaves alone the files being written right now, by the Storage App's own rule (Q130).
 class MaintenancePage {
    public:
-    MaintenancePage(StorageService& storage, ClockService& clock, EventBus& bus)
-        : storage_(storage), clock_(clock), bus_(bus) {}
+    MaintenancePage(FileOps& ops, StorageService& storage, ClockService& clock, EventBus& bus)
+        : ops_(ops), storage_(storage), clock_(clock), bus_(bus) {}
 
     void enter();
     bool onKey(const KeyEvent& e);  // false: leave the page
@@ -31,10 +34,13 @@ class MaintenancePage {
     enum class View { Main, Categories, Ages };
     enum Row { kCard, kLogs, kCaptures, kCleanUp, kErase, kRows };
 
-    CleanupPlan planFor(int age) const;
+    // `inUse`: leave out the files being written (asked per file, so only when confirming).
+    CleanupPlan planFor(int age, bool inUse = false) const;
+    CleanupPlan::Live live() const;  // the Storage App's own rule: FileOps::whyReadOnly
     uint64_t categoryBytes(int category) const;
     void warn(const char* text);
 
+    FileOps& ops_;
     StorageService& storage_;
     ClockService& clock_;
     EventBus& bus_;

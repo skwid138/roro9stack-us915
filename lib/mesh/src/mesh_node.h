@@ -12,6 +12,7 @@
 #include "airtime.h"
 #include "mesh_channels.h"
 #include "mesh_log.h"
+#include "mesh_rooms.h"
 
 namespace roro::mesh {
 
@@ -78,6 +79,12 @@ class Listener {
     virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
     virtual void onPathUpdated(const uint8_t key[32]) { (void)key; }  // a route to that node was learned (M6)
     virtual void onLogin(const LoginResult& result) { (void)result; }  // M6, Q339
+    // The device keeps a password for this room (M6): its "since", kept while it is off the table, is
+    // the last to go when more rooms are off it than are kept (a login to it is likely).
+    virtual bool keepsPassword(const uint8_t key[32]) {
+        (void)key;
+        return false;
+    }
 };
 
 // A node's route, as upstream keeps it (M6: the companion app's contact record).
@@ -190,6 +197,17 @@ struct Parts {
 
 }  // namespace detail
 
+// What this device decided about a Node, as against what its advert said: kept on the list when it's
+// full (Q336), and a room's "since" (Q342). Both ride on its line in nodes.log (mergeNodeLines), so
+// a record made from an advert alone must not carry them away. One rule brings two records of a Node
+// together: "since" only grows, the larger kept; the favourite is the known one's, unless it was chosen
+// on purpose since (setFavourite).
+struct OwnMarks {
+    bool favourite = false;
+    uint32_t since = 0;
+};
+OwnMarks mergeOwnMarks(OwnMarks now, OwnMarks known, bool favouriteChosen);
+
 // A MeshCore chat node that only listens (M4): upstream's BaseChatMesh, given packets the Radio
 // Service received on the mesh's settings. It checks adverts' signatures and drops replays, keeps
 // the nodes it hears (MAX_CONTACTS, the least recently heard dropped first, Q297, Q313), and reads the
@@ -222,8 +240,20 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     uint32_t sendChannel(uint8_t channel, const std::string& name, const std::string& text, std::string* why = nullptr);
     uint32_t sendDirect(const uint8_t key[32], const std::string& text, std::string* why = nullptr);
     size_t directQueued() const { return dms_.size(); }
+    // The mesh is stopping (M5, Q311): each private message waiting or in flight is Failed, with an
+    // update, so none stays "sending"; the node is destroyed next and the next one's ids start at 1.
+    void stop();
 
-    void restore(const NodeRecord& node);  // from the card at start: no event
+    // From the card at start: no event. A node heard already (the card is read while the node runs) gets
+    // the card's own marks by mergeOwnMarks, with a node event when they changed it, so they are saved.
+    void restore(const NodeRecord& node);
+    // A room's "since" from the card, for a room not among the Nodes restored at start (the table holds
+    // MAX_CONTACTS): kept as one overwritten, so its next advert brings it back. One on the list already
+    // (heard before the card was read) gets it now by mergeOwnMarks, with a node event when it grew. At
+    // most RoomPasswords::kMaxRooms are kept, the first given: false when it isn't (full, or since 0).
+    // One overwritten later pushes out the oldest kept without a password (Listener::keepsPassword); when
+    // all 12 have one, the oldest goes for a room with a password, and one without isn't kept.
+    bool keepSince(const uint8_t key[32], uint32_t since);
     bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
     // Logs in to a room server (M6, Q339): its posts newer than the last one received come after a yes
     // (onLogin). The password is sent, at most 15 bytes of it, never kept here. 0 on refusal, with `why`.
@@ -278,6 +308,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
         uint8_t advertPathLen = 0;  // upstream's encoding, as advertPath holds it
         std::vector<uint8_t> advertPath;  // its bytes; empty until an advert is heard (not restored from the card)
         bool advertHeard = false;
+        bool favouriteChosen = false;  // setFavourite since the start: the card's mark gives way to it
     };
     Heard* heardOf(const uint8_t* key);
     NodeRecord recordOf(const ContactInfo& c) const;
@@ -315,6 +346,17 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     uint8_t pendingLogin_[4] = {};  // the room a login went to, until it answers
     bool loginPending_ = false;
     uint32_t nextId_ = 1;
+    // The "since" of rooms overwritten when the list was full (upstream gives one heard again 0): given
+    // back when it is heard again. RoomPasswords::kMaxRooms, by the key's first 4 bytes: when one more
+    // comes, the oldest without a password goes (Listener::keepsPassword); if all have one, the oldest
+    // for a room with one too, and a room without isn't kept.
+    struct KeptSince {
+        uint8_t key[4];
+        uint32_t since;
+        bool password;
+    };
+    KeptSince keptSince_[RoomPasswords::kMaxRooms] = {};
+    uint8_t keptSinceCount_ = 0;
 
     Host& host_;
     Listener& listener_;

@@ -132,6 +132,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void onSendUpdate(const mesh::SendUpdate& update) override;
     void onPathUpdated(const uint8_t key[32]) override;
     void onLogin(const mesh::LoginResult& result) override;
+    bool keepsPassword(const uint8_t key[32]) override;
     std::string authorName(const uint8_t prefix[4]) const;  // a room post's author: from the node list, or hex
     std::string sendable() const;  // "" when a message can go now
     void notify(const std::string& text);
@@ -141,9 +142,17 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool storedIdentity(::mesh::LocalIdentity& out) const;
     void disable();
     void applyChannels();
-    void loadNodes(const std::vector<mesh::ChannelSpec>& channels);  // on the storage task: the nodes, then the history
-    // The conversations' files read back (Q337), the nodes on the card naming each private one.
-    void loadHistory(const std::vector<mesh::ChannelSpec>& channels, const std::map<std::string, mesh::NodeRecord>& known);
+    struct Loaded;
+    // On the storage task, into `out` alone: the nodes, then the history (the private conversations only
+    // when out.directToo). `startUtc`: the time this start began (0 if unknown); a node line heard
+    // from then on doesn't clear a favourite the card holds (it was written before the card was read).
+    static void loadNodes(Loaded& out, const std::vector<mesh::ChannelSpec>& channels, uint32_t startUtc);
+    // The conversations' files read back (Q337), the nodes on the card naming each private one. All their
+    // messages: those RAM has already are left out as they are restored (sameAsCard).
+    static void loadHistory(Loaded& out, const std::vector<mesh::ChannelSpec>& channels,
+                            const std::map<std::string, mesh::NodeRecord>& known);
+    void dropLoaded();  // a read-back handed over and not applied: freed
+    void applyLoaded(Loaded& done);  // the main loop's: this start's read-back given to the node and the history
     void readRadio();
 
     RadioService& radio_;
@@ -169,17 +178,34 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     uint32_t badCrc_ = 0;
     uint32_t nodesSaved_ = 0, messagesSaved_ = 0;
     bool echo_ = false;
-    // Nodes read from the card, handed from the storage task to the main loop.
-    std::vector<mesh::NodeRecord> loaded_;
+    struct KeptSince {  // a room on the card not among the nodes: its "since", for its next advert (Q342)
+        uint8_t key[32];
+        uint32_t since;
+    };
     struct Restored {  // a message read back from the card (Q337)
         std::string channel;  // its channel's name, or "" for a private one
         uint8_t peer[32];
         std::string peerName;
         mesh::ChannelMessage message;
     };
-    std::vector<Restored> loadedMessages_;
-    std::atomic<bool> loadDone_{false};
+    // What one start's read-back found. The storage task fills one of its own and hands it over whole by
+    // loaded_ (an atomic exchange, release then acquire): from then on it is the main loop's alone, so
+    // neither task ever sees the other writing it.
+    struct Loaded {
+        uint32_t generation = 0;  // the start that queued it
+        bool directToo = false;  // the private conversations were read too
+        std::vector<mesh::NodeRecord> nodes;
+        std::vector<KeptSince> since;  // most recently heard first
+        std::vector<Restored> messages;
+    };
+    std::atomic<Loaded*> loaded_{nullptr};
+    // Moved on by each start and stop (main loop only): a job whose number is no longer it was queued by
+    // a start since gone, and drops what it reads.
+    std::atomic<uint32_t> generation_{0};
     bool restored_ = false;
+    // The private conversations were read back from the card since boot (jobs run only with a card):
+    // an off and on keeps them in RAM and doesn't read them again. Until then, each start reads them.
+    bool directRestored_ = false;
     uint32_t lastTryMs_ = 0;
     bool short_ = false;  // the last try found too little memory: said once, retried quietly
     bool keyed_ = false;  // the node runs with the device's own key

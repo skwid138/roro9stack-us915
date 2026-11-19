@@ -26,6 +26,9 @@ constexpr const char* kGeminiCache = "/gemini/cache";
 // Why `path` can't be renamed, moved or deleted, or "" if it can (Q130). `inUse`: the files the
 // firmware has open right now.
 std::string whyReadOnly(const std::string& path, const std::vector<std::string>& inUse);
+// Its in-use part alone: `path` is, or holds, one of `inUse`. For the destination of a replacing
+// copy or move, which may not exist yet.
+std::string whyInUse(const std::string& path, const std::vector<std::string>& inUse);
 
 // Why `source` can't be copied or moved into the folder `into`, or "" if it can.
 std::string whyNotInto(const std::string& source, const std::string& into);

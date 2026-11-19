@@ -73,6 +73,11 @@ const char* const kKnownRegions[] = {"EU868"};
 
 const Definition& def(Setting s) { return kDefinitions[static_cast<size_t>(s)]; }
 
+bool inRange(Setting s, int32_t value) {
+    const auto& d = def(s);
+    return d.kind != Kind::String && value >= d.min && value <= d.max;
+}
+
 }  // namespace
 
 Settings::Settings(KeyValueStore& store, EventBus& bus) : store_(store), bus_(bus) {}
@@ -91,8 +96,20 @@ void Settings::load() {
         } else {
             v.i = d.defaultInt;
             int32_t stored;
-            if (store_.getInt(d.key, stored) && validInt(s, stored)) v.i = stored;
+            if (store_.getInt(d.key, stored) && inRange(s, stored)) v.i = stored;
         }
+    }
+    // Dim after must come before Screen off after: checked once both are in, not in enum order,
+    // where dim was checked against an off not yet read (0). A pair out of order keeps Screen off
+    // after if the default dim is below it; otherwise both go back to their defaults. The repair
+    // is stored, so the next restart reads what Settings shows.
+    auto& dim = values_[static_cast<size_t>(Setting::DimTimeoutS)].i;
+    auto& off = values_[static_cast<size_t>(Setting::OffTimeoutS)].i;
+    if (dim >= off) {
+        dim = def(Setting::DimTimeoutS).defaultInt;
+        if (dim >= off) off = def(Setting::OffTimeoutS).defaultInt;
+        store_.putInt(key(Setting::DimTimeoutS), dim);
+        store_.putInt(key(Setting::OffTimeoutS), off);
     }
 }
 
@@ -101,8 +118,7 @@ bool Settings::getBool(Setting s) const { return getInt(s) != 0; }
 const std::string& Settings::getString(Setting s) const { return values_[static_cast<size_t>(s)].str; }
 
 bool Settings::validInt(Setting s, int32_t value) const {
-    const auto& d = def(s);
-    if (d.kind == Kind::String || value < d.min || value > d.max) return false;
+    if (!inRange(s, value)) return false;
     if (s == Setting::DimTimeoutS) return value < getInt(Setting::OffTimeoutS);
     if (s == Setting::OffTimeoutS) return value > getInt(Setting::DimTimeoutS);
     return true;

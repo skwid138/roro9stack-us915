@@ -201,6 +201,9 @@ class Companion {
     void advertHeard(const uint8_t key[32]);  // a contact's advert: the app reads it again
     void pathUpdated(const uint8_t key[32]);
     void delivered(uint32_t id, uint32_t roundTripMs);  // a private message the app sent got its ACK
+    // One that failed, or was on its way when the mesh stopped: let go, as the node's ids start again
+    // with each start and a new message's delivered() must not reach it. The app's retry is sent again.
+    void failed(uint32_t id);
     void loginResult(const uint8_t key[32], bool ok, uint8_t permissions);  // a room's answer (Q339)
 
     size_t waiting() const { return queue_.size(); }

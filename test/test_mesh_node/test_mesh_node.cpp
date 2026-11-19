@@ -5,6 +5,7 @@
 
 #include <helpers/AdvertDataHelpers.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -33,6 +34,11 @@ struct Recorder : Listener {
     std::vector<ChannelMessage> messages;
     void onNode(const NodeRecord& n, bool isNew) override { nodes.push_back({n, isNew}); }
     void onChannelMessage(const ChannelMessage& m) override { messages.push_back(m); }
+    std::vector<std::string> passwords;  // the keys of the rooms with one kept
+    bool keepsPassword(const uint8_t key[32]) override {
+        return std::find(passwords.begin(), passwords.end(), std::string(reinterpret_cast<const char*>(key), 32)) !=
+               passwords.end();
+    }
 };
 
 struct SodiumRng : ::mesh::RNG {
@@ -255,6 +261,66 @@ void test_history_read_back() {  // Q337: the newest messages, own ones in their
     TEST_ASSERT_FALSE(got[1].own);
 }
 
+// An own message whose last line says "sending": the device stopped before anything came of it. It can't
+// be on its way any more, so it comes back failed (ctrl+r offers it), not "sending" for good.
+void test_history_read_back_closes_what_was_sending() {
+    HistoryReader r(0, 10);
+    ChannelMessage mine;
+    mine.own = true;
+    mine.state = MessageState::Sending;
+    mine.heardUtc = mine.senderTimestamp = 300;
+    mine.text = "lost in the stop";
+    r.line(formatMessageLine(mine));
+    ChannelMessage sent = mine;
+    sent.heardUtc = sent.senderTimestamp = 310;
+    sent.text = "on the air";
+    r.line(formatMessageLine(sent));
+    sent.state = MessageState::Sent;
+    r.line(formatStatusLine(sent, 311));
+    ChannelMessage done = mine;
+    done.heardUtc = done.senderTimestamp = 320;
+    done.text = "delivered";
+    r.line(formatMessageLine(done));
+    done.state = MessageState::Delivered;
+    r.line(formatStatusLine(done, 321));
+    std::deque<ChannelMessage>& got = r.messages();
+    TEST_ASSERT_EQUAL_size_t(3, got.size());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Failed), static_cast<int>(got[0].state));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Sent), static_cast<int>(got[1].state));  // its last word
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(MessageState::Delivered), static_cast<int>(got[2].state));
+}
+
+// After a restart the node's ids start at 1 again: an update goes to the message still on its way with
+// that id, the newest, never to an older one already settled.
+void test_direct_history_updates_only_what_is_on_its_way() {
+    DirectHistory h(10, 1000);
+    uint8_t bob[32] = {1};
+    auto own = [](const char* t, uint32_t id, MessageState s) {
+        ChannelMessage m;
+        m.own = true;
+        m.text = t;
+        m.id = id;
+        m.state = s;
+        return m;
+    };
+    h.add(bob, "Bob", own("before the stop", 1, MessageState::Failed), false);
+    h.add(bob, "Bob", own("after it", 1, MessageState::Sending), false);
+    const ChannelMessage* found = nullptr;
+    TEST_ASSERT_TRUE(h.update(1, MessageState::Sent, &found));
+    TEST_ASSERT_EQUAL_STRING("after it", found->text.c_str());
+    TEST_ASSERT_TRUE(h.update(1, MessageState::Delivered, &found));
+    TEST_ASSERT_EQUAL_STRING("after it", found->text.c_str());
+    TEST_ASSERT_TRUE(h.find(bob)->messages.front().state == MessageState::Failed);
+    TEST_ASSERT_FALSE(h.update(1, MessageState::Failed));  // both settled: nothing on its way has id 1
+    TEST_ASSERT_TRUE(h.find(bob)->messages.back().state == MessageState::Delivered);
+
+    // Two on their way with one id, should it ever happen: the newest takes it.
+    h.add(bob, "Bob", own("older", 2, MessageState::Sent), false);
+    h.add(bob, "Bob", own("newer", 2, MessageState::Sending), false);
+    TEST_ASSERT_TRUE(h.update(2, MessageState::Delivered, &found));
+    TEST_ASSERT_EQUAL_STRING("newer", found->text.c_str());
+}
+
 void test_direct_history() {
     DirectHistory h(3, 1000);
     uint8_t bob[32] = {1}, carol[32] = {2};
@@ -285,6 +351,233 @@ void test_direct_history() {
     }
     TEST_ASSERT_EQUAL_size_t(DirectHistory::kThreads, h.threads().size());
     TEST_ASSERT_NULL(h.find(carol));  // the least recent conversation went
+}
+
+namespace {
+
+ChannelMessage cardMessage(const std::string& text, uint32_t heard, bool own = false, uint8_t channel = 0) {
+    ChannelMessage m;
+    m.channel = channel;
+    m.text = text;
+    m.heardUtc = m.senderTimestamp = heard;
+    m.own = own;
+    if (own) m.state = MessageState::Sent;
+    return m;
+}
+
+// The card's messages of the private conversations, oldest first, as the Mesh Service reads them.
+struct DirectCard {
+    struct Line {
+        const uint8_t* peer;
+        std::string name;
+        ChannelMessage message;
+    };
+    std::vector<Line> lines;
+    void add(const uint8_t* peer, const char* name, const ChannelMessage& m) { lines.push_back({peer, name, m}); }
+    size_t into(DirectHistory& h) {
+        return h.restore([&](auto put) {
+            for (Line& l : lines) put(l.peer, l.name, l.message);
+        });
+    }
+};
+
+size_t restoreChannels(MessageHistory& h, std::vector<ChannelMessage> card) {
+    return h.restore([&](auto put) {
+        for (ChannelMessage& m : card) put(m);
+    });
+}
+
+}  // namespace
+
+// A cold boot with the card (Q337): the conversations read back by the ordinary caps, each keeping at
+// least its newest message when the text is more than the bytes kept, the least recent cut first.
+void test_direct_history_restore_keeps_each_conversation() {
+    DirectHistory h(50, 3 * 1024);
+    uint8_t bob[32] = {1}, carol[32] = {2}, dave[32] = {3};
+    const uint8_t* peers[] = {bob, carol, dave};
+    const char* names[] = {"Bob", "Carol", "Dave"};
+    DirectCard card;
+    uint32_t heard = 1000;
+    for (int p = 0; p < 3; ++p)  // 3 x 20 x 100 bytes, more than 3 KB: Bob's the oldest, Dave's the newest
+        for (int i = 0; i < 20; ++i)
+            card.add(peers[p], names[p], cardMessage(std::string(names[p]) + " " + std::to_string(i) + std::string(90, '.'), heard++));
+    TEST_ASSERT_EQUAL_size_t(60, card.into(h));
+    TEST_ASSERT_EQUAL_size_t(3, h.threads().size());
+    TEST_ASSERT_TRUE(h.bytes() <= 3 * 1024);
+    for (int p = 0; p < 3; ++p) {
+        const DirectHistory::Thread* t = h.find(peers[p]);
+        TEST_ASSERT_NOT_NULL(t);
+        TEST_ASSERT_EQUAL_STRING(names[p], t->name.c_str());
+        TEST_ASSERT_EQUAL_STRING((std::string(names[p]) + " 19" + std::string(90, '.')).c_str(), t->messages.back().text.c_str());
+        TEST_ASSERT_EQUAL_INT(0, t->unread);
+    }
+    TEST_ASSERT_EQUAL_STRING("Dave", h.threads().front().name.c_str());  // the most recent first
+    TEST_ASSERT_EQUAL_STRING("Bob", h.threads().back().name.c_str());
+    TEST_ASSERT_EQUAL_size_t(1, h.find(bob)->messages.size());  // the least recent cut first
+    TEST_ASSERT_TRUE(h.find(carol)->messages.size() > 1);
+    TEST_ASSERT_EQUAL_size_t(20, h.find(dave)->messages.size());
+}
+
+// Read back after a boot without the card, or at a start while messages come (Q337): "restored, then
+// live". The card's go first, by the ordinary caps, in the room the live ones leave; the live ones come
+// back after them as they were, so the caps never take one of them for a message from the card.
+void test_direct_history_restore_keeps_the_live_messages() {
+    DirectHistory h(4, 1000);
+    uint8_t bob[32] = {1}, carol[32] = {2};
+    ChannelMessage sending = cardMessage("live 2", 2001, true);
+    sending.id = 7;
+    sending.state = MessageState::Sending;
+    h.add(bob, "Bob", cardMessage("live 1", 2000), true);
+    h.add(bob, "Bob", sending, false);
+    DirectCard card;
+    card.add(bob, "", cardMessage("card 1", 1000));
+    card.add(bob, "", cardMessage("card 2", 1001));
+    card.add(bob, "", cardMessage("card 3", 1002, true));
+    card.add(bob, "", cardMessage("live 1", 2000));  // its copy on the card: once
+    ChannelMessage failed = cardMessage("live 2", 2001, true);
+    failed.state = MessageState::Failed;  // 'me:sending' read back
+    card.add(bob, "", failed);
+    TEST_ASSERT_EQUAL_size_t(3, card.into(h));
+    const std::deque<ChannelMessage>& m = h.find(bob)->messages;
+    TEST_ASSERT_EQUAL_size_t(4, m.size());  // 4 kept: the card's oldest went, no live one
+    TEST_ASSERT_EQUAL_STRING("card 2", m[0].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("card 3", m[1].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("live 1", m[2].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("live 2", m[3].text.c_str());
+    TEST_ASSERT_TRUE(m[3].state == MessageState::Sending);  // the live one's state, not its copy's
+    TEST_ASSERT_EQUAL_UINT32(7, m[3].id);
+    TEST_ASSERT_TRUE(h.update(7, MessageState::Delivered));
+    TEST_ASSERT_EQUAL_STRING("Bob", h.find(bob)->name.c_str());
+    TEST_ASSERT_EQUAL_INT(1, h.totalUnread());
+
+    // A conversation only on the card comes after those with live messages.
+    DirectCard other;
+    other.add(carol, "Carol", cardMessage("old", 3000));
+    TEST_ASSERT_EQUAL_size_t(1, other.into(h));
+    TEST_ASSERT_EQUAL_STRING("Bob", h.threads().front().name.c_str());
+    TEST_ASSERT_EQUAL_STRING("Carol", h.threads().back().name.c_str());
+
+    // Eight conversations live: one only on the card stays there.
+    for (uint8_t k = 3; k < 3 + DirectHistory::kThreads; ++k) {
+        uint8_t key[32] = {k};
+        h.add(key, "n", cardMessage("x", 4000 + k), false);
+    }
+    uint8_t dave[32] = {99};
+    DirectCard late;
+    late.add(dave, "Dave", cardMessage("old", 900));
+    late.into(h);
+    TEST_ASSERT_NULL(h.find(dave));
+    TEST_ASSERT_EQUAL_size_t(DirectHistory::kThreads, h.threads().size());
+}
+
+// The bytes too: the card's get what the live ones leave, so a less recent live conversation isn't cut
+// for a more recent one's messages from the card.
+void test_direct_history_restore_gives_the_card_the_room_left() {
+    DirectHistory h(10, 300);
+    uint8_t bob[32] = {1}, carol[32] = {2};
+    std::string fifty(46, '.');
+    h.add(carol, "Carol", cardMessage("c 1" + fifty + "!", 2000), false);
+    h.add(carol, "Carol", cardMessage("c 2" + fifty + "!", 2001), false);
+    h.add(bob, "Bob", cardMessage("b 1" + fifty + "!", 2002), false);
+    h.add(bob, "Bob", cardMessage("b 2" + fifty + "!", 2003), false);
+    DirectCard card;
+    for (int i = 1; i <= 4; ++i) card.add(bob, "Bob", cardMessage("o " + std::to_string(i) + fifty, 1000 + i));
+    card.into(h);
+    TEST_ASSERT_TRUE(h.bytes() <= 300);
+    TEST_ASSERT_EQUAL_size_t(2, h.find(carol)->messages.size());  // both live ones
+    const std::deque<ChannelMessage>& b = h.find(bob)->messages;
+    TEST_ASSERT_EQUAL_size_t(4, b.size());
+    TEST_ASSERT_EQUAL_STRING(("o 3" + fifty).c_str(), b[0].text.c_str());
+    TEST_ASSERT_EQUAL_STRING(("o 4" + fifty).c_str(), b[1].text.c_str());
+    TEST_ASSERT_EQUAL_STRING(("b 2" + fifty + "!").c_str(), b[3].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("Bob", h.threads().front().name.c_str());  // the order as it was
+}
+
+// A restore leaves the unread counts as they were: what comes from the card is never unread.
+void test_direct_history_restore_keeps_the_unread_counts() {
+    DirectHistory h(50, 3 * 1024);
+    uint8_t bob[32] = {1}, carol[32] = {2}, dave[32] = {3};
+    h.add(bob, "Bob", cardMessage("hi", 2000), true);
+    h.add(carol, "Carol", cardMessage("yo", 2001), true);
+    h.add(bob, "Bob", cardMessage("again", 2002), true);
+    DirectCard card;
+    card.add(dave, "Dave", cardMessage("old", 1000));
+    card.add(bob, "Bob", cardMessage("older", 1001));
+    card.add(carol, "Carol", cardMessage("oldest", 1002));
+    card.add(bob, "Bob", cardMessage("hi", 2000));
+    TEST_ASSERT_EQUAL_size_t(3, card.into(h));
+    TEST_ASSERT_EQUAL_INT(2, h.find(bob)->unread);
+    TEST_ASSERT_EQUAL_INT(1, h.find(carol)->unread);
+    TEST_ASSERT_EQUAL_INT(0, h.find(dave)->unread);
+    TEST_ASSERT_EQUAL_INT(3, h.totalUnread());
+    TEST_ASSERT_EQUAL_size_t(3, h.find(bob)->messages.size());
+}
+
+// The card has a message as formatMessageLine wrote it: tabs and line breaks as spaces (tidyText). Its
+// copy is still the live one's, and shows once.
+void test_restore_matches_the_text_as_the_card_has_it() {
+    TEST_ASSERT_EQUAL_STRING("a b  c d", tidyText("a\nb\r\nc\td").c_str());
+    DirectHistory d(50, 1000);
+    uint8_t bob[32] = {1};
+    d.add(bob, "Bob", cardMessage("two\nlines", 2000), false);
+    DirectCard card;
+    card.add(bob, "Bob", cardMessage("two lines", 2000));
+    TEST_ASSERT_EQUAL_size_t(0, card.into(d));
+    TEST_ASSERT_EQUAL_size_t(1, d.find(bob)->messages.size());
+    TEST_ASSERT_EQUAL_STRING("two\nlines", d.find(bob)->messages.front().text.c_str());
+
+    MessageHistory h(1, 50, 1000);
+    h.add(cardMessage("two\tfields", 2000));
+    TEST_ASSERT_EQUAL_size_t(0, restoreChannels(h, {cardMessage("two fields", 2000)}));
+    TEST_ASSERT_EQUAL_size_t(1, h.of(0).size());
+    // Same text and times, but one is own and the other not: two messages.
+    TEST_ASSERT_EQUAL_size_t(1, restoreChannels(h, {cardMessage("two fields", 2000, true)}));
+    TEST_ASSERT_EQUAL_size_t(2, h.of(0).size());
+}
+
+// A channel's messages at a start (Q337): the card holds the 50 kept and those heard since the start
+// began; the history holds those heard live. They stay, with their ids and states; the card's oldest go.
+void test_history_restore_keeps_the_live_messages() {
+    MessageHistory h(2, 50, 64 * 1024);
+    ChannelMessage own = cardMessage("me: on its way", 2001, true);
+    own.id = 5;
+    own.state = MessageState::Sending;
+    h.add(cardMessage("live 1", 2000));
+    h.add(own);
+    h.add(cardMessage("live 3", 2002, false, 1));
+    std::vector<ChannelMessage> card;
+    for (uint32_t i = 0; i < 50; ++i) card.push_back(cardMessage("card " + std::to_string(i), 1000 + i));
+    card.push_back(cardMessage("live 1", 2000));
+    ChannelMessage failed = cardMessage("me: on its way", 2001, true);
+    failed.state = MessageState::Failed;  // 'me:sending' read back
+    card.push_back(failed);
+    card.push_back(cardMessage("live 3", 2002, false, 1));
+    TEST_ASSERT_EQUAL_size_t(50, restoreChannels(h, card));
+    const std::deque<ChannelMessage>& m = h.of(0);
+    TEST_ASSERT_EQUAL_size_t(50, m.size());
+    TEST_ASSERT_EQUAL_STRING("card 2", m.front().text.c_str());  // the card's oldest two went
+    TEST_ASSERT_EQUAL_STRING("live 1", m[48].text.c_str());
+    TEST_ASSERT_EQUAL_STRING("me: on its way", m[49].text.c_str());
+    TEST_ASSERT_TRUE(m[49].state == MessageState::Sending);
+    TEST_ASSERT_EQUAL_UINT32(5, m[49].id);
+    TEST_ASSERT_EQUAL_size_t(1, h.of(1).size());
+    TEST_ASSERT_EQUAL_STRING("live 3", h.of(1).front().text.c_str());
+    const ChannelMessage* found = nullptr;
+    TEST_ASSERT_TRUE(h.update(5, MessageState::Repeated, &found));
+    TEST_ASSERT_EQUAL_PTR(&m[49], found);
+
+    // The bytes: the card's go first, the oldest anywhere, never a live one.
+    MessageHistory small(2, 50, 30);
+    small.add(cardMessage("live a", 2000, false, 1));  // 6 bytes
+    small.add(cardMessage("live b", 2001));
+    std::vector<ChannelMessage> older;
+    for (uint32_t i = 0; i < 10; ++i) older.push_back(cardMessage("old " + std::to_string(i), 1000 + i, false, i % 2));  // 5 bytes
+    restoreChannels(small, older);
+    TEST_ASSERT_TRUE(small.bytes() <= 30);
+    TEST_ASSERT_EQUAL_STRING("live b", small.of(0).back().text.c_str());
+    TEST_ASSERT_EQUAL_STRING("live a", small.of(1).back().text.c_str());
+    TEST_ASSERT_EQUAL_STRING("old 9", small.of(1)[small.of(1).size() - 2].text.c_str());  // the newest old ones stay
+    TEST_ASSERT_EQUAL_size_t(27, small.bytes());  // old 7, 8 and 9 beside them
 }
 
 void test_history_caps() {
@@ -478,6 +771,257 @@ void test_restored_nodes() {
     TEST_ASSERT_FALSE(f.events.nodes[0].second);
 }
 
+// What this device decided about a Node (favourite, a room's "since") and what its advert said come
+// together by one rule: "since" only grows; the favourite is the one known unless chosen since.
+void test_own_marks_merge_rule() {
+    OwnMarks m = mergeOwnMarks({false, 500}, {true, 300}, false);
+    TEST_ASSERT_TRUE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(500, m.since);
+    m = mergeOwnMarks({false, 0}, {true, 300}, false);
+    TEST_ASSERT_EQUAL_UINT32(300, m.since);
+    m = mergeOwnMarks({false, 0}, {true, 0}, true);  // cleared on purpose: stays cleared
+    TEST_ASSERT_FALSE(m.favourite);
+    m = mergeOwnMarks({true, 0}, {false, 0}, true);  // set on purpose: stays set
+    TEST_ASSERT_TRUE(m.favourite);
+}
+
+// A Node heard before the card is read back: the card's favourite and "since" still reach it, and a
+// node event follows so that the newest line on the card carries them.
+void test_restore_after_its_advert_keeps_the_marks() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng), alice(&f.rng), bob(&f.rng);
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    f.hear(advert(alice, 6000, "Alice"));
+    f.hear(advert(bob, 6000, "Bob"));
+    TEST_ASSERT_TRUE(f.node.setFavourite(bob.pub_key, true));  // chosen before the card was read
+    size_t before = f.events.nodes.size();
+
+    NodeRecord saved;
+    std::memcpy(saved.key, room.pub_key, 32);
+    saved.name = "Room";
+    saved.type = ADV_TYPE_ROOM;
+    saved.advertTimestamp = 5000;
+    saved.favourite = true;
+    saved.syncSince = 1794310000;
+    f.node.restore(saved);
+    NodeRecord back;
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_TRUE(back.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(6000, back.advertTimestamp);  // what the advert said stays the advert's
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+    TEST_ASSERT_TRUE(f.events.nodes.back().first.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);
+    TEST_ASSERT_FALSE(f.events.nodes.back().second);
+
+    NodeRecord same;  // nothing to add: no event
+    std::memcpy(same.key, alice.pub_key, 32);
+    same.name = "Alice";
+    same.type = ADV_TYPE_CHAT;
+    f.node.restore(same);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+
+    NodeRecord old;  // the card says not a favourite, but it was chosen since the start
+    std::memcpy(old.key, bob.pub_key, 32);
+    old.name = "Bob";
+    old.type = ADV_TYPE_CHAT;
+    f.node.restore(old);
+    TEST_ASSERT_TRUE(f.node.node(bob.pub_key, back));
+    TEST_ASSERT_TRUE(back.favourite);
+}
+
+// A room pushed off the full table, heard again: its "since" is the one it had, so the next login
+// doesn't have it send its posts again.
+void test_a_room_pushed_off_the_table_keeps_its_since() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng);
+    NodeRecord saved;
+    std::memcpy(saved.key, room.pub_key, 32);
+    saved.name = "Room";
+    saved.type = ADV_TYPE_ROOM;
+    saved.advertTimestamp = 5000;
+    saved.heardUtc = f.host.now - 3600;  // the least recently heard
+    saved.syncSince = 1794310000;
+    f.node.restore(saved);
+    std::vector<::mesh::LocalIdentity> ids;
+    for (int i = 0; i < MAX_CONTACTS; ++i) {
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    NodeRecord back;
+    TEST_ASSERT_FALSE(f.node.node(room.pub_key, back));  // overwritten
+    f.host.now += 10;
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);  // and so on the card
+    TEST_ASSERT_TRUE(f.events.nodes.back().second);
+}
+
+// More rooms off the table than are kept (Q342): one pushed off later takes the place of the oldest
+// without a password, so the rooms a login is likely to keep their "since".
+void test_kept_since_keeps_the_rooms_with_a_password() {
+    Fixture f;
+    std::vector<::mesh::LocalIdentity> rooms;
+    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {  // those with a password first, as the Mesh Service gives them
+        rooms.emplace_back(&f.rng);
+        if (i < 2) f.events.passwords.emplace_back(reinterpret_cast<const char*>(rooms.back().pub_key), 32);
+        TEST_ASSERT_TRUE(f.node.keepSince(rooms.back().pub_key, 1794300000 + i));
+    }
+    ::mesh::LocalIdentity room(&f.rng);
+    NodeRecord saved;
+    std::memcpy(saved.key, room.pub_key, 32);
+    saved.name = "Room";
+    saved.type = ADV_TYPE_ROOM;
+    saved.advertTimestamp = 5000;
+    saved.heardUtc = f.host.now - 3600;
+    saved.syncSince = 1794310000;
+    f.node.restore(saved);
+    std::vector<::mesh::LocalIdentity> ids;
+    for (int i = 0; i < MAX_CONTACTS; ++i) {  // the room pushed off the table: one more kept
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    NodeRecord back;
+    TEST_ASSERT_FALSE(f.node.node(room.pub_key, back));
+    const char* names[] = {"First", "Second", "Third"};
+    for (size_t i = 0; i < 3; ++i) f.hear(advert(rooms[i], 6000, names[i], ADV_TYPE_ROOM));
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(rooms[0].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300000, back.syncSince);  // a password: kept
+    TEST_ASSERT_TRUE(f.node.node(rooms[1].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300001, back.syncSince);
+    TEST_ASSERT_TRUE(f.node.node(rooms[2].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);  // the oldest without one: gone
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+
+    // All 12 kept have a password: one without, pushed off later, isn't kept, and none of them goes for it.
+    Fixture g;
+    std::vector<::mesh::LocalIdentity> locked;
+    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {
+        locked.emplace_back(&g.rng);
+        g.events.passwords.emplace_back(reinterpret_cast<const char*>(locked.back().pub_key), 32);
+        TEST_ASSERT_TRUE(g.node.keepSince(locked.back().pub_key, 1794300000 + i));
+    }
+    ::mesh::LocalIdentity open(&g.rng);
+    std::memcpy(saved.key, open.pub_key, 32);
+    saved.heardUtc = g.host.now - 3600;
+    g.node.restore(saved);
+    std::vector<::mesh::LocalIdentity> others;
+    for (int i = 0; i < MAX_CONTACTS; ++i) {
+        others.emplace_back(&g.rng);
+        g.host.now += 10;
+        g.hear(advert(others.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    TEST_ASSERT_FALSE(g.node.node(open.pub_key, back));
+    g.hear(advert(locked[0], 6000, "First", ADV_TYPE_ROOM));
+    g.hear(advert(open, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(g.node.node(locked[0].pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300000, back.syncSince);  // the oldest with a password: kept
+    TEST_ASSERT_TRUE(g.node.node(open.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);  // not kept
+}
+
+// Two lines of one Node in nodes.log: the newer advert's line wins (on a tie the later line), its
+// favourite with it, as one cleared on purpose must stay cleared; "since" is the larger of the two, as
+// a line made from an advert alone says 0.
+void test_node_lines_merge_rule() {
+    NodeRecord kept;
+    kept.name = "Room";
+    kept.advertTimestamp = 5000;
+    kept.favourite = true;
+    kept.syncSince = 1794310000;
+    NodeRecord later = kept;
+    later.name = "Room renamed";
+    later.advertTimestamp = 6000;
+    later.favourite = false;
+    later.syncSince = 0;
+    NodeRecord m = mergeNodeLines(kept, later);
+    TEST_ASSERT_EQUAL_STRING("Room renamed", m.name.c_str());
+    TEST_ASSERT_EQUAL_UINT32(6000, m.advertTimestamp);
+    TEST_ASSERT_FALSE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, m.syncSince);
+
+    NodeRecord tie = kept;  // the same advert written again (a merge, a room's post): the later line
+    tie.favourite = false;
+    tie.syncSince = 1794310500;
+    m = mergeNodeLines(kept, tie);
+    TEST_ASSERT_FALSE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794310500, m.syncSince);
+
+    NodeRecord older = kept;  // an older advert's line after a newer one: the newer stays, since the larger
+    older.name = "Old name";
+    older.advertTimestamp = 4000;
+    older.favourite = false;
+    older.syncSince = 1794320000;
+    m = mergeNodeLines(kept, older);
+    TEST_ASSERT_EQUAL_STRING("Room", m.name.c_str());
+    TEST_ASSERT_TRUE(m.favourite);
+    TEST_ASSERT_EQUAL_UINT32(1794320000, m.syncSince);
+}
+
+// A room the card knows but that didn't make the 24 Nodes given to the table at start: its "since" is
+// handed over apart, and its next advert brings it back, so the next login doesn't fetch every post.
+void test_a_room_left_off_at_start_keeps_its_since() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng), alice(&f.rng);
+    NodeRecord a;  // what was restored: not the room
+    std::memcpy(a.key, alice.pub_key, 32);
+    a.name = "Alice";
+    a.type = ADV_TYPE_CHAT;
+    a.advertTimestamp = 5000;
+    f.node.restore(a);
+    TEST_ASSERT_TRUE(f.node.keepSince(room.pub_key, 1794310000));
+    NodeRecord back;
+    TEST_ASSERT_FALSE(f.node.node(room.pub_key, back));  // not on the list for that
+    TEST_ASSERT_TRUE(f.events.nodes.empty());
+
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);  // and so on the card
+    TEST_ASSERT_TRUE(f.events.nodes.back().second);
+    TEST_ASSERT_FALSE(f.node.keepSince(alice.pub_key, 0));  // nothing to keep
+
+    // At most RoomPasswords::kMaxRooms are kept: one more is refused.
+    std::vector<::mesh::LocalIdentity> rooms;
+    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {
+        rooms.emplace_back(&f.rng);
+        TEST_ASSERT_TRUE(f.node.keepSince(rooms.back().pub_key, 1794300000 + i));
+    }
+    ::mesh::LocalIdentity extra(&f.rng);
+    TEST_ASSERT_FALSE(f.node.keepSince(extra.pub_key, 1794300100));
+    f.hear(advert(extra, 6000, "Extra", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(extra.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);
+    f.hear(advert(rooms.back(), 6000, "Twelfth", ADV_TYPE_ROOM));
+    TEST_ASSERT_TRUE(f.node.node(rooms.back().pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794300000 + RoomPasswords::kMaxRooms - 1, back.syncSince);
+}
+
+// A room heard before the card was read, and not among the 24 restored: its "since" reaches it at once,
+// with a node event so that its line on the card carries it; a larger one it has already stays.
+void test_a_room_heard_before_the_card_gets_its_kept_since() {
+    Fixture f;
+    ::mesh::LocalIdentity room(&f.rng);
+    f.hear(advert(room, 6000, "Room", ADV_TYPE_ROOM));
+    size_t before = f.events.nodes.size();
+    TEST_ASSERT_TRUE(f.node.keepSince(room.pub_key, 1794310000));
+    NodeRecord back;
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+    TEST_ASSERT_EQUAL_UINT32(1794310000, f.events.nodes.back().first.syncSince);
+    TEST_ASSERT_FALSE(f.events.nodes.back().second);
+    TEST_ASSERT_TRUE(f.node.keepSince(room.pub_key, 1794300000));  // older: nothing changes, no event
+    TEST_ASSERT_TRUE(f.node.node(room.pub_key, back));
+    TEST_ASSERT_EQUAL_UINT32(1794310000, back.syncSince);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+}
+
 void test_meshcore_paces_itself_at_the_cap() {  // M5, Q305
     struct Peek : MeshNode {
         using MeshNode::MeshNode;
@@ -649,8 +1193,23 @@ int main() {
     RUN_TEST(test_history_caps);
     RUN_TEST(test_own_messages_on_the_card);
     RUN_TEST(test_history_read_back);
+    RUN_TEST(test_history_read_back_closes_what_was_sending);
     RUN_TEST(test_room_passwords);
     RUN_TEST(test_direct_history);
+    RUN_TEST(test_direct_history_updates_only_what_is_on_its_way);
+    RUN_TEST(test_direct_history_restore_keeps_each_conversation);
+    RUN_TEST(test_direct_history_restore_keeps_the_live_messages);
+    RUN_TEST(test_direct_history_restore_gives_the_card_the_room_left);
+    RUN_TEST(test_direct_history_restore_keeps_the_unread_counts);
+    RUN_TEST(test_restore_matches_the_text_as_the_card_has_it);
+    RUN_TEST(test_history_restore_keeps_the_live_messages);
+    RUN_TEST(test_own_marks_merge_rule);
+    RUN_TEST(test_restore_after_its_advert_keeps_the_marks);
+    RUN_TEST(test_a_room_pushed_off_the_table_keeps_its_since);
+    RUN_TEST(test_kept_since_keeps_the_rooms_with_a_password);
+    RUN_TEST(test_node_lines_merge_rule);
+    RUN_TEST(test_a_room_left_off_at_start_keeps_its_since);
+    RUN_TEST(test_a_room_heard_before_the_card_gets_its_kept_since);
     RUN_TEST(test_history_follows_the_channel_list);
     RUN_TEST(test_advert_kept_and_updated);
     RUN_TEST(test_replay_and_forgery_dropped);

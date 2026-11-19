@@ -127,6 +127,17 @@ uint32_t MeshNode::sendDirect(const uint8_t key[32], const std::string& text, st
     return dm.id;
 }
 
+OwnMarks mergeOwnMarks(OwnMarks now, OwnMarks known, bool favouriteChosen) {
+    OwnMarks out;
+    out.favourite = favouriteChosen ? now.favourite : known.favourite;
+    out.since = std::max(now.since, known.since);
+    return out;
+}
+
+void MeshNode::stop() {
+    while (!dms_.empty()) finishFront(SendState::Failed);
+}
+
 void MeshNode::finishFront(SendState state) {
     PendingDm dm = dms_.front();
     dms_.pop_front();
@@ -292,6 +303,27 @@ MeshNode::Heard* MeshNode::heardOf(const uint8_t* key) {
 }
 
 void MeshNode::onContactOverwrite(const uint8_t* pub_key) {
+    // Still intact here: a room's "since" is kept for its next advert (forget() calls this after the
+    // removal, so a node forgotten on purpose keeps nothing).
+    ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+    bool password = c && c->sync_since && listener_.keepsPassword(pub_key);
+    if (c && c->sync_since && keptSinceCount_ == RoomPasswords::kMaxRooms) {
+        // Full: the oldest without a password goes; if all have one, the oldest, but only for a room with
+        // one too (one without isn't kept).
+        uint8_t i = 0;
+        while (i < keptSinceCount_ && keptSince_[i].password) ++i;
+        if (i == keptSinceCount_ && password) i = 0;
+        if (i < keptSinceCount_) {
+            std::memmove(keptSince_ + i, keptSince_ + i + 1, (keptSinceCount_ - i - 1) * sizeof keptSince_[0]);
+            --keptSinceCount_;
+        }
+    }
+    if (c && c->sync_since && keptSinceCount_ < RoomPasswords::kMaxRooms) {
+        KeptSince& k = keptSince_[keptSinceCount_++];
+        std::memcpy(k.key, pub_key, sizeof k.key);
+        k.since = c->sync_since;
+        k.password = password;
+    }
     heard_.erase(std::remove_if(heard_.begin(), heard_.end(),
                                 [&](const Heard& h) { return std::memcmp(h.key, pub_key, sizeof h.key) == 0; }),
                  heard_.end());
@@ -315,6 +347,14 @@ void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t path_len,
         h->advertPathLen = path_len;
         h->advertHeard = true;
     }
+    if (lookupContactByPubKey(contact.id.pub_key, PUB_KEY_SIZE) == &contact)  // on the list, not only shown
+        for (uint8_t i = 0; i < keptSinceCount_; ++i)
+            if (std::memcmp(keptSince_[i].key, contact.id.pub_key, sizeof keptSince_[i].key) == 0) {
+                contact.sync_since = mergeOwnMarks({false, contact.sync_since}, {false, keptSince_[i].since}, true).since;
+                std::memmove(keptSince_ + i, keptSince_ + i + 1, (keptSinceCount_ - i - 1) * sizeof keptSince_[0]);
+                --keptSinceCount_;
+                break;
+            }
     listener_.onNode(recordOf(contact), advertIsNew_);
 }
 
@@ -370,7 +410,17 @@ void MeshNode::restore(const NodeRecord& node) {
         c.gps_lat = node.lat;
         c.gps_lon = node.lon;
     }
-    if (lookupContactByPubKey(node.key, PUB_KEY_SIZE)) return;
+    if (ContactInfo* have = lookupContactByPubKey(node.key, PUB_KEY_SIZE)) {  // heard before the card was read
+        if (have->type == ADV_TYPE_NONE) return;
+        Heard* h = heardOf(node.key);
+        OwnMarks now{(have->flags & 0x01) != 0, have->sync_since};
+        OwnMarks m = mergeOwnMarks(now, {node.favourite, node.syncSince}, h && h->favouriteChosen);
+        if (m.favourite == now.favourite && m.since == now.since) return;
+        have->flags = m.favourite ? (have->flags | 0x01) : (have->flags & ~0x01);
+        have->sync_since = m.since;
+        listener_.onNode(recordOf(*have), false);  // so its newest line on the card carries them again
+        return;
+    }
     if (!addContact(c)) return;
     Heard h;
     std::memcpy(h.key, node.key, sizeof h.key);
@@ -381,10 +431,35 @@ void MeshNode::restore(const NodeRecord& node) {
     heard_.push_back(h);
 }
 
+bool MeshNode::keepSince(const uint8_t key[32], uint32_t since) {
+    if (!since) return false;
+    if (ContactInfo* have = lookupContactByPubKey(key, PUB_KEY_SIZE)) {  // heard before the card was read
+        if (have->type == ADV_TYPE_NONE) return false;
+        uint32_t s = mergeOwnMarks({false, have->sync_since}, {false, since}, true).since;
+        if (s != have->sync_since) {
+            have->sync_since = s;
+            listener_.onNode(recordOf(*have), false);  // so its newest line on the card carries it again
+        }
+        return true;
+    }
+    for (uint8_t i = 0; i < keptSinceCount_; ++i)
+        if (std::memcmp(keptSince_[i].key, key, sizeof keptSince_[i].key) == 0) {
+            keptSince_[i].since = std::max(keptSince_[i].since, since);
+            return true;
+        }
+    if (keptSinceCount_ == RoomPasswords::kMaxRooms) return false;
+    KeptSince& k = keptSince_[keptSinceCount_++];
+    std::memcpy(k.key, key, sizeof k.key);
+    k.since = since;
+    k.password = listener_.keepsPassword(key);
+    return true;
+}
+
 bool MeshNode::setFavourite(const uint8_t key[32], bool on) {
     ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
     if (!c || c->type == ADV_TYPE_NONE) return false;
     c->flags = on ? (c->flags | 0x01) : (c->flags & ~0x01);
+    if (Heard* h = heardOf(key)) h->favouriteChosen = true;
     listener_.onNode(recordOf(*c), false);
     return true;
 }

@@ -18,7 +18,7 @@ int maxAgeDays(CleanupAge age) {
 }
 }  // namespace
 
-CleanupPlan CleanupPlan::make(const std::vector<StoredFile>& files, CleanupAge age, int todayDay) {
+CleanupPlan CleanupPlan::make(const std::vector<StoredFile>& files, CleanupAge age, int todayDay, const Live& live) {
     CleanupPlan plan;
     for (auto& f : files) {
         if (f.path.rfind("/notes", 0) == 0) continue;  // Notes are never cleaned up
@@ -28,12 +28,21 @@ CleanupPlan CleanupPlan::make(const std::vector<StoredFile>& files, CleanupAge a
             int day = storage::fileDay(slash == std::string::npos ? f.path : f.path.substr(slash + 1));
             selected = day >= 0 && todayDay - day > maxAgeDays(age);
         }
-        if (selected) {
+        if (selected && live && live(f.path)) {
+            plan.inUse++;  // a Track or Capture being recorded, today's IRC Log
+        } else if (selected) {
             plan.paths.push_back(f.path);
             plan.bytes += f.bytes;
         }
     }
     return plan;
+}
+
+std::vector<std::string> CleanupPlan::stillFree(const Live& live) const {
+    std::vector<std::string> out;
+    for (auto& path : paths)
+        if (!live || !live(path)) out.push_back(path);
+    return out;
 }
 
 std::string formatBytes(uint64_t bytes) {

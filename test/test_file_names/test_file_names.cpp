@@ -61,8 +61,28 @@ void test_read_only() {
     TEST_ASSERT_EQUAL_STRING("/gemini/cache is the Gemini App's working space", whyReadOnly("/gemini/cache", inUse).c_str());
     TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /irc", whyReadOnly("/irc", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /captures", whyReadOnly("/captures", {}).c_str());
+    // Folders added since Q130: the Mesh Service's nodes and history, the Update Service's record,
+    // the SSH App's public key. The folder itself is kept; what's in it can go.
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /mesh", whyReadOnly("/mesh", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /system", whyReadOnly("/system", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /ssh", whyReadOnly("/ssh", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/mesh/nodes.log", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/system/updates.log", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/ssh/id_ed25519.pub", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("That's the card itself", whyReadOnly("/", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/my stuff", {}).c_str());  // a top-level folder of the user's own
+}
+
+// What a replacing copy or move asks of its destination, which may not exist yet: only whether
+// it is, or holds, a file being written. The firmware's folders are a name it may take.
+void test_in_use_alone() {
+    std::vector<std::string> inUse = {"/gnss/tracks/20261006-071500.gpx"};
+    TEST_ASSERT_EQUAL_STRING("It's being written right now", whyInUse("/gnss/tracks/20261006-071500.gpx", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("It holds a file that's being written right now", whyInUse("/gnss/tracks", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("It holds a file that's being written right now", whyInUse("/gnss", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyInUse("/gnss/tracks/20261005-071500.gpx", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyInUse("/ssh", inUse).c_str());  // cp -f /backup/ssh / on a card without /ssh
+    TEST_ASSERT_EQUAL_STRING("", whyInUse("/mesh", {}).c_str());
 }
 
 // Where something may be put (paste, new folder): not into the cache, not into itself.
@@ -171,6 +191,7 @@ int main() {
     RUN_TEST(test_inside);
     RUN_TEST(test_names_checked);
     RUN_TEST(test_read_only);
+    RUN_TEST(test_in_use_alone);
     RUN_TEST(test_destinations);
     RUN_TEST(test_copy_names);
     RUN_TEST(test_kinds);
