@@ -33,6 +33,20 @@ static std::string args(const std::string& path, const std::vector<uint8_t>& dat
     return path + " " + std::to_string(data.size()) + " " + hexSha(data);
 }
 
+// The whole of `data` received and written: the receiver waits for the card's copy to be read back.
+static void writtenAll(FileReceiver& r, const std::vector<uint8_t>& data, uint32_t nowMs = 0) {
+    r.begin(args("/f.bin", data), nowMs);
+    r.feed(data.data(), data.size(), nowMs);
+    r.chunkWritten(true, nowMs);
+}
+
+// The card's copy read back as `data`.
+static void readBack(FileReceiver& r, const std::vector<uint8_t>& data, uint32_t nowMs = 0) {
+    uint8_t d[32];
+    Sha256::hash(data.data(), data.size(), d);
+    r.cardChecked(static_cast<uint32_t>(data.size()), d, nowMs);
+}
+
 void test_begin_accepts_path_size_and_checksum() {
     FileReceiver r;
     auto data = bytes(10);
@@ -81,6 +95,8 @@ void test_bytes_are_handed_out_one_chunk_at_a_time() {
     TEST_ASSERT_EQUAL_UINT8(data[2 * FileReceiver::kChunk], r.chunk()[0]);
 
     r.chunkWritten(true, 7);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Verifying);
+    readBack(r, data, 8);
     TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Finishing);
     r.finished(true);
     TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Done);
@@ -117,14 +133,43 @@ void test_failed_write_fails_the_transfer() {
     TEST_ASSERT_EQUAL_STRING("write failed", r.error().c_str());
 }
 
-void test_failed_rename_fails_the_transfer() {
+// The old file may be gone by then: the checked copy stays as the .part, and the error says so.
+void test_failed_rename_keeps_the_part_file() {
     FileReceiver r;
     auto data = bytes(5);
-    r.begin(args("/f.bin", data), 0);
-    r.feed(data.data(), data.size(), 1);
-    r.chunkWritten(true, 2);
+    writtenAll(r, data);
+    readBack(r, data);
     r.finished(false);
     TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_TRUE(r.partIsWhole());
+    TEST_ASSERT_EQUAL_STRING("the card refused the new name: the file is kept as /f.bin.part", r.error().c_str());
+}
+
+// Only a copy checked on the card is kept: anything that fails before leaves a .part to remove.
+void test_part_file_is_removed_unless_checked() {
+    auto data = bytes(10);
+    FileReceiver r;
+    r.begin(args("/f.bin", data), 0);
+    r.feed(data.data(), 4, 0);
+    r.tick(FileReceiver::kTimeoutMs);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_FALSE(r.partIsWhole());
+
+    FileReceiver bad;
+    writtenAll(bad, data);
+    auto other = data;
+    other[0] ^= 1;
+    readBack(bad, other);
+    TEST_ASSERT_TRUE(bad.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_FALSE(bad.partIsWhole());
+
+    FileReceiver ok;
+    writtenAll(ok, data);
+    readBack(ok, data);
+    ok.finished(true);
+    TEST_ASSERT_TRUE(ok.state() == FileReceiver::State::Done);
+    ok.reset();
+    TEST_ASSERT_FALSE(ok.partIsWhole());
 }
 
 void test_silence_times_out() {
@@ -168,11 +213,56 @@ void test_wanted_counts_down_within_a_chunk() {
 void test_a_rename_that_never_completes_times_out() {
     FileReceiver r;
     auto data = bytes(10);
+    writtenAll(r, data, 2);
+    readBack(r, data, 100);
+    r.tick(100 + FileReceiver::kTimeoutMs - 1);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Finishing);
+    r.tick(100 + FileReceiver::kTimeoutMs);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Failed);
+    // The rename may still happen: the file is at one of the two names, and neither is removed.
+    TEST_ASSERT_TRUE(r.partIsWhole());
+    TEST_ASSERT_EQUAL_STRING("the rename never completed: the file is at /f.bin or /f.bin.part", r.error().c_str());
+}
+
+// A large file takes long to read back: each slice read resets the clock, a stall doesn't.
+void test_read_back_times_out_only_when_it_stalls() {
+    FileReceiver r;
+    auto data = bytes(10);
+    writtenAll(r, data, 0);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Verifying);
+    for (uint32_t t = 1000; t <= 20000; t += 1000) {
+        r.tick(t);
+        r.readingBack(t);
+    }
+    r.tick(20000 + FileReceiver::kTimeoutMs - 1);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Verifying);
+    r.tick(20000 + FileReceiver::kTimeoutMs);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_EQUAL_STRING("the card's copy could not be read back", r.error().c_str());
+    TEST_ASSERT_FALSE(r.partIsWhole());
+
+    FileReceiver idle;
+    idle.readingBack(0);  // only while Verifying
+    TEST_ASSERT_TRUE(idle.state() == FileReceiver::State::Idle);
+}
+
+// Bytes the card took earlier and lost when its write buffer was flushed (M3: 3 KB came back as
+// zeros): the sender can't resend them, so the transfer fails rather than fill the gap.
+void test_card_that_lost_earlier_bytes_fails_the_transfer() {
+    FileReceiver r;
+    auto data = bytes(FileReceiver::kChunk + 10);
     r.begin(args("/f.bin", data), 0);
     r.feed(data.data(), data.size(), 1);
     r.chunkWritten(true, 2);
-    r.tick(2 + FileReceiver::kTimeoutMs);
+    r.feed(data.data() + FileReceiver::kChunk, 10, 3);
+    r.cardLost();
     TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_EQUAL_STRING("the card lost bytes written before", r.error().c_str());
+    TEST_ASSERT_FALSE(r.partIsWhole());
+
+    FileReceiver idle;
+    idle.cardLost();  // only while a chunk is being written
+    TEST_ASSERT_TRUE(idle.state() == FileReceiver::State::Idle);
 }
 
 void test_reset_returns_to_idle() {
@@ -188,28 +278,63 @@ void test_reset_returns_to_idle() {
 void test_card_check() {
     auto data = bytes(10);
     FileReceiver r;
-    r.begin(args("/a.bin", data), 0);
-    r.feed(data.data(), data.size(), 0);
-    r.chunkWritten(true, 0);
-    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Finishing);
-    uint8_t good[32];
-    Sha256::hash(data.data(), data.size(), good);
-    r.cardChecked(good);
+    writtenAll(r, data);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Verifying);
+    readBack(r, data);
     TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Finishing);
     r.finished(true);
     TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Done);
 
     FileReceiver bad;
-    bad.begin(args("/a.bin", data), 0);
-    bad.feed(data.data(), data.size(), 0);
-    bad.chunkWritten(true, 0);
+    writtenAll(bad, data);
     auto zeroed = data;
     zeroed[4] = 0;
-    uint8_t wrong[32];
-    Sha256::hash(zeroed.data(), zeroed.size(), wrong);
-    bad.cardChecked(wrong);
+    readBack(bad, zeroed);
     TEST_ASSERT_TRUE(bad.state() == FileReceiver::State::Failed);
     TEST_ASSERT_EQUAL_STRING("the copy on the card differs", bad.error().c_str());
+}
+
+// What the card holds is not the size received: said as such, before any checksum.
+void test_card_check_refuses_a_copy_of_another_size() {
+    auto data = bytes(10);
+    FileReceiver r;
+    writtenAll(r, data);
+    auto shorter = data;
+    shorter.pop_back();
+    readBack(r, shorter);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_EQUAL_STRING("the copy on the card is 9 B, not 10", r.error().c_str());
+
+    FileReceiver unreadable;
+    writtenAll(unreadable, data);
+    unreadable.cardChecked(10, nullptr, 0);  // the file wouldn't open, or a read failed
+    TEST_ASSERT_TRUE(unreadable.state() == FileReceiver::State::Failed);
+    TEST_ASSERT_EQUAL_STRING("the card's copy could not be read back", unreadable.error().c_str());
+    TEST_ASSERT_FALSE(unreadable.partIsWhole());
+}
+
+// No driver can skip the read-back: without it the rename is never asked for, and Done never comes.
+void test_done_is_unreachable_without_the_card_check() {
+    auto data = bytes(10);
+    FileReceiver r;
+    writtenAll(r, data);
+    r.finished(true);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Verifying);
+    r.finished(false);
+    TEST_ASSERT_TRUE(r.state() == FileReceiver::State::Verifying);
+
+    // A check before the whole file is on the card counts for nothing.
+    FileReceiver early;
+    auto two = bytes(FileReceiver::kChunk + 10);
+    early.begin(args("/f.bin", two), 0);
+    early.feed(two.data(), two.size(), 0);
+    readBack(early, two);
+    TEST_ASSERT_TRUE(early.state() == FileReceiver::State::Writing);
+    early.chunkWritten(true, 0);
+    readBack(early, two);
+    TEST_ASSERT_TRUE(early.state() == FileReceiver::State::Receiving);
+    early.finished(true);
+    TEST_ASSERT_TRUE(early.state() == FileReceiver::State::Receiving);
 }
 
 int main() {
@@ -220,12 +345,17 @@ int main() {
     RUN_TEST(test_chunk_split_across_reads);
     RUN_TEST(test_wrong_checksum_fails_before_the_last_write);
     RUN_TEST(test_failed_write_fails_the_transfer);
-    RUN_TEST(test_failed_rename_fails_the_transfer);
+    RUN_TEST(test_failed_rename_keeps_the_part_file);
+    RUN_TEST(test_part_file_is_removed_unless_checked);
     RUN_TEST(test_silence_times_out);
     RUN_TEST(test_a_write_that_never_completes_times_out);
     RUN_TEST(test_wanted_counts_down_within_a_chunk);
     RUN_TEST(test_a_rename_that_never_completes_times_out);
+    RUN_TEST(test_read_back_times_out_only_when_it_stalls);
+    RUN_TEST(test_card_that_lost_earlier_bytes_fails_the_transfer);
     RUN_TEST(test_reset_returns_to_idle);
     RUN_TEST(test_card_check);
+    RUN_TEST(test_card_check_refuses_a_copy_of_another_size);
+    RUN_TEST(test_done_is_unreachable_without_the_card_check);
     return UNITY_END();
 }

@@ -366,12 +366,24 @@ static void printListingWhenReady() {
 // sd put: a file sent over serial by scripts/sd_put.py. The main loop reads the bytes; every card
 // access runs as a Storage Service job, which reports back through uploadResult.
 static FileReceiver upload;
-static std::atomic<int> uploadResult{-1};  // set by a job: 1 ok, 0 failed; -1 nothing new
+enum UploadResult { kUploadFailed = 0, kUploadOk = 1, kUploadLost = 2 };
+static std::atomic<int> uploadResult{-1};  // set by a job: an UploadResult; -1 nothing new
 static bool uploadJobRunning = false;
 
-static void uploadJob(std::function<bool()> job) {
+// The finished .part read back from the card, a slice per job, so that a large file neither holds
+// the other card jobs (Logs, Tracks) back nor looks stalled to FileReceiver.
+struct UploadReadBack {
+    Sha256 sha;
+    uint32_t offset = 0;  // bytes hashed so far
+    uint32_t onCard = 0;  // the file's size on the card
+    bool done = false;
+};
+static constexpr uint32_t kReadBackSlice = 32 * 1024;
+static std::shared_ptr<UploadReadBack> uploadCheck;
+
+static void uploadJob(std::function<int()> job) {
     uploadJobRunning = true;
-    storageService->runJob([job]() { uploadResult = job() ? 1 : 0; });
+    storageService->runJob([job]() { uploadResult = job(); });
 }
 
 static void startUpload(const String& args) {
@@ -410,7 +422,7 @@ static void uploadStep() {
     int result = uploadResult.exchange(-1);
     if (result >= 0) {
         uploadJobRunning = false;
-        bool ok = result == 1;
+        bool ok = result == kUploadOk;
         switch (upload.state()) {
             case S::Receiving:  // the folder job from startUpload: the sender may start
                 if (ok) Serial.printf("sd put: ready %u\n", (unsigned)FileReceiver::kChunk);
@@ -420,8 +432,19 @@ static void uploadStep() {
                 }
                 break;
             case S::Writing:
-                upload.chunkWritten(ok, now);
+                if (result == kUploadLost) upload.cardLost();
+                else upload.chunkWritten(ok, now);
                 if (upload.state() == S::Receiving) Serial.printf("sd put: ok %u\n", (unsigned)upload.received());
+                break;
+            case S::Verifying:
+                if (!ok || !uploadCheck) upload.cardChecked(0, nullptr, now);
+                else if (!uploadCheck->done) upload.readingBack(now);
+                else {
+                    uint8_t digest[32];
+                    uploadCheck->sha.finish(digest);
+                    upload.cardChecked(uploadCheck->onCard, digest, now);
+                    uploadCheck.reset();
+                }
                 break;
             case S::Finishing: upload.finished(ok); break;
             default: break;  // a job that finished after the transfer failed
@@ -433,21 +456,58 @@ static void uploadStep() {
     if (upload.state() == S::Failed) {
         // Reported even if a job never came back (no card: the storage task drops it).
         Serial.printf("sd put: error %s\n", upload.error().c_str());
-        storageService->runJob([part]() { SD.remove(part.c_str()); });
+        // A checked copy whose rename failed is kept: the file it replaces may be gone already.
+        if (!upload.partIsWhole()) storageService->runJob([part]() { SD.remove(part.c_str()); });
         upload.reset();
+        uploadCheck.reset();
         uploadJobRunning = false;
         return;
     }
     if (uploadJobRunning) return;
     if (upload.state() == S::Writing) {
         auto chunk = std::make_shared<std::vector<uint8_t>>(upload.chunk());
-        uploadJob([chunk, part]() {
+        uint32_t before = upload.received();
+        uploadJob([chunk, part, before]() {
             File f = SD.open(part.c_str(), FILE_APPEND);
-            bool ok = f && f.write(chunk->data(), chunk->size()) == chunk->size();
-            if (f) f.close();
-            return ok;
+            if (!f) return kUploadFailed;
+            // A write goes into a buffer that close() flushes, and a failed flush isn't reported:
+            // the size the card holds is how a lost chunk shows.
+            if (f.size() != before) {
+                f.close();
+                return kUploadLost;
+            }
+            bool ok = f.write(chunk->data(), chunk->size()) == chunk->size();
+            f.close();
+            return ok ? kUploadOk : kUploadFailed;
+        });
+    } else if (upload.state() == S::Verifying) {
+        if (!uploadCheck) uploadCheck = std::make_shared<UploadReadBack>();
+        auto check = uploadCheck;
+        uint32_t size = upload.size();
+        uploadJob([check, part, size]() {
+            File f = SD.open(part.c_str(), FILE_READ);
+            if (!f) return kUploadFailed;
+            check->onCard = static_cast<uint32_t>(f.size());
+            bool ok = true;
+            if (check->onCard != size) check->done = true;  // FileReceiver says so: no need to read it
+            else if (!f.seek(check->offset)) ok = false;
+            else {
+                uint8_t buf[512];
+                for (uint32_t end = std::min(size, check->offset + kReadBackSlice); ok && check->offset < end;) {
+                    int n = f.read(buf, std::min<uint32_t>(sizeof buf, end - check->offset));
+                    if (n <= 0) ok = false;
+                    else {
+                        check->sha.update(buf, static_cast<size_t>(n));
+                        check->offset += static_cast<uint32_t>(n);
+                    }
+                }
+                check->done = check->offset == size;
+            }
+            f.close();
+            return ok ? kUploadOk : kUploadFailed;
         });
     } else if (upload.state() == S::Finishing) {
+        // The read-back just checked the size and every byte; nothing writes the .part since.
         uploadJob([path, part]() {
             if (SD.exists(path.c_str())) SD.remove(path.c_str());
             return SD.rename(part.c_str(), path.c_str());

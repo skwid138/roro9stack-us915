@@ -91,26 +91,47 @@ void FileReceiver::chunkWritten(bool ok, uint32_t nowMs) {
     received_ += static_cast<uint32_t>(chunk_.size());
     chunk_.clear();
     lastActivityMs_ = nowMs;
-    state_ = received_ == size_ ? State::Finishing : State::Receiving;
+    state_ = received_ == size_ ? State::Verifying : State::Receiving;
 }
 
-void FileReceiver::cardChecked(const uint8_t digest[32]) {
-    if (state_ != State::Finishing) return;
-    if (std::memcmp(digest, expected_, sizeof expected_) != 0) fail("the copy on the card differs");
+void FileReceiver::cardLost() {
+    if (state_ == State::Writing) fail("the card lost bytes written before");
+}
+
+void FileReceiver::readingBack(uint32_t nowMs) {
+    if (state_ == State::Verifying) lastActivityMs_ = nowMs;
+}
+
+void FileReceiver::cardChecked(uint32_t bytesOnCard, const uint8_t digest[32], uint32_t nowMs) {
+    if (state_ != State::Verifying) return;
+    if (!digest) return fail("the card's copy could not be read back");
+    if (bytesOnCard != size_)
+        return fail("the copy on the card is " + std::to_string(bytesOnCard) + " B, not " + std::to_string(size_));
+    if (std::memcmp(digest, expected_, sizeof expected_) != 0) return fail("the copy on the card differs");
+    checked_ = true;
+    lastActivityMs_ = nowMs;
+    state_ = State::Finishing;
 }
 
 void FileReceiver::finished(bool ok) {
     if (state_ != State::Finishing) return;
-    if (!ok) return fail("rename failed");
+    if (!ok) return fail("the card refused the new name: the file is kept as " + partPath());
     state_ = State::Done;
 }
 
 void FileReceiver::tick(uint32_t nowMs) {
-    if (state_ != State::Receiving && state_ != State::Writing && state_ != State::Finishing) return;
-    if (nowMs - lastActivityMs_ >= kTimeoutMs) fail(state_ == State::Receiving ? "timed out" : "card not writable");
+    if (state_ == State::Idle || state_ == State::Done || state_ == State::Failed) return;
+    if (nowMs - lastActivityMs_ < kTimeoutMs) return;
+    switch (state_) {
+        case State::Receiving: return fail("timed out");
+        case State::Verifying: return fail("the card's copy could not be read back");
+        // The rename job may still run: the file is under one of the two names.
+        case State::Finishing: return fail("the rename never completed: the file is at " + path_ + " or " + partPath());
+        default: return fail("card not writable");
+    }
 }
 
-void FileReceiver::fail(const char* why) {
+void FileReceiver::fail(const std::string& why) {
     error_ = why;
     chunk_.clear();
     state_ = State::Failed;
