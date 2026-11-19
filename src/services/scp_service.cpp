@@ -251,8 +251,16 @@ void ScpService::Job::download(ssh_session s) {
         if (ok && got < size) ok = false, console.printf("scp: stopped at %u of %u bytes\n", (unsigned)got, (unsigned)size);
     }
     bool renamed = false;
+    size_t kept = 0;
     onCard([&]() {
         if (f) f.close();
+        // close() flushes the last piece and doesn't say whether the card took it: the size does.
+        if (ok) {
+            File check = SD.open(part.c_str(), FILE_READ);
+            kept = check ? check.size() : 0;
+            if (check) check.close();
+            if (kept != got) ok = false, console.printf("scp: error the card kept %u of %u bytes\n", (unsigned)kept, (unsigned)got);
+        }
         if (ok) {
             if (SD.exists(args.local.c_str())) SD.remove(args.local.c_str());
             renamed = SD.rename(part.c_str(), args.local.c_str());
@@ -260,7 +268,7 @@ void ScpService::Job::download(ssh_session s) {
             SD.remove(part.c_str());
         }
     });
-    if (ok && !renamed) console.println("scp: error the card refused the new name");
+    if (ok && !renamed) console.printf("scp: error the card refused the new name: the file is kept as %s\n", part.c_str());
     else if (ok) console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(millis() - started));
     ssh_scp_close(scp);
     ssh_scp_free(scp);

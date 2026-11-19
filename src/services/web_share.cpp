@@ -221,19 +221,30 @@ esp_err_t upload(httpd_req_t* req) {
         share.counted(static_cast<uint32_t>(n), 0);
     }
     bool whole = wrote && got == total, placed = false;
+    size_t onCard = 0;
     share.storage().runAndWait([&]() {
         file->close();
+        // close() flushes the last piece and doesn't say whether the card took it: the size does.
+        if (whole) {
+            File check = SD.open(part.c_str(), FILE_READ);
+            onCard = check ? check.size() : 0;
+            if (check) check.close();
+            whole = onCard == got;
+        }
         if (whole) {
             if (SD.exists(path.c_str())) SD.remove(path.c_str());
             placed = SD.rename(part.c_str(), path.c_str());
         }
-        if (!placed) SD.remove(part.c_str());
+        // A whole copy whose rename failed is kept: the file it replaces may be gone already.
+        if (!whole) SD.remove(part.c_str());
     });
     if (placed) {
         share.note("received", path);
         return reply(req, "200 OK", "ok");
     }
     if (got < total) return ESP_FAIL;  // the browser went away, or the network did
+    if (whole) return reply(req, "500 Internal Server Error", "The card refused the new name: the file is kept as " + files::baseName(part));
+    if (wrote) return reply(req, "500 Internal Server Error", "The card kept " + std::to_string(onCard) + " of " + std::to_string(got) + " bytes");
     return reply(req, "500 Internal Server Error", "The card refused a write");
 }
 
