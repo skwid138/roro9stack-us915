@@ -44,9 +44,12 @@ class StorageService : public Service {
 
     // Runs `job` on the storage task, where card access is safe (e.g. reading an Update File).
     void runJob(std::function<void()> job);
-    // The same, and waits for it (from another task, never the storage task itself). False if it
-    // never started within 5 s: no card mounted, and then it never will run.
+    // The same, and waits for it (from another task, never the storage task itself). False at once
+    // while no card is mounted (it would never run), and false if it hasn't started within
+    // kStartWithinMs: the main loop waits here, and its watchdog allows it 5 s. A job that has
+    // started is waited for to its end.
     bool runAndWait(std::function<void()> job);
+    static constexpr uint32_t kStartWithinMs = 2000;
 
     // Erases the whole card: one partition spanning the card, formatted FAT32.
     bool requestFormat();
@@ -71,7 +74,7 @@ class StorageService : public Service {
 
     StorageMonitor monitor_;
     EventBus& bus_;
-    bool mounted_ = false;
+    volatile bool mounted_ = false;  // read by runAndWait, on other tasks
     TaskHandle_t task_ = nullptr;
     mutable SemaphoreHandle_t lock_ = nullptr;
 

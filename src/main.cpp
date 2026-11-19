@@ -1633,21 +1633,17 @@ static void shellCommands() {
     }
 }
 
-// What a path is, for the Shell to know whether `rm` deserves a question (Q209).
+// What a path is, for the Shell to know whether `rm` deserves a question (Q209). With no card
+// `rm` says so itself; a card that doesn't answer in time leaves it a file, which is asked about.
 static ShellApp::Target shellProbe(const std::string& path) {
-    bool exists = false;
-    bool folder = fileOps->isFolder(path, exists);
-    if (!exists) return ShellApp::Target::Missing;
-    if (!folder) return ShellApp::Target::File;
-    bool empty = true;
+    if (!storageService->state().present) return ShellApp::Target::Missing;
+    ShellApp::Target target = ShellApp::Target::File;
     storageService->runAndWait([&]() {
-        File dir = SD.open(path.c_str());
-        if (dir) {
-            File first = dir.openNextFile();
-            empty = !first;
-        }
+        File f = SD.open(path.c_str());
+        if (!f) target = ShellApp::Target::Missing;
+        else if (f.isDirectory()) target = f.openNextFile() ? ShellApp::Target::FullFolder : ShellApp::Target::EmptyFolder;
     });
-    return empty ? ShellApp::Target::EmptyFolder : ShellApp::Target::FullFolder;
+    return target;
 }
 
 // The entries of a folder that Tab could complete to, for the Shell (issue #67). Read on the storage
