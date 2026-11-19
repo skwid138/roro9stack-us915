@@ -100,7 +100,7 @@ def check(env):
         print("check_sdkconfig: %s is in KNOWN but custom_sdkconfig no longer asks for it" % key)
         wrong.append(key)
     if unknown or wrong:
-        print("check_sdkconfig: %d of custom_sdkconfig's settings aren't as %s says, %d line(s) not understood: %s"
+        print("check_sdkconfig: %d setting(s) or KNOWN entries wrong against %s, %d line(s) not understood: %s"
               % (len(wrong), path, len(unknown), " ".join(wrong)))
         return False
     print("check_sdkconfig: %d settings as custom_sdkconfig asks, %d the framework overrides as KNOWN says (%s)"
