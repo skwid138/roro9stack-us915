@@ -34,9 +34,11 @@ CleanupPlan MaintenancePage::planFor(int age, bool inUse) const {
     auto cutoff = static_cast<CleanupAge>(age);
     // Without a clock only "Everything" can be judged.
     if (today < 0 && cutoff != CleanupAge::Everything) return {};
-    CleanupPlan::Live live;
-    if (inUse) live = [this](const std::string& path) { return !ops_.whyReadOnly(path, false).empty(); };
-    return CleanupPlan::make(listing_[categories_.selected()], cutoff, today, live);
+    return CleanupPlan::make(listing_[categories_.selected()], cutoff, today, inUse ? live() : nullptr);
+}
+
+CleanupPlan::Live MaintenancePage::live() const {
+    return [this](const std::string& path) { return !ops_.whyReadOnly(path, false).empty(); };
 }
 
 void MaintenancePage::help(std::vector<KeyHelp>& out) const {
@@ -52,8 +54,10 @@ bool MaintenancePage::onKey(const KeyEvent& e) {
             if (view_ == View::Main) {
                 storage_.requestFormat();
             } else {
-                // Asked again: something may have started writing while the question was up.
-                storage_.requestDelete(planFor(ages_.selected(), true).paths);
+                // What the question named, asked again: something may have started writing meanwhile.
+                std::vector<std::string> paths = pending_.stillFree(live());
+                if (paths.empty()) warn("Those files are being written right now");
+                else storage_.requestDelete(paths);
                 enter();
             }
         }

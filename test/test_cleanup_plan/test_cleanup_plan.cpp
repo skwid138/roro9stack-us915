@@ -85,6 +85,26 @@ void test_without_a_rule_nothing_is_in_use() {
     TEST_ASSERT_EQUAL(0, plan.inUse);
 }
 
+// At Delete: what the question named, less what started being written while it was up. A file
+// the question said is kept stays kept, even if its recording stopped meanwhile.
+void test_at_delete_only_what_was_confirmed_and_is_still_free() {
+    std::vector<StoredFile> tracks = {
+        {"/gnss/tracks/20261001-071500.gpx", 100},
+        {"/gnss/tracks/20261002-081500.gpx", 200},  // being recorded when asked
+        {"/gnss/tracks/20261003-091500.gpx", 300},
+    };
+    auto asked = CleanupPlan::make(tracks, CleanupAge::Everything, kToday,
+                                   [](const std::string& path) { return path == "/gnss/tracks/20261002-081500.gpx"; });
+    // Meanwhile that recording stopped and another started.
+    auto now = [](const std::string& path) { return path == "/gnss/tracks/20261003-091500.gpx"; };
+    auto paths = asked.stillFree(now);
+    TEST_ASSERT_EQUAL(1, paths.size());
+    TEST_ASSERT_EQUAL_STRING("/gnss/tracks/20261001-071500.gpx", paths[0].c_str());
+
+    TEST_ASSERT_EQUAL(2, asked.stillFree(nullptr).size());
+    TEST_ASSERT_TRUE(asked.stillFree([](const std::string&) { return true; }).empty());
+}
+
 void test_categories_cover_logs_and_captures_but_not_notes() {
     bool notes = false;
     for (auto& c : kCleanupCategories) notes |= std::string(c.folder) == "/notes";
@@ -110,6 +130,7 @@ int main() {
     RUN_TEST(test_todays_irc_log_is_kept_while_irc_runs);
     RUN_TEST(test_a_file_in_use_the_age_leaves_alone_is_not_counted);
     RUN_TEST(test_without_a_rule_nothing_is_in_use);
+    RUN_TEST(test_at_delete_only_what_was_confirmed_and_is_still_free);
     RUN_TEST(test_categories_cover_logs_and_captures_but_not_notes);
     RUN_TEST(test_size_formatting);
     return UNITY_END();

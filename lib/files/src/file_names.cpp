@@ -49,13 +49,19 @@ std::string checkName(const std::string& name) {
     return "";
 }
 
-std::string whyReadOnly(const std::string& path, const std::vector<std::string>& inUse) {
-    if (path == "/" || path.empty()) return "That's the card itself";
-    if (isInside(path, kGeminiCache)) return std::string(kGeminiCache) + " is the Gemini App's working space";
+std::string whyInUse(const std::string& path, const std::vector<std::string>& inUse) {
     for (const std::string& open : inUse) {
         if (open == path) return "It's being written right now";
         if (isInside(open, path)) return "It holds a file that's being written right now";
     }
+    return "";
+}
+
+std::string whyReadOnly(const std::string& path, const std::vector<std::string>& inUse) {
+    if (path == "/" || path.empty()) return "That's the card itself";
+    if (isInside(path, kGeminiCache)) return std::string(kGeminiCache) + " is the Gemini App's working space";
+    std::string why = whyInUse(path, inUse);
+    if (!why.empty()) return why;
     for (size_t i = 0; i < kFirmwareFolderCount; i++)
         if (path == kFirmwareFolders[i]) return std::string("The firmware keeps its files in ") + path;
     return "";

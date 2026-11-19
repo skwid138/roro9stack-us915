@@ -36,6 +36,7 @@ class MaintenancePage {
 
     // `inUse`: leave out the files being written (asked per file, so only when confirming).
     CleanupPlan planFor(int age, bool inUse = false) const;
+    CleanupPlan::Live live() const;  // the Storage App's own rule: FileOps::whyReadOnly
     uint64_t categoryBytes(int category) const;
     void warn(const char* text);
 

@@ -133,9 +133,10 @@ std::string FileOps::copy(const std::string& from, bool folder, const std::strin
     // A copy next to its original is fine: only the name must differ.
     if (why == "It's already there" && name != baseName(from)) why.clear();
     if (why.empty()) why = files::checkName(name);
-    // Replacing removes what's there first: not a file being written (Q130).
+    // Replacing removes what's there first: not a file being written (Q130). The rest of the rule
+    // (a firmware folder) is asked once the card says something is there: sliceCopy().
     std::string to = joinPath(intoFolder, name);
-    if (why.empty() && replace) why = files::whyReadOnly(to, inUse_(to, folder));
+    if (why.empty() && replace) why = files::whyInUse(to, inUse_(to, folder));
     if (!why.empty()) return why;
     from_ = from;
     to_ = to;
@@ -150,7 +151,7 @@ std::string FileOps::move(const std::string& from, bool folder, const std::strin
     if (why.empty() && from == to) why = "It's already there";
     if (why.empty() && parentOf(to) != parentOf(from)) why = files::whyNotInto(from, parentOf(to));
     if (why.empty()) why = files::checkName(baseName(to));
-    if (why.empty() && replace) why = files::whyReadOnly(to, inUse_(to, folder));  // as copy()
+    if (why.empty() && replace) why = files::whyInUse(to, inUse_(to, folder));  // as copy()
     if (!why.empty()) return why;
     from_ = from;
     to_ = to;
@@ -224,13 +225,19 @@ void FileOps::slice() {
         case Op::Copy: over = sliceCopy(); break;
         case Op::Delete: over = sliceDelete(); break;
         case Op::Move: {
+            bool there = SD.exists(to_.c_str());
+            // Only once something is there is a firmware folder in the way (move() asked the rest):
+            // an empty /ssh would go with the remove below.
+            std::string why = there ? files::whyReadOnly(to_, {}) : "";
             if (!SD.exists(from_.c_str())) fail("It isn't there any more");
-            else if (SD.exists(to_.c_str()) && !replace_) {
+            else if (there && !replace_) {
                 Guard g(lock_);
                 status_.exists = true;
                 status_.error = baseName(to_) + " exists already";
+            } else if (!why.empty()) {
+                fail(why);
             } else {
-                if (SD.exists(to_.c_str())) SD.remove(to_.c_str());  // a file: a folder in the way makes the rename fail
+                if (there) SD.remove(to_.c_str());  // a file: a folder in the way makes the rename fail
                 if (!SD.rename(from_.c_str(), to_.c_str())) fail("The card refused to move it");
                 else files_ = 1;
             }
@@ -391,6 +398,11 @@ bool FileOps::sliceCopy() {
             }
             if (sourceIsFolder_) {
                 fail("A folder with that name is in the way");
+                return true;
+            }
+            std::string why = files::whyReadOnly(to_, {});  // a firmware folder, empty, would go too
+            if (!why.empty()) {
+                fail(why);
                 return true;
             }
             SD.remove(to_.c_str());

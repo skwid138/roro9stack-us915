@@ -38,6 +38,13 @@ CleanupPlan CleanupPlan::make(const std::vector<StoredFile>& files, CleanupAge a
     return plan;
 }
 
+std::vector<std::string> CleanupPlan::stillFree(const Live& live) const {
+    std::vector<std::string> out;
+    for (auto& path : paths)
+        if (!live || !live(path)) out.push_back(path);
+    return out;
+}
+
 std::string formatBytes(uint64_t bytes) {
     const char* units[] = {"B", "KB", "MB", "GB"};
     double v = static_cast<double>(bytes);

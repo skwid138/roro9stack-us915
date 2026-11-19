@@ -42,6 +42,10 @@ struct CleanupPlan {
 
     static CleanupPlan make(const std::vector<StoredFile>& files, CleanupAge age, int todayDay,
                             const Live& live = nullptr);
+
+    // At Delete: `paths`, as the question named them, less those `live` says are being written
+    // now. Never more than was confirmed.
+    std::vector<std::string> stillFree(const Live& live) const;
 };
 
 std::string formatBytes(uint64_t bytes);

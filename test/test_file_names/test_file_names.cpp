@@ -73,6 +73,18 @@ void test_read_only() {
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/my stuff", {}).c_str());  // a top-level folder of the user's own
 }
 
+// What a replacing copy or move asks of its destination, which may not exist yet: only whether
+// it is, or holds, a file being written. The firmware's folders are a name it may take.
+void test_in_use_alone() {
+    std::vector<std::string> inUse = {"/gnss/tracks/20261006-071500.gpx"};
+    TEST_ASSERT_EQUAL_STRING("It's being written right now", whyInUse("/gnss/tracks/20261006-071500.gpx", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("It holds a file that's being written right now", whyInUse("/gnss/tracks", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("It holds a file that's being written right now", whyInUse("/gnss", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyInUse("/gnss/tracks/20261005-071500.gpx", inUse).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyInUse("/ssh", inUse).c_str());  // cp -f /backup/ssh / on a card without /ssh
+    TEST_ASSERT_EQUAL_STRING("", whyInUse("/mesh", {}).c_str());
+}
+
 // Where something may be put (paste, new folder): not into the cache, not into itself.
 void test_destinations() {
     TEST_ASSERT_EQUAL_STRING("", whyNotInto("/gemini/saved/a.gmi", "/notes").c_str());
@@ -179,6 +191,7 @@ int main() {
     RUN_TEST(test_inside);
     RUN_TEST(test_names_checked);
     RUN_TEST(test_read_only);
+    RUN_TEST(test_in_use_alone);
     RUN_TEST(test_destinations);
     RUN_TEST(test_copy_names);
     RUN_TEST(test_kinds);
