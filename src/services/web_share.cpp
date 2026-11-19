@@ -242,9 +242,17 @@ esp_err_t upload(httpd_req_t* req) {
         share.note("received", path);
         return reply(req, "200 OK", "ok");
     }
+    // Not run: nothing was closed, measured or renamed. The card's task closes it and removes the
+    // .part when it can: a File is never closed on this task.
+    if (!closed) {
+        share.storage().runJob([file, part]() {
+            file->close();
+            SD.remove(part.c_str());
+        });
+        if (got < total) return ESP_FAIL;
+        return reply(req, "503 Service Unavailable", "The card isn't answering");
+    }
     if (got < total) return ESP_FAIL;  // the browser went away, or the network did
-    // Not run: nothing was closed, measured or renamed, so nothing can be said about the .part.
-    if (!closed) return reply(req, "503 Service Unavailable", "The card isn't answering");
     if (whole) return reply(req, "500 Internal Server Error", "The card refused the new name: the file is kept as " + files::baseName(part));
     if (wrote) return reply(req, "500 Internal Server Error", "The card kept " + std::to_string(onCard) + " of " + std::to_string(got) + " bytes");
     return reply(req, "500 Internal Server Error", "The card refused a write");

@@ -240,9 +240,9 @@ void ScpService::Job::download(ssh_session s) {
                 break;
             }
             size_t written = 0;
-            onCard([&]() { written = f.write(buf, static_cast<size_t>(n)); });
+            bool answered = onCard([&]() { written = f.write(buf, static_cast<size_t>(n)); });
             if (written != static_cast<size_t>(n)) {
-                console.println("scp: error the card refused the write: is it full?");
+                console.println(answered ? "scp: error the card refused the write: is it full?" : "scp: error the card isn't answering");
                 ok = false;
                 break;
             }
@@ -250,7 +250,7 @@ void ScpService::Job::download(ssh_session s) {
         }
         if (ok && got < size) ok = false, console.printf("scp: stopped at %u of %u bytes\n", (unsigned)got, (unsigned)size);
     }
-    bool renamed = false;
+    bool renamed = false, cut = false;
     size_t kept = 0;
     bool ran = onCard([&]() {
         if (f) f.close();
@@ -259,7 +259,7 @@ void ScpService::Job::download(ssh_session s) {
             File check = SD.open(part.c_str(), FILE_READ);
             kept = check ? check.size() : 0;
             if (check) check.close();
-            if (kept != got) ok = false, console.printf("scp: error the card kept %u of %u bytes\n", (unsigned)kept, (unsigned)got);
+            if (kept != got) ok = false, cut = true;  // said below, on this task, so that it reaches the Shell
         }
         if (ok) {
             if (SD.exists(args.local.c_str())) SD.remove(args.local.c_str());
@@ -268,9 +268,19 @@ void ScpService::Job::download(ssh_session s) {
             SD.remove(part.c_str());
         }
     });
-    // Not run: nothing was closed, measured or renamed, so nothing can be said about the .part.
-    if (!ran) console.println("scp: error the card isn't answering");
-    else if (ok && !renamed) console.printf("scp: error the card refused the new name: the file is kept as %s\n", part.c_str());
+    // Not run: nothing was closed, measured or renamed. The card's task closes it and removes the
+    // .part when it can: a File is never closed on this task.
+    if (!ran) {
+        File held = f;
+        f = File();
+        owner->storage_.runJob([held, part]() mutable {
+            if (held) held.close();
+            SD.remove(part.c_str());
+        });
+        console.println("scp: error the card isn't answering");
+    } else if (cut) {
+        console.printf("scp: error the card kept %u of %u bytes\n", (unsigned)kept, (unsigned)got);
+    } else if (ok && !renamed) console.printf("scp: error the card refused the new name: the file is kept as %s\n", part.c_str());
     else if (ok) console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(millis() - started));
     ssh_scp_close(scp);
     ssh_scp_free(scp);

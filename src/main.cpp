@@ -1809,6 +1809,7 @@ static void loopPass();
 
 void loop() {
     loopPasses++;
+    if (storageService) storageService->newPass();  // the pass's budget for waiting on the card
     if (safeMode) {
         loopSafeMode();
         delay(kLoopRestScreenOnMs);

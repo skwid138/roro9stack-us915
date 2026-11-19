@@ -92,14 +92,23 @@ void StorageService::runJob(std::function<void()> job) {
     if (task_) xTaskNotifyGive(task_);
 }
 
+void StorageService::newPass() {
+    mainLoop_ = xTaskGetCurrentTaskHandle();
+    passQueuedMs_ = 0;
+}
+
 bool StorageService::runAndWait(std::function<void()> job) {
-    if (!mounted_ || stalled_) return false;  // dropped, or the task hasn't answered the last wait
+    if (!mounted_) return false;  // the task drops jobs then: waiting would only hold the caller
+    bool onMainLoop = mainLoop_ && xTaskGetCurrentTaskHandle() == mainLoop_;
+    uint32_t budget = !onMainLoop ? kStartWithinMs : passQueuedMs_ < kStartWithinMs ? kStartWithinMs - passQueuedMs_ : 0;
+    if (budget == 0) return false;  // this pass of the main loop has waited its share already
     // Shared with the job, which outlives this wait if the card is missing and it never starts.
     // Exactly one side wins the state change: the job (Queued -> Running) or the wait giving up
     // (Queued -> Abandoned), so an abandoned job can never touch this stack frame.
     enum : int { Queued, Running, Abandoned };
     struct Run {
         std::atomic<int> state{Queued};
+        std::atomic<uint32_t> startedTick{0};
         SemaphoreHandle_t done = xSemaphoreCreateBinary();
         ~Run() { vSemaphoreDelete(done); }
     };
@@ -107,23 +116,33 @@ bool StorageService::runAndWait(std::function<void()> job) {
     runJob([run, job]() {
         int expected = Queued;
         if (!run->state.compare_exchange_strong(expected, Running)) return;
+        run->startedTick = xTaskGetTickCount();
         job();
         xSemaphoreGive(run->done);
     });
+    TickType_t from = xTaskGetTickCount();
+    auto queuedMs = [&]() {  // how long the job waited to start, so far or in all
+        TickType_t started = run->startedTick;
+        TickType_t to = run->state == Queued || started == 0 ? xTaskGetTickCount() : started;
+        return static_cast<uint32_t>((to - from) * portTICK_PERIOD_MS);
+    };
     constexpr uint32_t kSliceMs = 250;
-    for (uint32_t waited = kSliceMs; xSemaphoreTake(run->done, pdMS_TO_TICKS(kSliceMs)) != pdTRUE; waited += kSliceMs) {
+    bool done = false;
+    while (!done) {
+        done = xSemaphoreTake(run->done, pdMS_TO_TICKS(kSliceMs)) == pdTRUE;
         int expected = Queued;
-        if (waited >= kStartWithinMs && run->state.compare_exchange_strong(expected, Abandoned)) {
-            stalled_ = true;
+        if (!done && queuedMs() >= budget && run->state.compare_exchange_strong(expected, Abandoned)) {
+            if (onMainLoop) passQueuedMs_ = kStartWithinMs;  // spent
             return false;
         }
     }
+    if (onMainLoop) passQueuedMs_ += std::min(queuedMs(), budget);
     return true;
 }
 
 #ifdef CONFIG_ESP_TASK_WDT_TIMEOUT_S
-// A pass of the main loop waits kStartWithinMs at most for a task that doesn't answer (the waits
-// after the first fail at once), well before its watchdog (ADR 0005); twice, for the margin.
+// A pass of the main loop waits kStartWithinMs in all for jobs to start, well before its watchdog
+// (ADR 0005); twice, for the margin left to the rest of the pass.
 static_assert(2 * StorageService::kStartWithinMs < CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000, "a main-loop wait outlasts the loop watchdog");
 #endif
 
@@ -165,7 +184,6 @@ void StorageService::loop() {
         std::vector<std::function<void()>> jobs;
         jobs.swap(jobs_);
         unlock();
-        stalled_ = false;  // the task answers again: the next wait may wait
         for (auto& job : jobs)
             if (mounted_) job();
 
