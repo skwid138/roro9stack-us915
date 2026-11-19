@@ -50,8 +50,9 @@ def asked_settings(option):
     """{key: value} custom_sdkconfig asks for, the last one winning as in pioarduino (espidf.py).
 
     PlatformIO's parser has already dropped the comments. pioarduino drops single quotes, which keep a
-    "# CONFIG_X is not set" from being read as a comment. Any other line (a file:// or URL include, a typo)
-    would be applied unchecked: the build fails on it."""
+    "# CONFIG_X is not set" from being read as a comment; written without them, the line is a comment to
+    PlatformIO, so neither the build nor this check sees it: quote it. Any other line (a file:// or URL
+    include, a typo) would be applied unchecked: the build fails on it."""
     asked = {}
     unknown = []
     for line in option.splitlines():
@@ -85,7 +86,7 @@ def check(env):
         got = resolved.get(key, MISSING)
         if key in KNOWN:
             expected, why = KNOWN[key]
-            if got == expected:
+            if got == expected and got != asked[key]:
                 overridden += 1
                 print("check_sdkconfig: %s=%s asked, %s resolved: %s" % (key, asked[key], got, why))
                 continue
@@ -95,6 +96,9 @@ def check(env):
         elif got != asked[key]:
             print("check_sdkconfig: %s=%s asked, %s resolved: NOT EXPECTED" % (key, asked[key], got))
             wrong.append(key)
+    for key in sorted(set(KNOWN) - set(asked)):  # no longer asked for: the entry is out of date
+        print("check_sdkconfig: %s is in KNOWN but custom_sdkconfig no longer asks for it" % key)
+        wrong.append(key)
     if unknown or wrong:
         print("check_sdkconfig: %d of custom_sdkconfig's settings aren't as %s says, %d line(s) not understood: %s"
               % (len(wrong), path, len(unknown), " ".join(wrong)))
@@ -104,5 +108,6 @@ def check(env):
     return True
 
 
-if env.subst("$ARDUINO_LIB_COMPILE_FLAG") != "Build" and not check(env):  # noqa: F821
+# An IDE's metadata dump (pio project metadata) reports, without failing: no firmware is being made.
+if env.subst("$ARDUINO_LIB_COMPILE_FLAG") != "Build" and not check(env) and not env.IsIntegrationDump():  # noqa: F821
     sys.exit(1)
