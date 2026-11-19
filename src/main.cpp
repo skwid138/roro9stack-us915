@@ -1600,7 +1600,8 @@ static void runCommand(String line, bool fromSerial = false) {
         settings.setInt(Setting::DimTimeoutS, 5);
         settings.setInt(Setting::OffTimeoutS, 10);
     }
-    if (line == "normal") {
+    if (line == "normal") {  // one at a time, each below or above the other: this order reaches 30/60 from any pair (test_settings)
+        settings.setInt(Setting::DimTimeoutS, 30);
         settings.setInt(Setting::OffTimeoutS, 60);
         settings.setInt(Setting::DimTimeoutS, 30);
     }

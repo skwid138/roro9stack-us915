@@ -220,6 +220,130 @@ void test_a_debug_token_must_be_valid_or_empty() {
     TEST_ASSERT_TRUE(again.setString(Setting::DebugToken, ""));  // forgotten
 }
 
+// Both screen timeouts as Settings > Display stores them, read back after a restart. load() used to
+// check Dim after against Screen off after before that one was read (0), so a stored dim never
+// came back, and a stored 30 s off then failed against the defaulted dim.
+static void restartsWith(int32_t dim, int32_t off) {
+    MemoryStore store;
+    EventBus bus;
+    {
+        Settings s(store, bus);
+        s.load();
+        TEST_ASSERT_TRUE(s.setInt(Setting::OffTimeoutS, 3600));  // above any dim, so any dim can go next
+        TEST_ASSERT_TRUE(s.setInt(Setting::DimTimeoutS, dim));
+        TEST_ASSERT_TRUE(s.setInt(Setting::OffTimeoutS, off));
+    }
+    Settings again(store, bus);
+    again.load();
+    TEST_ASSERT_EQUAL_INT32(dim, again.getInt(Setting::DimTimeoutS));
+    TEST_ASSERT_EQUAL_INT32(off, again.getInt(Setting::OffTimeoutS));
+}
+
+void test_the_screen_timeouts_survive_a_restart() {
+    restartsWith(15, 60);
+    restartsWith(15, 30);
+    restartsWith(120, 300);
+    restartsWith(5, 10);  // `short`
+    restartsWith(30, 60);
+    restartsWith(599, 600);
+    restartsWith(600, 3600);
+
+    MemoryStore store;  // stored as numbers only, the way NVS hands them back
+    store.ints["dim_s"] = 15;
+    store.ints["off_s"] = 30;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_EQUAL_INT32(15, s.getInt(Setting::DimTimeoutS));
+    TEST_ASSERT_EQUAL_INT32(30, s.getInt(Setting::OffTimeoutS));
+}
+
+static void loadsAs(const int32_t* storedDim, const int32_t* storedOff, int32_t dim, int32_t off) {
+    MemoryStore store;
+    if (storedDim) store.ints["dim_s"] = *storedDim;
+    if (storedOff) store.ints["off_s"] = *storedOff;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_EQUAL_INT32(dim, s.getInt(Setting::DimTimeoutS));
+    TEST_ASSERT_EQUAL_INT32(off, s.getInt(Setting::OffTimeoutS));
+    // The repair is stored, so what Settings shows is what the next restart reads.
+    Settings again(store, bus);
+    again.load();
+    TEST_ASSERT_EQUAL_INT32(dim, again.getInt(Setting::DimTimeoutS));
+    TEST_ASSERT_EQUAL_INT32(off, again.getInt(Setting::OffTimeoutS));
+}
+
+// A stored pair whose dim isn't below its off: Screen off after is kept and Dim after goes back to
+// 30 s, or both go back to 30 s / 60 s if 30 s isn't below it. The old load() left pairs like this:
+// a dim lost at a restart, then a Screen off after chosen against the 30 s shown.
+void test_a_stored_pair_out_of_order_keeps_screen_off_when_it_can() {
+    const int32_t d5 = 5, d60 = 60, d120 = 120, d300 = 300, o10 = 10, o30 = 30, o60 = 60, o120 = 120, o3600 = 3600;
+    loadsAs(&d60, &o30, 30, 60);      // 30 s is not below 30 s: both defaults
+    loadsAs(&d120, &o60, 30, 60);     // off kept, dim back to 30 s
+    loadsAs(&d120, &o120, 30, 120);   // off kept, dim back to 30 s
+    loadsAs(&d300, &o30, 30, 60);
+    loadsAs(&d120, nullptr, 30, 60);  // only a dim stored, not below the default off
+    loadsAs(nullptr, &o10, 30, 60);   // only an off stored, not above the default dim
+    loadsAs(&d5, nullptr, 5, 60);     // fine as a pair: kept
+    loadsAs(nullptr, &o3600, 30, 3600);
+    const int32_t bad = 9999;         // out of range: that one alone falls back, as before
+    loadsAs(&bad, &o120, 30, 120);
+    loadsAs(&d5, &bad, 5, 60);
+}
+
+// The console's `normal` (src/main.cpp) sets dim 30, off 60, dim 30: one at a time, each checked
+// against the other's current value. That reaches 30 s / 60 s from every pair Settings allows.
+void test_dim_30_off_60_dim_30_reaches_30_60_from_every_pair() {
+    const int32_t dims[] = {5, 10, 15, 29, 30, 31, 59, 60, 120, 300, 599, 600};
+    const int32_t offs[] = {10, 11, 30, 31, 60, 61, 120, 300, 600, 601, 1800, 3600};
+    int checked = 0;
+    for (int32_t dim : dims)
+        for (int32_t off : offs) {
+            if (dim >= off) continue;
+            MemoryStore store;
+            EventBus bus;
+            Settings s(store, bus);
+            s.load();
+            TEST_ASSERT_TRUE(s.setInt(Setting::OffTimeoutS, 3600));
+            TEST_ASSERT_TRUE(s.setInt(Setting::DimTimeoutS, dim));
+            TEST_ASSERT_TRUE(s.setInt(Setting::OffTimeoutS, off));
+
+            s.setInt(Setting::DimTimeoutS, 30);
+            s.setInt(Setting::OffTimeoutS, 60);
+            s.setInt(Setting::DimTimeoutS, 30);
+            TEST_ASSERT_EQUAL_INT32(30, s.getInt(Setting::DimTimeoutS));
+            TEST_ASSERT_EQUAL_INT32(60, s.getInt(Setting::OffTimeoutS));
+            checked++;
+        }
+    TEST_ASSERT_EQUAL(91, checked);
+}
+
+// Values are stored under these keys, and kDefinitions is matched to the enum by position: a row
+// moved or missing in one of the two lists would read another setting's stored value. Every key, in
+// enum order; a new Setting adds its key here. src/platform/ble_link.cpp reads "ble_on" itself.
+void test_every_setting_keeps_its_storage_key() {
+    const char* const keys[] = {
+        "setup_done", "long_name", "short_name", "region", "region_ok", "timezone", "brightness",
+        "dim_s", "off_s", "sound", "probe_mac_raw", "wifi_on", "gnss_on", "coord_dms", "lora_preset",
+        "dns1", "dns2", "dns_always", "ntp1", "ntp2", "gnss_quiet", "check_updates", "debug_on",
+        "debug_token", "help_told", "vpn_config", "vpn_auto", "ssh_hosts", "ssh_known", "ssh_key",
+        "ssh_public", "ssh_font", "launcher_list", "theme", "theme_light", "auto_install", "mesh_on",
+        "mesh_channels", "mesh_sound", "mesh_send", "mesh_key", "mesh_pos", "ble_on", "mesh_rooms",
+    };
+    TEST_ASSERT_EQUAL(static_cast<int>(Setting::Count), static_cast<int>(sizeof(keys) / sizeof(keys[0])));
+    TEST_ASSERT_EQUAL_STRING("dim_s", Settings::key(Setting::DimTimeoutS));
+    TEST_ASSERT_EQUAL_STRING("off_s", Settings::key(Setting::OffTimeoutS));
+    TEST_ASSERT_EQUAL_STRING("debug_on", Settings::key(Setting::DebugConsole));
+    TEST_ASSERT_EQUAL_STRING("debug_token", Settings::key(Setting::DebugToken));
+    TEST_ASSERT_EQUAL_STRING("mesh_send", Settings::key(Setting::MeshSend));
+    TEST_ASSERT_EQUAL_STRING("mesh_key", Settings::key(Setting::MeshKey));
+    TEST_ASSERT_EQUAL_STRING("ble_on", Settings::key(Setting::Bluetooth));
+    TEST_ASSERT_EQUAL_STRING("mesh_rooms", Settings::key(Setting::MeshRooms));
+    for (int i = 0; i < static_cast<int>(Setting::Count); i++)
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(keys[i], Settings::key(static_cast<Setting>(i)), keys[i]);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_defaults_when_store_is_empty);
@@ -238,5 +362,9 @@ int main() {
     RUN_TEST(test_dns_and_ntp_are_checked);
     RUN_TEST(test_the_debug_console_is_off_and_has_no_token_by_default);
     RUN_TEST(test_a_debug_token_must_be_valid_or_empty);
+    RUN_TEST(test_the_screen_timeouts_survive_a_restart);
+    RUN_TEST(test_a_stored_pair_out_of_order_keeps_screen_off_when_it_can);
+    RUN_TEST(test_dim_30_off_60_dim_30_reaches_30_60_from_every_pair);
+    RUN_TEST(test_every_setting_keeps_its_storage_key);
     return UNITY_END();
 }
