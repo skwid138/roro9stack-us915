@@ -3,21 +3,23 @@
 # lib error, need flash lib"). Swap the one for the other in the link (M6, step 1).
 Import("env")  # noqa: F821
 import os
+import sys
 
 platform = env.PioPlatform()  # noqa: F821
 lib_dir = os.path.join(platform.get_package_dir("framework-espidf"), "components", "bt", "controller",
                        "lib_esp32c3_family", "esp32s3")
 
 
-def swap(libs):
-    return ["btdm_app_flash" if str(lib) in ("btdm_app", "-lbtdm_app") else lib for lib in libs]
-
-
-env.Replace(LIBS=swap(env.get("LIBS", [])))  # noqa: F821
-env.Prepend(LIBPATH=[lib_dir])  # noqa: F821
+libs = env.get("LIBS", [])  # noqa: F821
 flags = env.get("LINKFLAGS", [])  # noqa: F821
+in_libs = sum(str(lib) in ("btdm_app", "-lbtdm_app") for lib in libs)
+in_flags = sum(f == "-lbtdm_app" for f in flags)
+swapped = in_libs + in_flags
+env.Replace(LIBS=["btdm_app_flash" if str(lib) in ("btdm_app", "-lbtdm_app") else lib for lib in libs])  # noqa: F821
+env.Prepend(LIBPATH=[lib_dir])  # noqa: F821
 env.Replace(LINKFLAGS=["-lbtdm_app_flash" if f == "-lbtdm_app" else f for f in flags])  # noqa: F821
-print("ble_controller_flash: linking libbtdm_app_flash.a from " + lib_dir)
+print("ble_controller_flash: linking libbtdm_app_flash.a from %s: btdm_app swapped %d time(s) in LIBS, %d in LINKFLAGS"
+      % (lib_dir, in_libs, in_flags))
 
 # ESP-IDF leaves out the ROM's controller functions (esp32s3.rom.bt_funcs.ld) in that mode: the flash library
 # has its own. Arduino's prebuilt list of linker scripts still names it, and the controller then calls ROM code
@@ -35,4 +37,11 @@ while i < len(flags):
     cleaned.append(flags[i])
     i += 1
 env.Replace(LINKFLAGS=cleaned)  # noqa: F821
-print("ble_controller_flash: without esp32s3.rom.bt_funcs.ld: " + str(len(flags) - len(cleaned)) + " flag(s) removed")
+removed = len(flags) - len(cleaned)
+print("ble_controller_flash: without esp32s3.rom.bt_funcs.ld: " + str(removed) + " flag(s) removed")
+
+# Either count at 0 means the framework's link no longer looks as this script expects (a framework update):
+# the firmware would build, and the controller fail to start. The build stops instead (ADR 0012).
+if not swapped or not removed:
+    print("ble_controller_flash: the link has changed, nothing to swap or remove: see ADR 0012", file=sys.stderr)
+    sys.exit(1)
