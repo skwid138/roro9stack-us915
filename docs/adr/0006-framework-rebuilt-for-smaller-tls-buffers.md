@@ -5,7 +5,7 @@ Arduino-ESP32 ships its ESP-IDF libraries prebuilt, with one `sdkconfig` for eve
 Those settings are compiled into the libraries, so changing them means rebuilding them. pioarduino supports this as a "hybrid compile": `custom_sdkconfig` in `platformio.ini` lists the settings, and the build regenerates the framework's libraries from ESP-IDF (the same 5.5.5 the prebuilt ones come from) before building the app. We set:
 
 - `MBEDTLS_ASYMMETRIC_CONTENT_LEN`, with 16 KB to receive (servers send full TLS records) and **4 KB to send** (IRC lines are short): 12 KB less per connection.
-- `MBEDTLS_DYNAMIC_BUFFER`, `DYNAMIC_FREE_CONFIG_DATA`, `DYNAMIC_FREE_CA_CERT`: buffers allocated when needed, and handshake-only data (the CA chain) freed once connected.
+- ~~`MBEDTLS_DYNAMIC_BUFFER`, `DYNAMIC_FREE_CONFIG_DATA`, `DYNAMIC_FREE_CA_CERT`: buffers allocated when needed, and handshake-only data (the CA chain) freed once connected.~~ Asked for, but never in the firmware: see *Later* below.
 
 The rebuild also follows the board definition instead of the generic one: PSRAM support is off (the Cardputer ADV has none) and the flash size is 8 MB.
 
@@ -13,7 +13,16 @@ The rebuild also follows the board definition instead of the generic one: PSRAM 
 
 - With IRC connected over TLS, a Debug Build has 78 KB free and a 59 KB low (it was 31 KB and 12.6 KB), and 46 KB at the lowest under the heaviest combined load measured (IRC, two refused installs, a 1.6 MB put and get).
 - The first build after a fresh checkout, or after changing `custom_sdkconfig`, takes about 4 minutes instead of 45 s: it downloads ESP-IDF into the PlatformIO volume and compiles it. Later builds reuse it.
-- Everything the firmware depends on was checked in the regenerated `sdkconfig`: app rollback, core dumps to flash (ELF), the 5 s task watchdog, FreeRTOS run-time stats, the certificate bundle.
+- Everything the firmware depends on was checked in the regenerated `sdkconfig`: app rollback, core dumps to flash (ELF), the 5 s task watchdog, FreeRTOS run-time stats, the certificate bundle. Not the TLS settings themselves, as it turned out (*Later*): since 2026-11-19 the build checks every one (`scripts/check_sdkconfig.py`).
 - The project now owns its partition table (`default_8MB.csv`, identical to the framework's), which the hybrid build requires. Changing it would break updates over the air: the app slots must stay where they are.
 - Generated files (`sdkconfig.*`, `managed_components/`, `.dummy/`) are ignored by git.
 - A TLS server that sends records over 16 KB would still fail, as before; one that needs us to send records over 4 KB would now fail. Neither happens with IRC.
+
+## Later (2026-11-19)
+
+The architecture re-check found that the three dynamic-buffer settings were never in the firmware. ESP-IDF's Kconfig allows `MBEDTLS_DYNAMIC_BUFFER` only without DTLS, and Arduino's base configuration has DTLS on, so the rebuild dropped all three without a word; and even with them, Arduino's prebuilt link flags lack the `--wrap=mbedtls_ssl_*` that route mbedTLS through ESP-IDF's dynamic code. Every connection since this rebuild has had static buffers, 16.3 KB to receive and 4.3 KB to send (16,717 and 4,429 bytes), for its whole life. The figures above are true, and were measured on those. Of the rebuild's own step (54 → 78 KB free, 34 → 59 KB low, M2.md), 12 KB is the smaller send buffer; the rest was not attributed (likely the board's settings, such as PSRAM support off). The earlier steps of M2 (stacks, mDNS) account for the remainder.
+
+Built for a test with DTLS off and the wraps added (never merged), dynamic buffers kept the low during a TLS handshake 24 KB higher (57.3 KB against 33.7 KB, from 93 KB free; an update check 55.2 against 28.0 KB), with the same heap at rest. But a server sending its certificate in 512-byte records (`openssl s_server -max_send_frag 512`) corrupted the heap during the handshake, and the device restarted (a panic in the heap allocator, under `mbedtls_ssl_parse_certificate`, called through the dynamic wrapper): mbedTLS 3.6 reassembles a handshake message split across records into a buffer the dynamic code sized for the first record only. The static build handles the same server. Any TLS server can do it, and the Gemini App connects to any, so dynamic buffers stay out until ESP-IDF fixes this; the three settings are gone from `platformio.ini`.
+
+The same check found that the rebuild does not start from Arduino's base configuration: pioarduino's reinstall does nothing in this project's PlatformIO volume (its path has no `.platformio`), so each rebuild starts from the last one's resolved configuration, and a setting removed from `custom_sdkconfig` stays in the libraries.
+
