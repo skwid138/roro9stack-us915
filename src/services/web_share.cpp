@@ -222,7 +222,7 @@ esp_err_t upload(httpd_req_t* req) {
     }
     bool whole = wrote && got == total, placed = false;
     size_t onCard = 0;
-    share.storage().runAndWait([&]() {
+    bool closed = share.storage().runAndWait([&]() {
         file->close();
         // close() flushes the last piece and doesn't say whether the card took it: the size does.
         if (whole) {
@@ -243,6 +243,8 @@ esp_err_t upload(httpd_req_t* req) {
         return reply(req, "200 OK", "ok");
     }
     if (got < total) return ESP_FAIL;  // the browser went away, or the network did
+    // Not run: nothing was closed, measured or renamed, so nothing can be said about the .part.
+    if (!closed) return reply(req, "503 Service Unavailable", "The card isn't answering");
     if (whole) return reply(req, "500 Internal Server Error", "The card refused the new name: the file is kept as " + files::baseName(part));
     if (wrote) return reply(req, "500 Internal Server Error", "The card kept " + std::to_string(onCard) + " of " + std::to_string(got) + " bytes");
     return reply(req, "500 Internal Server Error", "The card refused a write");
