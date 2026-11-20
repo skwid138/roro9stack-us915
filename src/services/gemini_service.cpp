@@ -14,6 +14,7 @@
 #include "sha256.h"
 #include "platform/counted_client.h"
 #include "storage_paths.h"
+#include "tls_blocklist.h"
 
 namespace roro {
 
@@ -543,6 +544,10 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     gemini::Url u;
     if (!gemini::parseUrl(url, u) || u.scheme != "gemini") {
         page.error = "Not a Gemini URL: " + url;
+        return;
+    }
+    if (net::tlsBlocked(u.host)) {  // ADR 0006: its handshake would overflow the heap
+        page.error = net::tlsBlockedReason(u.host);
         return;
     }
     auto track = [this]() { lowest_ = std::min<size_t>(lowest_, esp_get_free_heap_size()); };
