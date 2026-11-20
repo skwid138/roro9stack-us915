@@ -1,7 +1,7 @@
 #include "services/gemini_service.h"
 
-#include <NetworkClientSecure.h>
-#include <WiFi.h>
+#include "platform/tls.h"
+#include "platform/wifi_sta.h"
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -371,7 +371,7 @@ void GeminiService::runFetch(GeminiPage& page) {
             if (savedCopy) openSaved(path, page);
         }
         if (!savedCopy) {
-            if (preferSaved_ && !WiFi.isConnected()) {
+            if (preferSaved_ && wifi::status() != wifi::Status::Connected) {
                 page.url = url;
                 page.error = "Not saved, and offline";
             } else
@@ -555,16 +555,15 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     auto track = [this]() { lowest_ = std::min<size_t>(lowest_, esp_get_free_heap_size()); };
 
     size_t freeBefore = esp_get_free_heap_size();  // what's left once the connection closes again
-    Counted<NetworkClientSecure> tls(net::User::Gemini);
+    Counted<net::TlsClient> tls(net::User::Gemini);
     tls.setInsecure();  // trust on first use: the pinned fingerprint is what counts (Q71)
-    tls.setTimeout(15);
     if (!tls.connect(u.host.c_str(), u.portOrDefault())) {
         page.error = "Cannot connect to " + u.host;
         return;
     }
     track();
     uint8_t sha[32];
-    if (!tls.getFingerprintSHA256(sha)) {
+    if (!tls.fingerprintSha256(sha)) {
         page.error = "No certificate from " + u.host;
         return;
     }
@@ -656,7 +655,7 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
 // Streams the rest of the body to a cache file in 1 KB pieces, each written by the storage task:
 // with IRC's TLS connection and this one both open, every KB of RAM counts (Q86).
 
-bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, size_t len, GeminiPage& page, int slot) {
+bool GeminiService::receiveToCard(net::TlsClient& tls, const char* first, size_t len, GeminiPage& page, int slot) {
     struct Cache {
         File file;
     };

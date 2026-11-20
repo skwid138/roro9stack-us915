@@ -1,6 +1,5 @@
 #include "wifi_service.h"
 
-#include <WiFi.h>
 #include <esp_sntp.h>
 #include <esp_wifi.h>
 #include <lwip/ip_addr.h>
@@ -9,18 +8,19 @@
 
 #include "ipv4.h"
 #include "platform/clock.h"
+#include "platform/wifi_sta.h"
 
 namespace roro {
 
 
 namespace {
-IPAddress toIp(uint32_t a) { return IPAddress(a >> 24, a >> 16 & 255, a >> 8 & 255, a & 255); }
-IPAddress toIp(const std::string& text) {
+// net::parseIpv4 and maskOf give the first octet in the top byte; lwIP keeps network order.
+uint32_t toIp(uint32_t a) { return lwip_htonl(a); }
+uint32_t toIp(const std::string& text) {
     uint32_t a = 0;
     net::parseIpv4(text, a);
     return toIp(a);
 }
-const IPAddress kNoAddress(static_cast<uint32_t>(0));
 // A slot lwIP filled from DHCP has an address and no name; ours are set by name.
 bool sntpSlotFromDhcp(int i) {
     const ip_addr_t* a = esp_sntp_getserver(i);
@@ -38,17 +38,21 @@ void WifiService::join(const std::string& ssid, const std::string& password) {
         // Nothing comes from DHCP here: forget the NTP servers a previous network offered.
         for (int i = 0; i < kNtpSlots; i++)
             if (sntpSlotFromDhcp(i)) esp_sntp_setserver(i, nullptr);
-        WiFi.config(toIp(n->ip.address), toIp(n->ip.gateway), toIp(net::maskOf(n->ip.prefix)),
-                    toIp(settings_.getString(Setting::Dns1)), toIp(settings_.getString(Setting::Dns2)));
+        wifi::FixedIp ip;
+        ip.address = toIp(n->ip.address);
+        ip.gateway = toIp(n->ip.gateway);
+        ip.mask = toIp(net::maskOf(n->ip.prefix));
+        ip.dns1 = toIp(settings_.getString(Setting::Dns1));
+        ip.dns2 = toIp(settings_.getString(Setting::Dns2));
+        wifi::connect(ssid, password, &ip);
     } else {
-        WiFi.config(kNoAddress, kNoAddress, kNoAddress);  // DHCP
+        wifi::connect(ssid, password, nullptr);  // DHCP
     }
-    WiFi.begin(ssid.c_str(), password.empty() ? nullptr : password.c_str());
 }
 
 void WifiService::ipSettingChanged(const std::string& ssid) {
     if (controller_.state() != WifiController::State::Connected || controller_.ssid() != ssid) return;
-    WiFi.disconnect();
+    wifi::disconnect();
     apply(controller_.disconnected(nowMs()));
     controller_.retryNow(nowMs());
 }
@@ -73,8 +77,8 @@ void WifiService::applyServers(Why why) {
     if (dnsHeld_) {
         // a tunnel's servers are in: see holdDns()
     } else if (dnsFromSettings_) {
-        IPAddress dns1 = toIp(settings_.getString(Setting::Dns1)), dns2 = toIp(settings_.getString(Setting::Dns2));
-        if (WiFi.dnsIP(0) != dns1 || WiFi.dnsIP(1) != dns2) WiFi.setDNS(dns1, dns2);
+        uint32_t dns1 = toIp(settings_.getString(Setting::Dns1)), dns2 = toIp(settings_.getString(Setting::Dns2));
+        if (wifi::dns(0) != dns1 || wifi::dns(1) != dns2) wifi::setDns(dns1, dns2);
     } else if (why == Why::SettingsChanged && wasFromSettings) {
         // "Always use my DNS" was switched off: only a new lease brings DHCP's servers back.
         ipSettingChanged(controller_.ssid());
@@ -116,13 +120,12 @@ WifiService::Connection WifiService::connection() const {
     if (!c.connected) return c;
     c.fixed = fixed_;
     c.dnsFromSettings = dnsFromSettings_;
-    c.address = WiFi.localIP().toString().c_str();
-    c.mask = WiFi.subnetMask().toString().c_str();
-    c.prefix = WiFi.subnetCIDR();
-    IPAddress gateway = WiFi.gatewayIP();
-    if (gateway != kNoAddress) c.gateway = gateway.toString().c_str();
+    c.address = wifi::text(wifi::address());
+    c.mask = wifi::text(wifi::mask());
+    c.prefix = __builtin_popcount(wifi::mask());
+    if (uint32_t gateway = wifi::gateway()) c.gateway = wifi::text(gateway);
     for (int i = 0; i < 2; i++)
-        if (WiFi.dnsIP(i) != kNoAddress) c.dns[i] = WiFi.dnsIP(i).toString().c_str();
+        if (uint32_t d = wifi::dns(i)) c.dns[i] = wifi::text(d);
     for (int i = 0; i < kNtpSlots; i++) {
         const char* name = esp_sntp_getservername(i);
         bool answered = esp_sntp_getreachability(i) != 0;
@@ -133,25 +136,23 @@ WifiService::Connection WifiService::connection() const {
 }
 
 std::string WifiService::ip() const {
-    return controller_.state() == WifiController::State::Connected ? WiFi.localIP().toString().c_str() : "";
+    return controller_.state() == WifiController::State::Connected ? wifi::text(wifi::address()) : "";
 }
 
 int WifiService::rssi() const {
-    return controller_.state() == WifiController::State::Connected ? WiFi.RSSI() : 0;
+    return controller_.state() == WifiController::State::Connected ? wifi::rssi() : 0;
 }
 
 void WifiService::startScan(int channel) {
     if (!radioInitialised_) {
-        WiFi.mode(WIFI_STA);
-        WiFi.setAutoReconnect(false);  // the controller decides when to reconnect
+        if (!wifi::powerOn()) return;  // nothing reconnects by itself: the controller decides when
         esp_wifi_set_country_code("EU", true);
         esp_sntp_servermode_dhcp(true);  // before DHCP runs: take the NTP servers it offers (Q110)
         radioInitialised_ = true;
     }
     if (scanRunning_) return;
     // Hidden networks are listed too (with an empty name); the controller skips them.
-    if (WiFi.scanNetworks(true /* async */, true /* hidden */, false, channel ? 120 : 300, channel) == WIFI_SCAN_FAILED)
-        return;
+    if (!wifi::startScan(channel, channel ? 120 : 300)) return;
     scanRunning_ = true;
 }
 
@@ -167,7 +168,7 @@ void WifiService::startListScan(int channel) {
 void WifiService::endListScans() {
     listScanPending_ = false;
     if (controller_.state() == WifiController::State::Off && radioInitialised_ && !scanRunning_) {
-        WiFi.mode(WIFI_OFF);
+        wifi::powerOff();
         radioInitialised_ = false;
     }
 }
@@ -189,20 +190,16 @@ const char* security(wifi_auth_mode_t auth) {
 }  // namespace
 
 void WifiService::finishScan(uint32_t nowMs) {
-    int n = WiFi.scanComplete();
-    if (n == WIFI_SCAN_RUNNING) return;
+    if (!wifi::scanDone()) return;
     scanRunning_ = false;
 
     std::vector<ScanResult> results;
     std::vector<ScanEntry> entries;
-    for (int i = 0; i < n; i++) {
-        std::string ssid = WiFi.SSID(i).c_str();
-        wifi_auth_mode_t auth = WiFi.encryptionType(i);
-        entries.push_back({ssid, WiFi.BSSIDstr(i).c_str(), WiFi.channel(i), WiFi.RSSI(i), auth == WIFI_AUTH_OPEN,
-                           security(auth)});
-        if (!ssid.empty()) results.push_back({ssid, WiFi.RSSI(i)});
+    for (const wifi::ScanEntry& e : wifi::scanResults()) {
+        auto auth = static_cast<wifi_auth_mode_t>(e.auth);
+        entries.push_back({e.ssid, e.bssid, e.channel, e.rssi, auth == WIFI_AUTH_OPEN, security(auth)});
+        if (!e.ssid.empty()) results.push_back({e.ssid, e.rssi});
     }
-    WiFi.scanDelete();
     if (listScanPending_) {
         listScan_ = entries;
         listScanPending_ = false;
@@ -223,15 +220,14 @@ void WifiService::apply(const WifiController::Step& step) {
         case Action::None: break;
         case Action::StartScan: startScan(); break;
         case Action::Connect: join(step.ssid, step.password); break;
-        case Action::Disconnect: WiFi.disconnect(); break;
+        case Action::Disconnect: wifi::disconnect(); break;
         case Action::RadioOff:
-            WiFi.disconnect(true);
-            WiFi.mode(WIFI_OFF);
+            wifi::powerOff();
             radioInitialised_ = scanRunning_ = false;
             break;
         case Action::StartMonitor:
             startScan();  // makes sure the radio is up
-            WiFi.disconnect();
+            wifi::disconnect();
             break;
         case Action::StopMonitorAndScan:
             esp_wifi_set_promiscuous(false);
@@ -239,7 +235,7 @@ void WifiService::apply(const WifiController::Step& step) {
             break;
         case Action::StopMonitorAndOff:
             esp_wifi_set_promiscuous(false);
-            WiFi.mode(WIFI_OFF);
+            wifi::powerOff();
             radioInitialised_ = scanRunning_ = false;
             break;
     }
@@ -249,15 +245,15 @@ void WifiService::tick(uint32_t nowMs) {
     using State = WifiController::State;
     if (scanRunning_) finishScan(nowMs);
 
-    wl_status_t status = WiFi.status();
+    wifi::Status status = wifi::status();
     if (controller_.state() == State::Connecting) {
-        if (status == WL_CONNECTED) {
+        if (status == wifi::Status::Connected) {
             apply(controller_.connected(nowMs));
             startNtp();
-        } else if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+        } else if (status == wifi::Status::Refused || status == wifi::Status::NoNetwork) {
             apply(controller_.disconnected(nowMs));
         }
-    } else if (controller_.state() == State::Connected && status != WL_CONNECTED) {
+    } else if (controller_.state() == State::Connected && status != wifi::Status::Connected) {
         apply(controller_.disconnected(nowMs));
     }
 

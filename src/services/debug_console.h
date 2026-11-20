@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/tcp.h"
+
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
@@ -14,7 +16,6 @@
 #include "settings.h"
 #include "ui/canvas.h"
 
-class NetworkClient;
 
 namespace roro {
 
@@ -55,16 +56,16 @@ class DebugConsole : public Service {
     static void taskEntry(void* self);
     void apply();
     void listen();
-    void serve(::NetworkClient& client);
-    bool authenticate(::NetworkClient& client);
+    void serve(net::TcpClient& client);
+    bool authenticate(net::TcpClient& client);
     // Binary commands, answered on this task: true if `line` was one.
-    bool binaryCommand(::NetworkClient& client, const std::string& line);
+    bool binaryCommand(net::TcpClient& client, const std::string& line);
     // Runs `job` on the storage task (where card access is safe) and waits for it. False if the
     // card isn't mounted, in which case the storage task never runs it.
     bool onStorage(std::function<void()> job);
-    void get(::NetworkClient& client, const std::string& path);
-    void put(::NetworkClient& client, const std::string& args);
-    void screenshot(::NetworkClient& client);
+    void get(net::TcpClient& client, const std::string& path);
+    void put(net::TcpClient& client, const std::string& args);
+    void screenshot(net::TcpClient& client);
 
     WifiService& wifi_;
     StorageService& storage_;

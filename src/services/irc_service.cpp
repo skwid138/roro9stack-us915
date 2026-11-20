@@ -108,17 +108,19 @@ bool IrcService::open() {
     status_ = Status::Connecting;
     IrcConfig settings = draftConfig();  // a snapshot: the UI may apply new settings meanwhile
     bool pinning = settings.tls && settings.allowSelfSigned;
-    conn_ = settings.tls ? static_cast<NetworkClient*>(&tlsClient_) : &plainClient_;
+    conn_ = settings.tls ? static_cast<net::TcpClient*>(&tlsClient_) : &plainClient_;
     if (settings.tls) {
-        tlsClient_.setTimeout(15);  // seconds, for the handshake
+        // Timeouts as before: 30 s to connect and for each read and write, 120 s for the handshake
+        // (TlsClient's, Arduino's defaults: the setTimeout(15) once here was Stream's 15 ms, for
+        // readBytes(), which nothing here calls).
         if (pinning) tlsClient_.setInsecure();
-        else tlsClient_.useBuiltinCACertBundle();
+        else tlsClient_.useCaBundle();
     }
     if (!conn_->connect(settings.host.c_str(), settings.port)) return false;
 
     if (pinning) {
         uint8_t sha[32];
-        if (!tlsClient_.getFingerprintSHA256(sha)) {
+        if (!tlsClient_.fingerprintSha256(sha)) {
             tlsClient_.stop();
             return false;
         }

@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-#include <NetworkClientSecure.h>
+#include "platform/tls.h"
 
 #include <lwip/etharp.h>
 #include <lwip/dns.h>
@@ -244,7 +244,7 @@ void NetTools::Job::runTls() {
     if (net::tlsBlocked(port.host)) return (void)console.printf("tls: %s\n", net::tlsBlockedReason(port.host).c_str());
     std::string shortfall = tlsShortfallNow(kTlsNeedsFree);
     if (!shortfall.empty()) return (void)console.printf("tls: not enough memory (%s): close IRC or a Gemini page\n", shortfall.c_str());
-    NetworkClientSecure tls;
+    net::TlsClient tls;
     tls.setInsecure();
     uint32_t started = nowMs();
     if (!tls.connect(port.host.c_str(), port.port, 8000)) {
@@ -254,7 +254,7 @@ void NetTools::Job::runTls() {
                                     why[0] ? why : "no connection");
     }
     console.printf("tls: %s:%u answered in %lu ms\n", port.host.c_str(), (unsigned)port.port, (unsigned long)(nowMs() - started));
-    const mbedtls_x509_crt* cert = tls.getPeerCertificate();
+    const mbedtls_x509_crt* cert = tls.peerCertificate();
     if (!cert) {
         tls.stop();
         return (void)console.println("tls: it showed no certificate");
@@ -292,7 +292,7 @@ void NetTools::Job::runTls() {
         console.printf("tls: NOT trusted here: %s\n", why.c_str() + 2);
     }
     uint8_t sha[32];
-    if (tls.getFingerprintSHA256(sha)) {
+    if (tls.fingerprintSha256(sha)) {
         char hex[65];
         for (int i = 0; i < 32; i++) std::snprintf(hex + i * 2, 3, "%02x", sha[i]);
         console.printf("tls: sha256 %s\n", hex);

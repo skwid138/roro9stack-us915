@@ -1,0 +1,63 @@
+#pragma once
+
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/net_sockets.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
+
+#include <memory>
+
+#include "platform/tcp.h"
+
+namespace roro::net {
+
+// TLS on mbedTLS over a TcpClient's socket, in the steps Arduino's NetworkClientSecure took (the memory
+// figures of ADR 0006 were measured with them): the socket left non-blocking, the handshake polled,
+// the CA chain freed once it is done. mbedTLS's state is allocated by connect() and freed by stop().
+class TlsClient : public TcpClient {
+   public:
+    static constexpr uint32_t kDefaultTimeoutMs = 30000;     // Arduino's: connecting, then each read and write
+    static constexpr uint32_t kHandshakeTimeoutMs = 120000;  // Arduino's
+
+    TlsClient() = default;
+    ~TlsClient() override;
+
+    // How the server's certificate is checked: against these roots (PEM, kept by the caller), against
+    // ESP-IDF's bundle, or not at all (the caller then pins it: fingerprintSha256()).
+    void setCaCert(const char* pem) { caPem_ = pem, bundle_ = false, insecure_ = false; }
+    void useCaBundle() { caPem_ = nullptr, bundle_ = true, insecure_ = false; }
+    void setInsecure() { caPem_ = nullptr, bundle_ = false, insecure_ = true; }
+
+    bool connect(const char* host, uint16_t port, uint32_t timeoutMs = kDefaultTimeoutMs) override;
+    size_t available() override;
+    int read(uint8_t* buf, size_t len) override;
+    using TcpClient::read;
+    size_t write(const uint8_t* data, size_t len) override;
+    using Out::write;
+    bool connected() override;
+    void stop() override;
+
+    // The last error, as mbedTLS words it; its code (0: none).
+    int lastError(char* text, size_t size) const;
+    const mbedtls_x509_crt* peerCertificate() const;
+    bool fingerprintSha256(uint8_t out[32]) const;
+
+   private:
+    struct State {
+        mbedtls_net_context net;
+        mbedtls_ssl_context ssl;
+        mbedtls_ssl_config config;
+        mbedtls_ctr_drbg_context drbg;
+        mbedtls_entropy_context entropy;
+        mbedtls_x509_crt ca;
+    };
+    int fail(int err);
+    std::unique_ptr<State> state_;
+    const char* caPem_ = nullptr;
+    bool bundle_ = false;
+    bool insecure_ = false;
+    int lastError_ = 0;
+};
+
+}  // namespace roro::net

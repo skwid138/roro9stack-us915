@@ -1,6 +1,6 @@
 #pragma once
 
-#include <NetworkClientSecure.h>
+#include "platform/tls.h"
 
 #include <memory>
 #include <string>
@@ -53,7 +53,7 @@ class HttpsGet {
     int readRaw(uint8_t* into, size_t len);  // from the connection, waiting up to kStallMs
     std::string request(const std::string& host, const std::string& path, const char* accept, const std::string& more, size_t needFree);
 
-    Counted<NetworkClientSecure> tls_;
+    Counted<net::TlsClient> tls_;
     release::HttpHead head_;
     release::ChunkedDecoder chunks_;
     std::unique_ptr<uint8_t[]> raw_;

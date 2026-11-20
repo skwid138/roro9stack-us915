@@ -1,7 +1,6 @@
 #include "update_service.h"
 #include "platform/counted_client.h"
 
-#include <WiFi.h>
 #include <esp_ota_ops.h>
 
 #include <memory>
@@ -40,7 +39,7 @@ constexpr size_t kChunk = 4096;
 
 class NetSource : public UpdateSource {
    public:
-    explicit NetSource(NetworkClient& c) : c_(c) {}
+    explicit NetSource(net::TcpClient& c) : c_(c) {}
     int read(uint8_t* buf, size_t len) override {
         uint32_t since = nowMs();
         while (!c_.available()) {
@@ -56,7 +55,7 @@ class NetSource : public UpdateSource {
     }
 
    private:
-    NetworkClient& c_;
+    net::TcpClient& c_;
 };
 
 class FileSource : public UpdateSource {
@@ -178,7 +177,7 @@ void UpdateService::start() {
         store_.putString("ota_pending", "");
     }
 
-    server_.reset(new NetworkServer(kPort));
+    server_.reset(new net::TcpServer(kPort));
 }
 
 bool UpdateService::spawn() {
@@ -457,9 +456,9 @@ void UpdateService::listen() {
         listening_ = false;
     }
     if (!listening_ || working_ || phase_ != Phase::Idle) return;  // one at a time: the next waits in the backlog
-    NetworkClient client = server_->accept();
+    net::TcpClient client = server_->accept();
     if (!client) return;
-    pushed_.reset(new Counted<NetworkClient>(client, net::User::Updates));
+    pushed_.reset(new Counted<net::TcpClient>(std::move(client), net::User::Updates));
     if (!spawn()) {
         pushed_->stop();
         pushed_.reset();
@@ -486,7 +485,7 @@ void UpdateService::work() {
             continue;
         }
         if (pushed_ && phase_ == Phase::Idle) {
-            std::unique_ptr<NetworkClient> client(std::move(pushed_));
+            std::unique_ptr<net::TcpClient> client(std::move(pushed_));
             client->setNoDelay(true);
             NetSource src(*client);
             install(src, "Wi-Fi");
