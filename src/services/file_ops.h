@@ -1,6 +1,5 @@
 #pragma once
 
-#include <FS.h>
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -12,6 +11,7 @@
 
 #include "file_list.h"
 #include "services/storage_service.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -89,11 +89,11 @@ class FileOps {
     std::string from_, to_;
     bool replace_ = false, sourceIsFolder_ = false, undo_ = false;
     int phase_ = 0;
-    std::vector<fs::File> dirs_;       // the folders being walked, outermost first
+    std::vector<File> dirs_;       // the folders being walked, outermost first
     std::vector<std::string> paths_;   // their paths
     FF_DIR listDir_;                   // List reads the folder straight from FatFs
     bool listOpen_ = false;
-    fs::File in_, out_;                // the file being copied
+    File in_, out_;                // the file being copied
     std::string outPath_;
     uint32_t countBytes_ = 0, startMs_ = 0;
     uint32_t fileBytes_ = 0, fileSize_ = 0;  // copied of the file in hand; its size when opened

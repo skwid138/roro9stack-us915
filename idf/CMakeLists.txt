@@ -43,7 +43,7 @@ project(roro9stack)
 
 # The components PlatformIO builds from source, built as it builds them: return-type is an error; C++20
 # (gnu++2a), where ESP-IDF 5.5 takes gnu++2b.
-foreach(name main roro_lib SD RadioLib M5Cardputer LibSSH-ESP32 wireguard m5stack__m5unified m5stack__m5gfx espressif__arduino-esp32)
+foreach(name main roro_lib RadioLib M5Cardputer LibSSH-ESP32 wireguard m5stack__m5unified m5stack__m5gfx espressif__arduino-esp32)
     idf_component_get_property(lib ${name} COMPONENT_LIB)
     target_compile_options(${lib} PRIVATE -Werror=return-type $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++2a>)
 endforeach()

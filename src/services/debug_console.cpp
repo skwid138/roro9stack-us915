@@ -8,7 +8,6 @@
 #include <esp_flash.h>
 #include <esp_random.h>
 
-#include <SD.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -18,9 +17,9 @@
 #include "sha256.h"
 #include "platform/console.h"
 #include "platform/counted_client.h"
-#include "sd_fault.h"
 #include "version.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -274,7 +273,7 @@ bool DebugConsole::onStorage(std::function<void()> job) { return storage_.runAnd
 
 void DebugConsole::get(NetworkClient& client, const std::string& path) {
     bool ran = onStorage([&]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f || f.isDirectory()) return (void)client.printf("get: error cannot open %s\n", path.c_str());
         size_t size = f.size();
         client.printf("get: data %u\n", (unsigned)size);
@@ -304,9 +303,9 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
         std::string part = r.partPath();
         for (size_t slash = part.find('/', 1); slash != std::string::npos; slash = part.find('/', slash + 1)) {
             std::string dir = part.substr(0, slash);
-            if (!SD.exists(dir.c_str())) SD.mkdir(dir.c_str());
+            if (!card::exists(dir.c_str())) card::mkdir(dir.c_str());
         }
-        File f = SD.open(part.c_str(), FILE_WRITE);
+        File f = card::open(part.c_str(), "w");
         if (!f) return (void)client.print("put: error card not writable\n");
         client.printf("put: ready %u\n", (unsigned)r.size());
         uint8_t buf[1024];
@@ -317,12 +316,12 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                 uint32_t t0 = nowMs();
                 bool ok = f.write(c.data(), c.size()) == c.size();
                 uint32_t took = nowMs() - t0;
-                // Why, from our copy of the SD driver (lib/SD, #21): the step that gave up and what
-                // the card answered. How long it took tells a 500 ms busy timeout from a refusal.
+                // Why (#21): the SD driver's error for the failed write, and how long it took, which tells
+                // a busy timeout from a refusal.
                 if (!ok) {
-                    SdFault sd = sdLastFault();
-                    console.printf("put: write failed at %u after %u ms: SD step %u, answer 0x%02X, status 0x%04X (%u so far)\n",
-                                   (unsigned)r.received(), (unsigned)took, sd.step, sd.token, (unsigned)sd.resp, (unsigned)sd.count);
+                    card::Faults sd = card::faults();
+                    console.printf("put: write failed at %u after %u ms: SD driver error 0x%X (%u so far)\n",
+                                   (unsigned)r.received(), (unsigned)took, (unsigned)sd.lastError, (unsigned)sd.count);
                 }
                 // A card can fail one write and take the next. FATFS keeps a failed file in error,
                 // so: close, cut back to the last good byte, reopen, try again. Earlier chunks may
@@ -332,7 +331,7 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                     console.printf("put: write failed at %u, retry %d\n", (unsigned)r.received(), retry);
                     f.close();
                     delayMs(50 * retry);
-                    f = SD.open(part.c_str(), FILE_READ);
+                    f = card::open(part.c_str(), "r");
                     size_t onCard = f ? f.size() : 0;
                     if (f) f.close();
                     if (onCard < r.received()) {
@@ -340,7 +339,7 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                         break;
                     }
                     truncate(("/sd" + part).c_str(), r.received());
-                    f = SD.open(part.c_str(), FILE_APPEND);
+                    f = card::open(part.c_str(), "a");
                     ok = f && f.size() == r.received() && f.write(c.data(), c.size()) == c.size();
                 }
                 r.chunkWritten(ok, nowMs());
@@ -358,8 +357,8 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
         if (r.state() == S::Verifying) {  // read it back: the received checksum doesn't cover the card
             Sha256 sha;
             uint32_t onCard = 0;
-            f = SD.open(part.c_str(), FILE_READ);
-            bool opened = f;
+            f = card::open(part.c_str(), "r");
+            bool opened = static_cast<bool>(f);
             for (int n; f && (n = f.read(buf, sizeof buf)) > 0; onCard += n) sha.update(buf, n);
             if (f) f.close();
             uint8_t digest[32];
@@ -367,12 +366,12 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
             r.cardChecked(onCard, opened ? digest : nullptr, nowMs());
         }
         if (r.state() == S::Finishing) {
-            if (SD.exists(r.path().c_str())) SD.remove(r.path().c_str());
-            r.finished(SD.rename(part.c_str(), r.path().c_str()));
+            if (card::exists(r.path().c_str())) card::remove(r.path().c_str());
+            r.finished(card::rename(part.c_str(), r.path().c_str()));
         }
         if (r.state() == S::Done) client.printf("put: done %s %u B\n", r.path().c_str(), (unsigned)r.size());
         else {
-            if (!r.partIsWhole()) SD.remove(part.c_str());  // a checked copy whose rename failed is kept
+            if (!r.partIsWhole()) card::remove(part.c_str());  // a checked copy whose rename failed is kept
             client.printf("put: error %s\n", r.error().empty() ? "connection lost" : r.error().c_str());
             // The rest of the file is still on its way: never read it as commands.
             client.flush();

@@ -1,7 +1,6 @@
 #include "services/mesh_service.h"
 
 #include <Arduino.h>
-#include <SD.h>
 #include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -19,6 +18,7 @@
 #include "radio_plan.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -226,7 +226,7 @@ void MeshService::applyChannels() {
 // table holds) are given to the node. A room left out of the table hands over its "since" apart.
 void MeshService::loadNodes(Loaded& loaded, const std::vector<mesh::ChannelSpec>& channels, uint32_t startUtc) {
     std::map<std::string, mesh::NodeRecord> found;
-    File f = SD.open(kNodesFile, FILE_READ);
+    File f = card::open(kNodesFile, "r");
     if (f) {
         std::string line;
         while (f.available()) {
@@ -291,7 +291,7 @@ namespace {
 
 // The lines of a file's last `tail` bytes, in order, to `each`: a conversation's newest messages.
 void readTail(const std::string& path, size_t tail, const std::function<void(const std::string&)>& each) {
-    File f = SD.open(path.c_str(), FILE_READ);
+    File f = card::open(path.c_str(), "r");
     if (!f) return;
     size_t size = f.size();
     bool partial = size > tail;
@@ -331,7 +331,7 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
     // The private conversations most recently written to, as many as are kept in RAM; each named by the
     // node on the card whose key starts as its file's name.
     std::vector<std::pair<time_t, std::string>> files;
-    File dir = loaded.directToo ? SD.open(kFolder) : File();
+    File dir = loaded.directToo ? card::open(kFolder) : File();
     if (dir && dir.isDirectory()) {
         for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
             std::string name = e.name();

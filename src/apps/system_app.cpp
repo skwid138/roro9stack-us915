@@ -2,7 +2,6 @@
 #include "system_app.h"
 
 #include <Arduino.h>
-#include <SD.h>
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -10,7 +9,6 @@
 
 #include "cleanup_plan.h"
 #include "platform/system_info.h"
-#include "sd_fault.h"
 #include "services/gemini_service.h"
 #include "ui/canvas.h"
 #include "ui/fonts.h"
@@ -18,6 +16,7 @@
 #include "ui/widgets.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -160,7 +159,7 @@ void SystemApp::sample(uint32_t nowMs) {
         StorageState card = storage_.state();
         if (card.present)
             out.printf("sd: %s of %s used, %u write faults\n", formatBytes(card.usedBytes).c_str(), formatBytes(card.totalBytes).c_str(),
-                       (unsigned)sdLastFault().count);
+                       (unsigned)card::faults().count);
         else out.println("sd: no card");
         out.printf("radio: %s\n", !radio_.present() ? "none" : radio_.sweeping() ? "sweeping" : radio_.listening() ? "listening" : "asleep");
         const auto& g = gnss_.state();

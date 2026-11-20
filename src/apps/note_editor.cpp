@@ -2,7 +2,6 @@
 #include "note_editor.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <ctime>
 
@@ -15,6 +14,7 @@
 #include "ui/widgets.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -32,7 +32,7 @@ class NoteEditor::Card : public notes::NoteCard {
 
     bool size(const std::string& path, uint32_t& size) override {
         close(path);
-        File f = SD.open(path.c_str(), FILE_READ);
+        File f = card::open(path.c_str(), "r");
         if (!f || f.isDirectory()) return false;
         size = static_cast<uint32_t>(f.size());
         f.close();
@@ -42,7 +42,7 @@ class NoteEditor::Card : public notes::NoteCard {
         if (appendPath_ == path) closeAppend();  // what was appended has to be there to read
         if (readPath_ != path || !read_) {
             closeRead();
-            read_ = SD.open(path.c_str(), FILE_READ);
+            read_ = card::open(path.c_str(), "r");
             if (!read_) return 0;
             readPath_ = path;
         }
@@ -52,7 +52,7 @@ class NoteEditor::Card : public notes::NoteCard {
     }
     bool create(const std::string& path) override {
         close(path);
-        File f = SD.open(path.c_str(), FILE_WRITE);
+        File f = card::open(path.c_str(), "w");
         if (!f) return false;
         f.close();
         return true;
@@ -61,7 +61,7 @@ class NoteEditor::Card : public notes::NoteCard {
         if (readPath_ == path) closeRead();
         if (appendPath_ != path || !append_) {
             closeAppend();
-            append_ = SD.open(path.c_str(), FILE_APPEND);
+            append_ = card::open(path.c_str(), "a");
             if (!append_) return false;
             appendPath_ = path;
         }
@@ -69,11 +69,11 @@ class NoteEditor::Card : public notes::NoteCard {
     }
     bool remove(const std::string& path) override {
         close(path);
-        return SD.remove(path.c_str());
+        return card::remove(path.c_str());
     }
     bool rename(const std::string& from, const std::string& to) override {
         done();
-        return SD.rename(from.c_str(), to.c_str());
+        return card::rename(from.c_str(), to.c_str());
     }
     uint64_t freeBytes() override {
         StorageState s = storage_.state();
@@ -114,7 +114,7 @@ const char* const kNoRoom = "Not enough memory to edit: close IRC or a Gemini pa
 // On the storage task. Reads a file of up to `limit` bytes into a string; false if it can't be
 // read whole.
 bool readWhole(const std::string& path, std::string& into, size_t limit) {
-    File f = SD.open(path.c_str(), FILE_READ);
+    File f = card::open(path.c_str(), "r");
     if (!f) return false;
     size_t size = f.size();
     if (size > limit) {
@@ -145,11 +145,11 @@ std::string NoteEditor::open(const std::string& path) {
         // if there's the memory to look at it now. A bigger note's unfinished saves are in its
         // side file, and the document picks them up by itself.
         std::string tmp = path + ".tmp";
-        File t = SD.open(tmp.c_str(), FILE_READ);
+        File t = card::open(tmp.c_str(), "r");
         size_t tmpSize = t ? t.size() : 0;
         bool hasTmp = static_cast<bool>(t);
         if (t) t.close();
-        bool hasSide = SD.exists((path + ".edit").c_str());
+        bool hasSide = card::exists((path + ".edit").c_str());
         if (hasTmp && !hasSide && tmpSize > 0 && tmpSize <= NoteText::kMaxBytes && sys::largestBlock() >= kRoomWanted + tmpSize) {
             left.reserve(tmpSize);
             if (!readWhole(tmp, left, NoteText::kMaxBytes)) std::string().swap(left);
@@ -158,7 +158,7 @@ std::string NoteEditor::open(const std::string& path) {
         if (!why.empty()) return;
         if (hasTmp && !hasSide && (left.empty() || doc_->windowed() || left == doc_->text().text())) {
             std::string().swap(left);
-            SD.remove(tmp.c_str());
+            card::remove(tmp.c_str());
         }
     });
     if (!ran) why = "No SD card";
@@ -235,13 +235,13 @@ bool NoteEditor::save(bool whole) {
             doc_->journal(why);
             return;
         }
-        if (!SD.exists(folder_.c_str()) && !SD.mkdir(folder_.c_str())) {
+        if (!card::exists(folder_.c_str()) && !card::mkdir(folder_.c_str())) {
             why = "the card refused to make " + folder_;
             return;
         }
         if (fresh) {  // a name nothing has yet: "list (2).txt"
             std::string name = files::baseName(path);
-            for (int n = 2; n < 100 && SD.exists(path.c_str()); n++) path = files::joinPath(folder_, files::copyName(name, n));
+            for (int n = 2; n < 100 && card::exists(path.c_str()); n++) path = files::joinPath(folder_, files::copyName(name, n));
             doc_->setPath(path);
         }
         if (doc_->rewriteStart(why)) percent = doc_->rewriteStep(why);
@@ -309,7 +309,7 @@ bool NoteEditor::onKey(const KeyEvent& e) {
                 else say("That copy is too big to edit");
             } else {
                 std::string tmp = path_ + ".tmp";
-                storage_.runJob([tmp]() { SD.remove(tmp.c_str()); });
+                storage_.runJob([tmp]() { card::remove(tmp.c_str()); });
             }
             std::string().swap(recovered_);
             return true;

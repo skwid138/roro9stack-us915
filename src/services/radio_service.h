@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/out.h"
+#include "platform/radio_hal.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -17,7 +18,6 @@
 
 class Sx1262;  // RadioLib's SX1262, with its status and error commands reachable (radio_service.cpp)
 class Module;
-class ArduinoHal;
 
 namespace roro {
 
@@ -160,7 +160,7 @@ class RadioService : public Service {
     void resizeRing(size_t n);
     static Config meshConfig();
 
-    std::unique_ptr<ArduinoHal> hal_;
+    std::unique_ptr<RadioHal> hal_;
     std::unique_ptr<Module> module_;
     std::unique_ptr<Sx1262> radio_;
     TaskHandle_t task_ = nullptr;

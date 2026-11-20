@@ -2,7 +2,6 @@
 #include "notes_app.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <algorithm>
 #include <cstring>
@@ -13,6 +12,7 @@
 #include "ui/widgets.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -139,7 +139,7 @@ void NotesApp::onFinished(const FileOps::Status& s) {
         storage_.runAndWait([&]() {
             for (auto& name : orphans) {
                 std::string from = joinPath(kFolder, name);
-                SD.rename(from.c_str(), from.substr(0, from.size() - 4).c_str());
+                card::rename(from.c_str(), from.substr(0, from.size() - 4).c_str());
             }
         });
         return reload(selectAfter_);
@@ -165,7 +165,7 @@ void NotesApp::readTitles() {
     titles_.resize(paths.size());
     storage_.runAndWait([&]() {
         for (size_t i = 0; i < paths.size(); i++) {
-            File f = SD.open(paths[i].c_str(), FILE_READ);
+            File f = card::open(paths[i].c_str(), "r");
             if (!f) continue;
             char head[120];
             int n = f.read(reinterpret_cast<uint8_t*>(head), sizeof head);
@@ -210,7 +210,7 @@ bool NotesApp::onKey(const KeyEvent& e) {
             selectAfter_.clear();
             std::string why = ops_.remove(target_, false);
             std::string side = target_ + ".edit";  // a long note's unsaved edits go with it (issue #47)
-            if (why.empty()) storage_.runJob([side]() { SD.remove(side.c_str()); });
+            if (why.empty()) storage_.runJob([side]() { card::remove(side.c_str()); });
             if (why.empty()) wait_ = Wait::Work;
             else say(why);
         }
@@ -235,7 +235,7 @@ bool NotesApp::onNameKey(const KeyEvent& e) {
                 why = ops_.move(target_, false, joinPath(kFolder, name));
                 if (why.empty()) {
                     std::string side = target_ + ".edit", sideTo = joinPath(kFolder, name) + ".edit";
-                    storage_.runJob([side, sideTo]() { SD.rename(side.c_str(), sideTo.c_str()); });
+                    storage_.runJob([side, sideTo]() { card::rename(side.c_str(), sideTo.c_str()); });
                     wait_ = Wait::Work;
                     selectAfter_ = name;
                 }

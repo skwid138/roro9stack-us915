@@ -1,8 +1,5 @@
 #include "storage_service.h"
 
-#include <SD.h>
-#include <ff.h>
-#include <sd_diskio.h>
 #include <sdkconfig.h>
 
 #include <algorithm>
@@ -10,7 +7,7 @@
 #include <memory>
 
 #include "platform/pins.h"
-#include "platform/shared_spi.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -23,7 +20,7 @@ void StorageService::stop() {
     if (!task_) return;
     vTaskDelete(task_);
     task_ = nullptr;
-    if (mounted_) SD.end();
+    if (mounted_) card::unmount();
     mounted_ = false;
 }
 
@@ -193,43 +190,29 @@ void StorageService::loop() {
 }
 
 void StorageService::format() {
-    if (mounted_) SD.end();
+    if (mounted_) card::unmount();
     mounted_ = false;
-
-    bool ok = false;
-    uint8_t pdrv = sdcard_init(pins::kSdCs, &sharedSpi(), kSdHz);
-    if (pdrv != 0xFF) {
-        constexpr size_t kWorkSize = 4096;  // FF_MAX_SS
-        std::unique_ptr<uint8_t[]> work(new uint8_t[kWorkSize]);
-        LBA_t partitions[] = {100, 0};  // one partition, 100 % of the card
-        char drive[3] = {static_cast<char>('0' + pdrv), ':', 0};
-        MKFS_PARM options = {FM_FAT32, 0, 0, 0, 0};
-        ok = f_fdisk(pdrv, partitions, work.get()) == FR_OK &&
-             f_mkfs(drive, &options, work.get(), kWorkSize) == FR_OK;
-        sdcard_uninit(pdrv);
-    }
+    bool ok = card::format(pins::kSdCs, kSdHz);
     bus_.publish(Event::withText(EventType::Notification, ok ? "SD card formatted" : "SD card format failed",
                                  static_cast<int32_t>(ok ? NotificationLevel::Info : NotificationLevel::Warning)));
 }
 
-bool StorageService::mount() {
-    return SD.begin(pins::kSdCs, sharedSpi(), kSdHz, "/sd", 5, false);
-}
+bool StorageService::mount() { return card::mount(pins::kSdCs, kSdHz); }
 
 void StorageService::poll() {
     if (mounted_) {
         // Detect removal: the root can no longer be opened.
-        File root = SD.open("/");
+        File root = card::open("/");
         if (!root) {
-            SD.end();
+            card::unmount();
             mounted_ = false;
         }
     }
     if (!mounted_) mounted_ = mount();
 
     bool present = mounted_;
-    uint64_t total = present ? SD.totalBytes() : 0;
-    uint64_t used = present ? SD.usedBytes() : 0;
+    uint64_t total = present ? card::totalBytes() : 0;
+    uint64_t used = present ? card::usedBytes() : 0;
 
     lock();
     monitor_.update(present, total, used);
@@ -251,7 +234,7 @@ void StorageService::writePending() {
     for (auto& p : batch) {
         if (p.path != openPath) {
             if (file) file.close();
-            file = SD.open(p.path.c_str(), FILE_APPEND, true);  // true: create missing folders
+            file = card::open(p.path.c_str(), "a", true);  // true: create missing folders
             openPath = p.path;
         }
         if (file) {
@@ -276,7 +259,7 @@ void StorageService::list() {
     for (auto& category : kCleanupCategories) {
         std::vector<StoredFile> files;
         if (mounted_) {
-            File dir = SD.open(category.folder);
+            File dir = card::open(category.folder);
             if (dir && dir.isDirectory()) walk(dir, files);
         }
         result.push_back(std::move(files));
@@ -292,10 +275,10 @@ void StorageService::remove(const std::vector<std::string>& paths) {
     uint64_t freed = 0;
     int failed = 0;
     for (auto& p : paths) {
-        File f = SD.open(p.c_str());
+        File f = card::open(p.c_str());
         uint64_t size = f ? f.size() : 0;
         if (f) f.close();
-        if (SD.remove(p.c_str())) freed += size;
+        if (card::remove(p.c_str())) freed += size;
         else failed++;
     }
     std::string text = "Freed " + formatBytes(freed) + (failed ? " (" + std::to_string(failed) + " failed)" : "");

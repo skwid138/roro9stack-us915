@@ -1,7 +1,6 @@
 #include "update_service.h"
 #include "platform/counted_client.h"
 
-#include <SD.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 
@@ -20,6 +19,7 @@
 #include "update_parser.h"
 #include "version.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -295,7 +295,7 @@ void UpdateService::install(UpdateSource& source, const char* via) {
 void UpdateService::installFromSd(const std::string& path) {
     if (phase_ != Phase::Idle) return;
     storage_.runJob([this, path]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f) {
             notify("Can't open " + path, NotificationLevel::Warning);
             return;

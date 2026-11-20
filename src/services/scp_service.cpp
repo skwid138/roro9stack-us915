@@ -1,7 +1,6 @@
 #include "services/scp_service.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <algorithm>
 
@@ -10,6 +9,7 @@
 #include "platform/libssh_util.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -45,7 +45,7 @@ std::string ScpService::start(const term::ScpArgs& args, bool sshOpen) {
     if (!args.upload) {
         if (std::string why = files_.whyReadOnly(args.local, false); !why.empty()) return why;
         bool exists = false;
-        if (!storage_.runAndWait([&]() { exists = SD.exists(args.local.c_str()); })) return "The card isn't answering";
+        if (!storage_.runAndWait([&]() { exists = card::exists(args.local.c_str()); })) return "The card isn't answering";
         if (exists && !args.replace) return args.local + " exists already: scp -f replaces it";
     }
     auto* job = new Job{this, console.origin(), args, key, term::SshKnownHosts(settings_.getString(Setting::SshKnown)).fingerprintOf(args.target.hostPort())};
@@ -165,7 +165,7 @@ void ScpService::Job::upload(ssh_session s) {
     File f;
     size_t size = 0;
     bool opened = onCard([&]() {
-        f = SD.open(args.local.c_str());
+        f = card::open(args.local.c_str());
         if (f && !f.isDirectory()) size = f.size();
         else if (f) f.close();
     });
@@ -237,9 +237,9 @@ void ScpService::Job::download(ssh_session s) {
         bool opened = false;
         onCard([&]() {
             size_t slash = args.local.rfind('/');
-            if (slash > 0 && !SD.exists(args.local.substr(0, slash).c_str())) SD.mkdir(args.local.substr(0, slash).c_str());
-            if (SD.exists(part.c_str())) SD.remove(part.c_str());
-            f = SD.open(part.c_str(), FILE_WRITE);
+            if (slash > 0 && !card::exists(args.local.substr(0, slash).c_str())) card::mkdir(args.local.substr(0, slash).c_str());
+            if (card::exists(part.c_str())) card::remove(part.c_str());
+            f = card::open(part.c_str(), "w");
             opened = static_cast<bool>(f);
         });
         if (!opened) console.printf("scp: error cannot write %s\n", args.local.c_str());
@@ -271,16 +271,16 @@ void ScpService::Job::download(ssh_session s) {
         if (f) f.close();
         // close() flushes the last piece and doesn't say whether the card took it: the size does.
         if (ok) {
-            File check = SD.open(part.c_str(), FILE_READ);
+            File check = card::open(part.c_str(), "r");
             kept = check ? check.size() : 0;
             if (check) check.close();
             if (kept != got) ok = false, cut = true;  // said below, on this task, so that it reaches the Shell
         }
         if (ok) {
-            if (SD.exists(args.local.c_str())) SD.remove(args.local.c_str());
-            renamed = SD.rename(part.c_str(), args.local.c_str());
-        } else if (SD.exists(part.c_str())) {
-            SD.remove(part.c_str());
+            if (card::exists(args.local.c_str())) card::remove(args.local.c_str());
+            renamed = card::rename(part.c_str(), args.local.c_str());
+        } else if (card::exists(part.c_str())) {
+            card::remove(part.c_str());
         }
     });
     // Not run: nothing was closed, measured or renamed. The card's task closes it and removes the
@@ -290,7 +290,7 @@ void ScpService::Job::download(ssh_session s) {
         f = File();
         owner->storage_.runJob([held, part]() mutable {
             if (held) held.close();
-            SD.remove(part.c_str());
+            card::remove(part.c_str());
         });
         if (!unanswered) console.println("scp: error the card isn't answering");  // said once
     } else if (cut) {

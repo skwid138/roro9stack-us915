@@ -10,7 +10,6 @@
 #include "sweep_view.h"
 #include "platform/console.h"
 #include "platform/pins.h"
-#include "platform/shared_spi.h"
 #include "platform/clock.h"
 
 // RadioLib keeps the chip's GetStatus and GetDeviceErrors protected: what a failed transmission
@@ -63,8 +62,8 @@ RadioService::Config RadioService::meshConfig() {
 void RadioService::start() {
     instance_ = this;
     expander_ = antennaOn();
-    // SPI transactions take the bus lock the SD card uses; the HAL doesn't re-begin the bus.
-    hal_.reset(new ArduinoHal(sharedSpi(), SPISettings(8000000, MSBFIRST, SPI_MODE0)));
+    // Each SPI transaction takes the bus the card shares (platform/spi_bus.h) for itself.
+    hal_.reset(new RadioHal());
     module_.reset(new Module(hal_.get(), pins::kLoraCs, pins::kLoraIrq, pins::kLoraReset, pins::kLoraBusy));
     radio_.reset(new Sx1262(module_.get()));
     // Above the main loop and the other Services' tasks, so a packet is read before the next.

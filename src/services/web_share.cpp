@@ -1,7 +1,6 @@
 #include "services/web_share.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <esp_http_server.h>
 #include <esp_random.h>
@@ -13,6 +12,7 @@
 #include "platform/console.h"
 #include "services/web_share_page.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -90,7 +90,7 @@ esp_err_t list(httpd_req_t* req) {
     WebShare& share = shareOf(req);
     std::string json, why;
     bool ran = share.storage().runAndWait([&]() {
-        File dir = SD.open(path.c_str());
+        File dir = card::open(path.c_str());
         if (!dir || !dir.isDirectory()) {
             why = "No such folder";
             return;
@@ -126,7 +126,7 @@ esp_err_t download(httpd_req_t* req) {
     if (!piece) return reply(req, "503 Service Unavailable", "Not enough memory");
     bool found = false;
     if (!share.storage().runAndWait([&]() {
-            *file = SD.open(path.c_str(), FILE_READ);
+            *file = card::open(path.c_str(), "r");
             found = *file && !file->isDirectory();
             if (*file && !found) file->close();
         }))
@@ -170,7 +170,7 @@ esp_err_t upload(httpd_req_t* req) {
     const char* status = nullptr;
     size_t total = req->content_len;
     bool ran = share.storage().runAndWait([&]() {
-        File parent = SD.open(files::parentOf(path).c_str());
+        File parent = card::open(files::parentOf(path).c_str());
         bool folder = parent && parent.isDirectory();
         if (parent) parent.close();
         if (!folder) {
@@ -178,8 +178,8 @@ esp_err_t upload(httpd_req_t* req) {
             why = "No such folder";
             return;
         }
-        if (SD.exists(path.c_str())) {
-            File there = SD.open(path.c_str());
+        if (card::exists(path.c_str())) {
+            File there = card::open(path.c_str());
             bool isFolder = there && there.isDirectory();
             if (there) there.close();
             std::string readOnly = isFolder ? "A folder has that name" : mayReplace ? share.ops().whyReadOnly(path, false) : "";
@@ -200,7 +200,7 @@ esp_err_t upload(httpd_req_t* req) {
             why = "Not enough room on the card";
             return;
         }
-        *file = SD.open(part.c_str(), FILE_WRITE);
+        *file = card::open(part.c_str(), "w");
         if (!*file) {
             status = "500 Internal Server Error";
             why = "The card refused to make the file";
@@ -227,17 +227,17 @@ esp_err_t upload(httpd_req_t* req) {
         file->close();
         // close() flushes the last piece and doesn't say whether the card took it: the size does.
         if (whole) {
-            File check = SD.open(part.c_str(), FILE_READ);
+            File check = card::open(part.c_str(), "r");
             onCard = check ? check.size() : 0;
             if (check) check.close();
             whole = onCard == got;
         }
         if (whole) {
-            if (SD.exists(path.c_str())) SD.remove(path.c_str());
-            placed = SD.rename(part.c_str(), path.c_str());
+            if (card::exists(path.c_str())) card::remove(path.c_str());
+            placed = card::rename(part.c_str(), path.c_str());
         }
         // A whole copy whose rename failed is kept: the file it replaces may be gone already.
-        if (!whole) SD.remove(part.c_str());
+        if (!whole) card::remove(part.c_str());
     });
     if (placed) {
         share.note("received", path);
@@ -248,7 +248,7 @@ esp_err_t upload(httpd_req_t* req) {
     if (!closed) {
         share.storage().runJob([file, part]() {
             file->close();
-            SD.remove(part.c_str());
+            card::remove(part.c_str());
         });
         if (got < total) return ESP_FAIL;
         return reply(req, "503 Service Unavailable", "The card isn't answering");
@@ -267,7 +267,7 @@ esp_err_t remove(httpd_req_t* req) {
     std::string why;
     const char* status = "403 Forbidden";
     bool ran = share.storage().runAndWait([&]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f) {
             status = "404 Not Found";
             why = "It isn't there";
@@ -277,7 +277,7 @@ esp_err_t remove(httpd_req_t* req) {
         f.close();
         why = share.ops().whyReadOnly(path, folder);
         if (!why.empty()) return;
-        if (folder ? !SD.rmdir(path.c_str()) : !SD.remove(path.c_str())) why = folder ? "That folder isn't empty: delete what is in it first" : "The card refused";
+        if (folder ? !card::rmdir(path.c_str()) : !card::remove(path.c_str())) why = folder ? "That folder isn't empty: delete what is in it first" : "The card refused";
     });
     if (!ran) return noCard(req);
     if (!why.empty()) return reply(req, status, why);
@@ -292,8 +292,8 @@ esp_err_t makeFolder(httpd_req_t* req) {
     std::string why = files::checkName(files::baseName(path));
     if (!why.empty()) return reply(req, "400 Bad Request", why);
     bool ran = share.storage().runAndWait([&]() {
-        if (SD.exists(path.c_str())) why = "It is there already";
-        else if (!SD.mkdir(path.c_str())) why = "The card refused";
+        if (card::exists(path.c_str())) why = "It is there already";
+        else if (!card::mkdir(path.c_str())) why = "The card refused";
     });
     if (!ran) return noCard(req);
     if (!why.empty()) return reply(req, "409 Conflict", why);

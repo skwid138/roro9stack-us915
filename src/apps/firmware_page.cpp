@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "firmware_page.h"
 
-#include <SD.h>
 
 #include <algorithm>
 
@@ -13,6 +12,7 @@
 #include "update_check.h"
 #include "version.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -37,7 +37,7 @@ void FirmwarePage::enter() {
     list_.setCount(kFixed);
     storage_.runJob([this]() {
         std::vector<std::string> found;
-        File dir = SD.open(kUpdatesFolder);
+        File dir = card::open(kUpdatesFolder);
         if (dir && dir.isDirectory())
             for (File f = dir.openNextFile(); f; f = dir.openNextFile())
                 if (!f.isDirectory() && endsWith(f.name(), ".ota")) found.push_back(std::string(kUpdatesFolder) + "/" + f.name());

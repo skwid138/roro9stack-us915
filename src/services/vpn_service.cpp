@@ -1,7 +1,6 @@
 #include "services/vpn_service.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <esp_wireguard.h>
 #include <lwip/dns.h>
@@ -10,6 +9,7 @@
 #include "ipv4.h"
 #include "platform/console.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -80,7 +80,7 @@ std::string VpnService::import(const std::string& confText) {
 std::string VpnService::importFile(StorageService& storage, const std::string& path) {
     std::string text, why;
     bool ran = storage.runAndWait([&]() {
-        File f = SD.open(path.c_str(), FILE_READ);
+        File f = card::open(path.c_str(), "r");
         if (!f || f.isDirectory()) {
             why = "there is no " + path;
             return;

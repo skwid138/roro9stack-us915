@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 #include <M5Unified.h>
-#include <SD.h>
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +15,7 @@
 #include "ui/theme.h"
 #include "ui/widgets.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -185,7 +185,7 @@ void GnssApp::loadPlaces() {
     if (placesLoaded_ || !storage_.state().present) return;
     std::string text;
     bool ran = storage_.runAndWait([&]() {
-        File f = SD.open(kPlacesPath, FILE_READ);
+        File f = card::open(kPlacesPath, "r");
         if (!f) return;
         size_t size = std::min<size_t>(f.size(), 16 * 1024);
         text.resize(size);
@@ -201,8 +201,8 @@ void GnssApp::loadPlaces() {
 void GnssApp::savePlaces() {
     std::string text = placesGpx(places_);
     storage_.runJob([text]() {
-        if (!SD.exists("/gnss")) SD.mkdir("/gnss");
-        File f = SD.open(kPlacesPath, FILE_WRITE);
+        if (!card::exists("/gnss")) card::mkdir("/gnss");
+        File f = card::open(kPlacesPath, "w");
         if (!f) return;
         f.write(reinterpret_cast<const uint8_t*>(text.data()), text.size());
         f.close();

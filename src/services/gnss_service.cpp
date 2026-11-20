@@ -1,6 +1,5 @@
 #include "services/gnss_service.h"
 
-#include <SD.h>
 #include <driver/uart.h>
 
 #include <algorithm>
@@ -8,6 +7,7 @@
 
 #include "platform/console.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -151,7 +151,7 @@ void GnssService::recordPoint(uint32_t nowMs) {
 
 // A Track cut short by a power loss or a crash has no footer: GPX readers refuse it. Close it.
 void GnssService::closeUnfinishedTracks() {
-    File dir = SD.open("/gnss/tracks");
+    File dir = card::open("/gnss/tracks");
     if (!dir || !dir.isDirectory()) return;
     int closed = 0;
     for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
@@ -163,7 +163,7 @@ void GnssService::closeUnfinishedTracks() {
         f.read(reinterpret_cast<uint8_t*>(tail), sizeof tail - 1);
         f.close();
         if (gnss::gpx::finished(tail)) continue;
-        File out = SD.open(("/gnss/tracks/" + name).c_str(), FILE_APPEND);
+        File out = card::open(("/gnss/tracks/" + name).c_str(), "a");
         if (out) {
             out.print(("\n" + gnss::gpx::footer() + "\n").c_str());
             out.close();

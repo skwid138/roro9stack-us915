@@ -1,13 +1,13 @@
 #include "services/file_ops.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <ctime>
 #include <memory>
 
 #include "file_names.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -16,11 +16,6 @@ using files::joinPath;
 using files::parentOf;
 
 namespace {
-// The FatFs drive the card is mounted as: SDFS keeps it to itself.
-struct SdDrive : fs::SDFS {
-    static uint8_t of(fs::SDFS& sd) { return sd.*(&SdDrive::_pdrv); }
-};
-
 // A FAT date and time (local, as the firmware wrote them) as Unix time; 0 if there's none.
 uint32_t fatTime(uint16_t date, uint16_t time) {
     if (date == 0) return 0;
@@ -78,7 +73,7 @@ bool FileOps::isFolder(const std::string& path, bool& exists) {
     bool folder = false;
     exists = false;
     storage_.runAndWait([&]() {
-        fs::File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         exists = static_cast<bool>(f);
         folder = f && f.isDirectory();
     });
@@ -209,7 +204,7 @@ void FileOps::finish() {
 }
 
 bool FileOps::enter(const std::string& path) {
-    fs::File d = SD.open(path.c_str());
+    File d = card::open(path.c_str());
     if (!d || !d.isDirectory()) return false;
     dirs_.push_back(d);
     paths_.push_back(path);
@@ -226,11 +221,11 @@ void FileOps::slice() {
         case Op::Copy: over = sliceCopy(); break;
         case Op::Delete: over = sliceDelete(); break;
         case Op::Move: {
-            bool there = SD.exists(to_.c_str());
+            bool there = card::exists(to_.c_str());
             // Only once something is there is a firmware folder in the way (move() asked the rest):
             // an empty /ssh would go with the remove below.
             std::string why = there ? files::whyReadOnly(to_, {}) : "";
-            if (!SD.exists(from_.c_str())) fail("It isn't there any more");
+            if (!card::exists(from_.c_str())) fail("It isn't there any more");
             else if (there && !replace_) {
                 Guard g(lock_);
                 status_.exists = true;
@@ -238,15 +233,15 @@ void FileOps::slice() {
             } else if (!why.empty()) {
                 fail(why);
             } else {
-                if (there) SD.remove(to_.c_str());  // a file: a folder in the way makes the rename fail
-                if (!SD.rename(from_.c_str(), to_.c_str())) fail("The card refused to move it");
+                if (there) card::remove(to_.c_str());  // a file: a folder in the way makes the rename fail
+                if (!card::rename(from_.c_str(), to_.c_str())) fail("The card refused to move it");
                 else files_ = 1;
             }
             break;
         }
         case Op::MakeFolder:
-            if (SD.exists(from_.c_str())) fail(baseName(from_) + " exists already");
-            else if (!SD.mkdir(from_.c_str())) fail("The card refused to make the folder");
+            if (card::exists(from_.c_str())) fail(baseName(from_) + " exists already");
+            else if (!card::mkdir(from_.c_str())) fail("The card refused to make the folder");
             break;
         default: break;
     }
@@ -261,8 +256,9 @@ bool FileOps::sliceList() {
     if (phase_ == 0) {
         Guard g(lock_);
         listing_.clear();
-        std::string path = std::string(1, static_cast<char>('0' + SdDrive::of(SD))) + ":" + from_;
-        if (f_opendir(&listDir_, path.c_str()) != FR_OK) {
+        int drive = card::drive();
+        std::string path = std::string(1, static_cast<char>('0' + drive)) + ":" + from_;
+        if (drive < 0 || f_opendir(&listDir_, path.c_str()) != FR_OK) {
             status_.error = from_ + " isn't a folder";
             return true;
         }
@@ -285,7 +281,7 @@ bool FileOps::sliceCount() {
     uint32_t t0 = nowMs();
     if (phase_ == 0) {
         phase_ = 1;
-        fs::File f = SD.open(from_.c_str());
+        File f = card::open(from_.c_str());
         if (!f) {
             fail("It isn't there any more");
             return true;
@@ -300,7 +296,7 @@ bool FileOps::sliceCount() {
     }
     while (!dirs_.empty() && nowMs() - t0 < kSliceMs) {
         if (cancel_) return true;
-        fs::File f = dirs_.back().openNextFile();
+        File f = dirs_.back().openNextFile();
         if (!f) {
             dirs_.back().close();
             dirs_.pop_back();
@@ -323,7 +319,7 @@ bool FileOps::sliceDelete() {
     uint32_t t0 = nowMs();
     if (phase_ == 0) {
         phase_ = 1;
-        fs::File f = SD.open(from_.c_str());
+        File f = card::open(from_.c_str());
         if (!f) {
             if (!undo_) fail("It isn't there any more");
             return true;
@@ -331,7 +327,7 @@ bool FileOps::sliceDelete() {
         bool folder = f.isDirectory();
         f.close();
         if (!folder) {
-            if (!SD.remove(from_.c_str())) fail("The card refused to delete it");
+            if (!card::remove(from_.c_str())) fail("The card refused to delete it");
             else if (!undo_) files_ = 1;
             return true;
         }
@@ -339,13 +335,13 @@ bool FileOps::sliceDelete() {
     }
     while (!dirs_.empty() && nowMs() - t0 < kSliceMs) {
         if (cancel_ && !undo_) return true;  // what's deleted stays deleted
-        fs::File f = dirs_.back().openNextFile();
+        File f = dirs_.back().openNextFile();
         if (!f) {
             std::string done = paths_.back();
             dirs_.back().close();
             dirs_.pop_back();
             paths_.pop_back();
-            if (!SD.rmdir(done.c_str())) {
+            if (!card::rmdir(done.c_str())) {
                 fail("The card refused to delete " + baseName(done));
                 return true;
             }
@@ -359,7 +355,7 @@ bool FileOps::sliceDelete() {
         } else {
             std::string path = joinPath(paths_.back(), f.name());
             f.close();
-            if (!SD.remove(path.c_str())) {
+            if (!card::remove(path.c_str())) {
                 fail("The card refused to delete " + baseName(path));
                 return true;
             }
@@ -390,7 +386,7 @@ bool FileOps::sliceCopy() {
             fail("Not enough room on the card");
             return true;
         }
-        if (SD.exists(to_.c_str())) {
+        if (card::exists(to_.c_str())) {
             if (!replace_) {
                 Guard g(lock_);
                 status_.exists = true;
@@ -406,17 +402,17 @@ bool FileOps::sliceCopy() {
                 fail(why);
                 return true;
             }
-            SD.remove(to_.c_str());
+            card::remove(to_.c_str());
         }
         if (sourceIsFolder_) {
-            if (!SD.mkdir(to_.c_str()) || !enter(from_)) {
+            if (!card::mkdir(to_.c_str()) || !enter(from_)) {
                 fail("The card refused to make the folder");
                 return true;
             }
         } else {
-            in_ = SD.open(from_.c_str(), FILE_READ);
+            in_ = card::open(from_.c_str(), "r");
             outPath_ = to_;
-            out_ = SD.open(outPath_.c_str(), FILE_WRITE);
+            out_ = card::open(outPath_.c_str(), "w");
             fileBytes_ = 0;
             fileSize_ = in_ ? static_cast<uint32_t>(in_.size()) : 0;
             if (!in_ || !out_) {
@@ -450,7 +446,7 @@ bool FileOps::sliceCopy() {
                 in_.close();
                 out_.close();
                 // Q133: the sizes are compared. A Log that grew meanwhile is copied as far as it went.
-                fs::File check = SD.open(outPath_.c_str(), FILE_READ);
+                File check = card::open(outPath_.c_str(), "r");
                 bool same = check && static_cast<uint32_t>(check.size()) == fileBytes_ && fileBytes_ >= fileSize_;
                 if (check) check.close();
                 if (!same) {
@@ -462,7 +458,7 @@ bool FileOps::sliceCopy() {
                 continue;
             }
             if (dirs_.empty()) return true;  // a single file, or the whole folder: done
-            fs::File f = dirs_.back().openNextFile();
+            File f = dirs_.back().openNextFile();
             // The copy sits where the original does, relative to the two roots.
             auto target = [&](const std::string& source) { return to_ + source.substr(from_.size()); };
             if (!f) {
@@ -472,7 +468,7 @@ bool FileOps::sliceCopy() {
             } else if (f.isDirectory()) {
                 std::string sub = joinPath(paths_.back(), f.name());
                 f.close();
-                if (!SD.mkdir(target(sub).c_str()) || !enter(sub)) {
+                if (!card::mkdir(target(sub).c_str()) || !enter(sub)) {
                     fail("The card refused to make " + baseName(sub));
                     phase_ = 4;
                     return false;
@@ -480,9 +476,9 @@ bool FileOps::sliceCopy() {
             } else {
                 std::string source = joinPath(paths_.back(), f.name());
                 f.close();
-                in_ = SD.open(source.c_str(), FILE_READ);
+                in_ = card::open(source.c_str(), "r");
                 outPath_ = target(source);
-                out_ = SD.open(outPath_.c_str(), FILE_WRITE);
+                out_ = card::open(outPath_.c_str(), "w");
                 fileBytes_ = 0;
                 fileSize_ = in_ ? static_cast<uint32_t>(in_.size()) : 0;
                 if (!in_ || !out_) {

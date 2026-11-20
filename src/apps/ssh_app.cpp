@@ -2,7 +2,6 @@
 
 #include <Arduino.h>
 #include <algorithm>
-#include <SD.h>
 
 #include "app_keys.h"
 #include "text_wrap.h"
@@ -10,6 +9,7 @@
 #include "ui/theme.h"
 #include "ui/widgets.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -119,8 +119,8 @@ void SshApp::setFont(int index) {
 void SshApp::writePublicKey() {
     std::string line = ssh_.publicKey() + "\n";
     storage_.runJob([line]() {
-        if (!SD.exists("/ssh")) SD.mkdir("/ssh");
-        File f = SD.open(kPublicKeyPath, FILE_WRITE);
+        if (!card::exists("/ssh")) card::mkdir("/ssh");
+        File f = card::open(kPublicKeyPath, "w");
         if (f) {
             f.write(reinterpret_cast<const uint8_t*>(line.data()), line.size());
             f.close();

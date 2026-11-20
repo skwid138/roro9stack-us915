@@ -1,7 +1,6 @@
 #include "image_pane.h"
 
 #include <Arduino.h>
-#include <SD.h>
 
 #include <atomic>
 #include <cstring>
@@ -17,6 +16,7 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -87,7 +87,7 @@ uint32_t jpegBlock(void* job, void* bitmap, JRECT* rect) {
 // On the storage task.
 void ImagePane::Job::run() {
     uint32_t started = nowMs();
-    File f = SD.open(path.c_str(), FILE_READ);
+    File f = card::open(path.c_str(), "r");
     if (!f) {
         why = "The card refused to open it";
         done = true;
@@ -156,7 +156,7 @@ std::string ImagePane::open(const std::string& path, uint32_t size) {
     files::ImageInfo info;
     uint32_t shotAt = 0;
     bool ran = storage_.runAndWait([&]() {
-        File f = SD.open(path.c_str(), FILE_READ);
+        File f = card::open(path.c_str(), "r");
         if (!f) {
             why = "The card refused to open it";
             return;

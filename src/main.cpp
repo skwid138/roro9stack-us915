@@ -1,6 +1,5 @@
 // roro9stack firmware entry point: wires Services, Apps and the UI loop together.
 #include <M5Cardputer.h>
-#include <SD.h>
 
 
 #include <deque>
@@ -45,7 +44,6 @@
 #include "platform/nvs_store.h"
 #include "platform/system_info.h"
 #include "sd_card_id.h"
-#include "sd_fault.h"
 #include "service_manager.h"
 #include "platform/identity.h"
 #include "file_names.h"
@@ -78,6 +76,7 @@
 #include "version.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "platform/card.h"
 
 using namespace roro;
 
@@ -408,9 +407,9 @@ static void startUpload(const std::string& args) {
     uploadJob([part]() {
         for (size_t slash = part.find('/', 1); slash != std::string::npos; slash = part.find('/', slash + 1)) {
             std::string dir = part.substr(0, slash);
-            if (!SD.exists(dir.c_str()) && !SD.mkdir(dir.c_str())) return false;
+            if (!card::exists(dir.c_str()) && !card::mkdir(dir.c_str())) return false;
         }
-        if (SD.exists(part.c_str())) SD.remove(part.c_str());
+        if (card::exists(part.c_str())) card::remove(part.c_str());
         return true;
     });
 }
@@ -465,7 +464,7 @@ static void uploadStep() {
         // Reported even if a job never came back (no card: the storage task drops it).
         usb::out().printf("sd put: error %s\n", upload.error().c_str());
         // A checked copy whose rename failed is kept: the file it replaces may be gone already.
-        if (!upload.partIsWhole()) storageService->runJob([part]() { SD.remove(part.c_str()); });
+        if (!upload.partIsWhole()) storageService->runJob([part]() { card::remove(part.c_str()); });
         upload.reset();
         uploadCheck.reset();
         uploadJobRunning = false;
@@ -476,7 +475,7 @@ static void uploadStep() {
         auto chunk = std::make_shared<std::vector<uint8_t>>(upload.chunk());
         uint32_t before = upload.received();
         uploadJob([chunk, part, before]() {
-            File f = SD.open(part.c_str(), FILE_APPEND);
+            card::File f = card::open(part.c_str(), "a");
             if (!f) return kUploadFailed;
             // A write goes into a buffer that close() flushes, and a failed flush isn't reported:
             // the size the card holds is how a lost chunk shows.
@@ -493,7 +492,7 @@ static void uploadStep() {
         auto check = uploadCheck;
         uint32_t size = upload.size();
         uploadJob([check, part, size]() {
-            File f = SD.open(part.c_str(), FILE_READ);
+            card::File f = card::open(part.c_str(), "r");
             if (!f) return kUploadFailed;
             check->onCard = static_cast<uint32_t>(f.size());
             bool ok = true;
@@ -517,8 +516,8 @@ static void uploadStep() {
     } else if (upload.state() == S::Finishing) {
         // The read-back just checked the size and every byte; nothing writes the .part since.
         uploadJob([path, part]() {
-            if (SD.exists(path.c_str())) SD.remove(path.c_str());
-            return SD.rename(part.c_str(), path.c_str());
+            if (card::exists(path.c_str())) card::remove(path.c_str());
+            return card::rename(part.c_str(), path.c_str());
         });
     } else if (upload.state() == S::Done) {
         usb::out().printf("sd put: done %s %u B\n", path.c_str(), (unsigned)upload.size());
@@ -587,10 +586,10 @@ static std::vector<std::string> expandGlob(const std::string& path, bool& more) 
     more = false;
     if (!files::splitGlob(path, folder, pattern) || !storageService->state().present) return out;
     storageService->runAndWait([&]() {
-        File dir = SD.open(folder.c_str());
+        card::File dir = card::open(folder.c_str());
         if (!dir || !dir.isDirectory()) return;
         int seen = 0;
-        for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
             if (++seen > 2000 || out.size() > kMaxGlob) {
                 more = true;
                 break;
@@ -862,8 +861,8 @@ static void saveScreenshot() {
         const uint8_t* pixels = static_cast<const uint8_t*>(frame.getBuffer());
         int w = frame.width(), h = frame.height();
         if (!pixels) return (void)console.println("screenshot: error no frame");
-        if (!SD.exists("/screenshots")) SD.mkdir("/screenshots");
-        File f = SD.open(path.c_str(), FILE_WRITE);
+        if (!card::exists("/screenshots")) card::mkdir("/screenshots");
+        card::File f = card::open(path.c_str(), "w");
         if (!f) return (void)console.printf("screenshot: error the card refused to make %s\n", path.c_str());
         png::Rgb332Writer writer(w, h, [&f](const uint8_t* data, size_t len) { return f.write(data, len) == len; });
         bool ok = writer.begin();
@@ -871,7 +870,7 @@ static void saveScreenshot() {
         ok = ok && writer.end();
         f.close();
         if (!ok) {
-            SD.remove(path.c_str());
+            card::remove(path.c_str());
             return (void)console.println("screenshot: error the card refused a write");
         }
         console.printf("screenshot: saved %s (%u bytes)\n", path.c_str(), (unsigned)png::Rgb332Writer::fileSize(w, h));
@@ -1139,7 +1138,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
     if (line == "info") {
         system_info::printSystem(console);
         console.printf("wifi: %s, ip %s, rssi %d | sd: %s, %u write faults\n", wifi->ssid().c_str(), wifi->ip().c_str(),
-                       wifi->rssi(), storageService->state().present ? "present" : "none", (unsigned)sdLastFault().count);
+                       wifi->rssi(), storageService->state().present ? "present" : "none", (unsigned)card::faults().count);
         if (apps) console.printf("app: %s%s\n", apps->foregroundTitle() ? apps->foregroundTitle() : "Launcher", apps->help().isOpen() ? " (the help panel is open)" : "");
         console.printf("update: %s | debug console: %s\n", update->onProbation() ? "on probation" : "confirmed",
                        !debugConsole->on() ? "off" : debugConsole->clientConnected() ? "on, a client connected" : "on");
@@ -1187,9 +1186,9 @@ static void runCommand(std::string line, bool fromSerial = false) {
         Console::Origin from = console.origin();
         storageService->runJob([path, pattern, asked, from]() {  // card access stays on the storage task
             Console::As as(from);
-            File dir = SD.open(path.c_str());
+            card::File dir = card::open(path.c_str());
             if (!dir || !dir.isDirectory()) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
-            for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+            for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
                 if (!pattern.empty() && !files::globMatch(pattern, f.name())) continue;
                 console.printf("%10u  %-16s  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(),
                                files::formatStamp(static_cast<uint32_t>(f.getLastWrite())).c_str(), f.name(), f.isDirectory() ? "/" : "");
@@ -1209,7 +1208,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
             for (int i = 1; i <= count; i++) {
                 char name[24];
                 snprintf(name, sizeof name, "file-%04d.txt", i);
-                File f = SD.open(files::joinPath(folder, name).c_str(), FILE_WRITE);
+                card::File f = card::open(files::joinPath(folder, name).c_str(), "w");
                 if (!f) break;
                 f.printf("file %d\n", i);
                 f.close();
@@ -1524,7 +1523,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
     }
     if (line.starts_with("cat ")) {
         std::string path = text::sub(line, 4).c_str();
-        File f = SD.open(path.c_str());
+        card::File f = card::open(path.c_str());
         if (!f) console.printf("cat: cannot open %s\n", path.c_str());
         else {
             console.printf("--- %s (%u B) ---\n", path.c_str(), (unsigned)f.size());
@@ -1541,9 +1540,9 @@ static void runCommand(std::string line, bool fromSerial = false) {
         storageService->runJob([from]() {
             Console::As as(from);
             uint8_t cid[16];
-            const char* type = SD.cardType() == CARD_SDHC ? "SDHC/SDXC" : SD.cardType() == CARD_SD ? "SDSC" : "MMC or unknown";
-            if (!sdReadCid(cid)) return (void)console.println("sd card: the card didn't answer");
-            console.printf("sd card: %s, %.1f GB, %s\n", type, SD.cardSize() / 1e9, sdCardSummary(parseSdCid(cid)).c_str());
+            const char* type = card::isSdhc() ? "SDHC/SDXC" : "SDSC";
+            if (!card::cid(cid)) return (void)console.println("sd card: no SD card mounted");
+            console.printf("sd card: %s, %.1f GB, %s\n", type, card::cardBytes() / 1e9, sdCardSummary(parseSdCid(cid)).c_str());
             console.printf("sd card: CID");
             for (uint8_t b : cid) console.printf(" %02x", b);
             console.println();
@@ -1707,7 +1706,7 @@ static ShellApp::Target shellProbe(const std::string& path) {
     if (!storageService->state().present) return ShellApp::Target::Missing;
     ShellApp::Target target = ShellApp::Target::File;
     storageService->runAndWait([&]() {
-        File f = SD.open(path.c_str());
+        card::File f = card::open(path.c_str());
         if (!f) target = ShellApp::Target::Missing;
         else if (f.isDirectory()) target = f.openNextFile() ? ShellApp::Target::FullFolder : ShellApp::Target::EmptyFolder;
     });
@@ -1723,10 +1722,10 @@ static std::vector<std::string> shellList(const std::string& folder, const std::
     if (!storageService->state().present) return names;
     storageService->runAndWait([&]() {
         std::string path = folder.size() > 1 ? folder.substr(0, folder.size() - 1) : folder;  // without the slash at its end
-        File dir = SD.open(path.c_str());
+        card::File dir = card::open(path.c_str());
         if (!dir || !dir.isDirectory()) return;
         int seen = 0;
-        for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
             if (++seen > 400) {
                 more = true;
                 break;
