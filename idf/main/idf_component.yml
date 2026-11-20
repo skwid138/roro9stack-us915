@@ -5,10 +5,12 @@
 dependencies:
   idf: "5.5.5"
   espressif/arduino-esp32: "3.3.12"
-  # By git tag: the registry's newest (0.3.0) draws the screen turned a quarter.
+  # From third_party/ (fetch_sources.sh), at the tags platformio.ini pins: 0.3.0 of both draws the screen
+  # turned a quarter. override_path holds wherever they are asked for: by git tag, M5Unified's own
+  # ">=0.2.31" still brought M5GFX 0.3.0 from the registry.
   m5stack/m5gfx:
-    git: https://github.com/m5stack/M5GFX.git
     version: "0.2.33"
+    override_path: "../third_party/m5stack__m5gfx"
   m5stack/m5unified:
-    git: https://github.com/m5stack/M5Unified.git
     version: "0.2.26"
+    override_path: "../third_party/m5stack__m5unified"

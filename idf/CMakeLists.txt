@@ -25,6 +25,12 @@ set(definitions
 # One value: given as separate arguments, only the first is kept.
 idf_build_set_property(COMPILE_DEFINITIONS "${definitions}" APPEND)
 
+# Arduino's core_version.h, which its releases are packaged with and its registry component lacks: the
+# same file as PlatformIO's 3.3.12 (whose sources are otherwise the same). M5GFX reads
+# ARDUINO_ESP32_GIT_VER from it to choose how it shares the I2C port with Wire; without it the internal
+# I2C bus fails (no keyboard, no motion sensor).
+idf_build_set_property(COMPILE_OPTIONS "-I${CMAKE_CURRENT_LIST_DIR}/arduino" APPEND)
+
 # Only main and what it requires. The Arduino component's manifest still brings RainMaker, Zigbee, esp-sr,
 # OpenThread and more: they are compiled (about 2,400 steps in all) but nothing links them.
 set(COMPONENTS main)

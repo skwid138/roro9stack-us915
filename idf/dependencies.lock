@@ -665,27 +665,24 @@ dependencies:
       type: service
     version: 1.23.1
   m5stack/m5gfx:
-    component_hash: 7fc88fe4b0f25e76678a4f1731231f6361422ad763f2549d53840c76fd9ee769
     dependencies: []
     source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 0.3.0
+      path: /project/idf/third_party/m5stack__m5gfx
+      type: local
+    version: 0.2.33
   m5stack/m5unified:
-    component_hash: e35a6c4996648335eae05be3b80189a71a8dd9ae903a848b01470dbe2edbb61a
     dependencies:
     - name: m5stack/m5gfx
       version: '>=0.2.31'
     source:
-      git: https://github.com/m5stack/M5Unified.git
-      path: .
-      type: git
-    version: e125e73f28b6b83e621e48df432af426bb2ff935
+      path: /project/idf/third_party/m5stack__m5unified
+      type: local
+    version: 0.2.26
 direct_dependencies:
 - espressif/arduino-esp32
 - idf
 - m5stack/m5gfx
 - m5stack/m5unified
-manifest_hash: 64569912095640c3112735d559a30af6398e1bf4654cc6eb7c8934852ea1f94e
+manifest_hash: 8af5e304e01f7ba5922e9c50ed04001fde8d39f68e5e5d5244a721a2f0503056
 target: esp32s3
 version: 2.0.0
