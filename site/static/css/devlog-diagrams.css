@@ -161,6 +161,14 @@
 .sd-dim { fill-opacity: .68; }
 .sd-guide { stroke: currentColor; stroke-opacity: .2; stroke-dasharray: 3 4; }
 
+/* dev/build/what-it-is-built-on/layers.svg */
+.fw-box { fill: none; stroke: currentColor; stroke-opacity: .5; }
+.fw-ours { fill: var(--accent); fill-opacity: .14; stroke: var(--accent); }
+.fw-kept { fill: currentColor; fill-opacity: .05; stroke: currentColor; stroke-opacity: .55; }
+.fw-hw { fill: currentColor; fill-opacity: .06; stroke: currentColor; stroke-opacity: .5; stroke-dasharray: 4 3; }
+.fw-dim { fill-opacity: .65; }
+.fw-hot { fill: var(--accent); }
+
 /* Replacing style attributes */
 .f-red { fill: var(--red); } .f-accent { fill: var(--accent); } .f-green { fill: var(--green); } .f-yellow { fill: var(--yellow); }
 .f-accent75 { fill: var(--accent); fill-opacity: .75; } .f-green75 { fill: var(--green); fill-opacity: .75; }
