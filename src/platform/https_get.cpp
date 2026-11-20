@@ -7,6 +7,8 @@
 #include <ctime>
 
 #include "platform/ca_roots.h"
+#include "platform/tls_heap.h"
+#include "tls_blocklist.h"
 #include "version.h"
 
 namespace roro {
@@ -40,7 +42,9 @@ std::string HttpsGet::openFrom(const std::string& host, const std::string& path,
 std::string HttpsGet::request(const std::string& host, const std::string& path, const char* accept, const std::string& more, size_t needFree) {
     close();
     if (time(nullptr) < kClockSetAfter) return "The clock isn't set: can't check certificates";
-    if (esp_get_free_heap_size() < needFree) return "Not enough memory for a secure connection";
+    if (net::tlsBlocked(host)) return net::tlsBlockedReason(host);
+    std::string shortfall = tlsShortfallNow(needFree);
+    if (!shortfall.empty()) return "Not enough memory for a secure connection (" + shortfall + ")";
 
     tls_.setCACert(kTrustedRootsPem);
     tls_.setTimeout(15);

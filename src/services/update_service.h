@@ -65,6 +65,10 @@ class UpdateService : public Service {
     // Asked to make room for a TLS connection (R1, Q172): IRC steps aside while the Update Service
     // talks to Gitea. Set by the main loop; `true` to step aside, `false` to come back.
     std::function<void(bool)> holdMemory;
+    // True while IRC's connection is open (connecting, registering or online). Q172 is said in IRC's terms, not
+    // the heap's: with dynamic TLS buffers (ADR 0006) IRC holds less, and the heap alone would let a check run
+    // beside it. Set by the main loop.
+    std::function<bool()> ircConnected;
     // The daily check (Q165) only runs once the main loop says it may: not in Safe Mode.
     void enableDailyCheck() { dailyCheck_ = true; }
     // The version that counts as running for comparisons: a Debug Build can pretend to be older.
@@ -89,6 +93,8 @@ class UpdateService : public Service {
 
     void serve();                       // on this task: one request
     bool makeRoom();                    // true when a TLS connection can start; may have asked holdMemory
+    bool ircOpen() const { return ircConnected && ircConnected(); }
+    static constexpr uint32_t kTaskStack = 7168;  // peak 5.4 KB: TLS to Gitea and the signature check (#6)
     void installFromGitea(const release::Release& release);
     void scheduleDailyCheck(uint32_t nowMs);  // from tick()
     static void taskEntry(void* self);

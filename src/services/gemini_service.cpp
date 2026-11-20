@@ -13,6 +13,7 @@
 #include "platform/console.h"
 #include "sha256.h"
 #include "platform/counted_client.h"
+#include "platform/tls_heap.h"
 #include "storage_paths.h"
 #include "tls_blocklist.h"
 
@@ -391,14 +392,14 @@ void GeminiService::runFetch(GeminiPage& page) {
 // One request, following up to kMaxRedirects redirects.
 void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, bool loadIntoRam, int slot) {
     std::string url = first;
-    size_t free = esp_get_free_heap_size();
-    if (free < kStartFloor) {  // Q86, for every fetch: pages, saves, refreshes
-        page.url = url;
-        page.outcome = GeminiPage::Outcome::Failed;
-        page.error = "Not enough memory (" + std::to_string(free / 1024) + " KB free): stop IRC or retry";
-        return;
-    }
     for (int hop = 0;; hop++) {
+        // Q86, for every fetch (pages, saves, refreshes) and every redirect: each is a new handshake.
+        std::string shortfall = tlsShortfallNow(kStartFloor);
+        if (!shortfall.empty()) {
+            page.outcome = GeminiPage::Outcome::Failed;
+            page.error = "Not enough memory (" + shortfall + "): stop IRC or retry";
+            break;
+        }
         fetchOne(url, page, loadIntoRam, slot);
         if (page.outcome != GeminiPage::Outcome::Ok || page.header.category() != gemini::Category::Redirect) break;
         std::string next = gemini::resolve(url, page.header.meta);
