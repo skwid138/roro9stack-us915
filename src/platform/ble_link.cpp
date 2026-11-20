@@ -5,10 +5,12 @@
 #include <BLESecurity.h>
 #include <BLEServer.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <host/ble_gap.h>
 #include <host/ble_store.h>
+#include <nimble/nimble_port.h>
 #include <nvs.h>
 
 #include <cstring>
@@ -33,6 +35,26 @@ struct Frame {
 };
 
 BleLink* active = nullptr;  // the one NimBLE calls back
+
+// Waits until the esp_timer task has run every callback due by now. It runs them one at a time, in the order
+// their alarms fall due, and a timer started later for the same moment goes after the others (esp_timer.c), so
+// this one's turn comes after any NimBLE callback already started. Made once and never deleted: deleting it
+// after a timeout would leave the same kind of callback on freed memory as the one this guards against.
+bool flushTimerTask() {
+    static SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    static esp_timer_handle_t timer = nullptr;
+    if (!done) return false;
+    if (!timer) {
+        esp_timer_create_args_t args = {};
+        args.callback = [](void*) { xSemaphoreGive(done); };
+        args.dispatch_method = ESP_TIMER_TASK;
+        args.name = "ble_flush";
+        if (esp_timer_create(&args, &timer) != ESP_OK) return false;
+    }
+    xSemaphoreTake(done, 0);  // a give left by an earlier wait that timed out
+    if (esp_timer_start_once(timer, 0) != ESP_OK) return false;
+    return xSemaphoreTake(done, pdMS_TO_TICKS(100)) == pdTRUE;
+}
 
 // How the last encryption and the last link ended, which the library logs but doesn't pass on (its logs aren't
 // built in). NimBLE gives listeners neither the passkey nor the pairing's end: those go to the connection only.
@@ -170,6 +192,15 @@ void BleLink::end() {
         delay(100);  // the library's own handling of the event, after ours
     }
     active = nullptr;
+    // Stopping advertising (above, and again in the library's deinit) arms NimBLE's host timer to fire at once
+    // (ble_gap_slave_reset_state, ble_hs_timer_resched). Stopping the host then deletes that timer, and a callback
+    // the esp_timer task had already started ran on its freed event: a panic in npl_freertos_eventq_put, once on
+    // ble off (2026-11-20). So that timer is let run first, and the host is stopped here: the library's deinit then
+    // finds it stopped, its advertising stop returns at once (BLE_HS_EDISABLED) without arming the timer again, and
+    // its own nimble_port_stop does nothing. (NimBLE's callout teardown frees the event before stopping the timer
+    // and doesn't wait for a running callback: a framework bug.)
+    if (!flushTimerTask()) delay(50);
+    nimble_port_stop();
     BLEDevice::deinit(true);
     vQueueDelete(static_cast<QueueHandle_t>(queue_));
     queue_ = nullptr;
