@@ -15,3 +15,11 @@ sdkconfig.*
 
 # The version, written by scripts/version.py before each build
 lib/version/src/version_generated.h
+
+# The ESP-IDF trial build (idf/README.md)
+idf/build/
+idf/managed_components/
+idf/third_party/
+idf/sdkconfig
+idf/sdkconfig.old
+!idf/sdkconfig.defaults
