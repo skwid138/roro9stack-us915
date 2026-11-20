@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 
+#include "tls_blocklist.h"
 #include "update_check.h"
 #include "version.h"
 
@@ -77,7 +78,16 @@ class UpdateService : public Service {
     std::string failedVersion() const;  // a release that rolled back here, "" if none
     // Debug Builds only, to try the refusals on the real network path: one HTTPS GET to any host
     // (is its certificate accepted?), and a download cut short or with one byte flipped.
-    void requestProbe(const std::string& host, const std::string& path) { probeHost_ = host; probePath_ = path; probeResult_ = "..."; request_ = Request::Probe; }
+    void requestProbe(const std::string& host, const std::string& path) {
+        if (net::tlsBlocked(host)) {  // at once: not after IRC has stepped aside for nothing (ADR 0006)
+            probeResult_ = net::tlsBlockedReason(host);
+            return;
+        }
+        probeHost_ = host;
+        probePath_ = path;
+        probeResult_ = "...";
+        request_ = Request::Probe;
+    }
     std::string probeResult() const { return probeResult_; }
     int lastResumes() const { return resumes_; }  // how often the last download from Gitea was carried on (issue #54)
     void damageNextDownload(long cutAfter, long flipAt) { damageCut_ = cutAfter; damageFlip_ = flipAt; }
