@@ -22,6 +22,7 @@
 
 #include "ipv4.h"
 #include "net_probe.h"
+#include "tls_blocklist.h"
 #include "platform/ca_roots.h"
 
 namespace roro {
@@ -238,6 +239,7 @@ void NetTools::Job::runLookup() {
 // checked here, against this device's own roots and the name asked for, and the answer is said in
 // words. It is what the Update Service's connection would have decided.
 void NetTools::Job::runTls() {
+    if (net::tlsBlocked(port.host)) return (void)console.printf("tls: %s\n", net::tlsBlockedReason(port.host).c_str());
     if (ESP.getFreeHeap() < kTlsNeedsFree)
         return (void)console.printf("tls: not enough memory (%u KB free, %u needed): close IRC or a Gemini page\n", (unsigned)(ESP.getFreeHeap() / 1024),
                                     (unsigned)(kTlsNeedsFree / 1024));
