@@ -1,6 +1,7 @@
 #include "power_service.h"
 
 #include <M5Cardputer.h>
+#include <driver/gpio.h>
 #include <esp_sleep.h>
 
 #include "platform/pins.h"
@@ -13,7 +14,11 @@ PowerService::PowerService(const Settings& settings)
       policy_(settings.getInt(Setting::DimTimeoutS) * 1000, settings.getInt(Setting::OffTimeoutS) * 1000) {}
 
 void PowerService::start() {
-    pinMode(pins::kButtonG0, INPUT_PULLUP);
+    gpio_config_t g0 = {};
+    g0.pin_bit_mask = 1ULL << pins::kButtonG0;
+    g0.mode = GPIO_MODE_INPUT;
+    g0.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&g0);
     policy_.activity(nowMs());
     applyScreen(ScreenState::On);
 }
@@ -23,7 +28,7 @@ void PowerService::tick(uint32_t nowMs) {
                         settings_.getInt(Setting::OffTimeoutS) * 1000);
     applyScreen(policy_.update(nowMs));
 
-    bool pressed = digitalRead(pins::kButtonG0) == LOW;
+    bool pressed = gpio_get_level(static_cast<gpio_num_t>(pins::kButtonG0)) == 0;
     if (button_.update(pressed, nowMs) == ButtonAction::LongPress) powerOff();
 }
 
@@ -52,7 +57,7 @@ void PowerService::powerOff() {
     display.setTextColor(TFT_WHITE);
     display.drawCenterString("Powering off", display.width() / 2, display.height() / 2 - 8);
     // G0 wakes the device on a low level, so wait for release or it would wake immediately.
-    while (digitalRead(pins::kButtonG0) == LOW) delayMs(10);
+    while (gpio_get_level(static_cast<gpio_num_t>(pins::kButtonG0)) == 0) delayMs(10);
     delayMs(300);
     display.sleep();
     display.setBrightness(0);
