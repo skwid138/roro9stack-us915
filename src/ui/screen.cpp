@@ -1,6 +1,6 @@
 #include "screen.h"
 
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 
 #include "fonts.h"
 
@@ -35,7 +35,7 @@ void Screen::render(AppManager& apps, const StatusInfo& status, const Toast* toa
     canvas_.clearClipRect();
     widgets::statusBar(canvas_, status);
     if (toast) widgets::toast(canvas_, *toast);
-    canvas_.pushSprite(&M5Cardputer.Display, 0, 0);
+    canvas_.pushSprite(&M5.Display, 0, 0);
 }
 
 void Screen::renderUpdate(const std::string& title, const std::string& detail, int percent) {
@@ -55,7 +55,7 @@ void Screen::renderUpdate(const std::string& title, const std::string& detail, i
         canvas_.drawString((std::to_string(percent) + "%").c_str(), theme::kWidth / 2, y + 18);
     }
     canvas_.setTextDatum(top_left);
-    canvas_.pushSprite(&M5Cardputer.Display, 0, 0);
+    canvas_.pushSprite(&M5.Display, 0, 0);
 }
 
 }  // namespace roro

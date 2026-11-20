@@ -5,6 +5,7 @@
 #include <esp_rom_gpio.h>
 
 #include "platform/clock.h"
+#include "platform/gpio_isr.h"
 #include "platform/spi_bus.h"
 
 namespace roro {
@@ -41,9 +42,7 @@ uint32_t RadioHal::digitalRead(uint32_t pin) {
 
 void RadioHal::attachInterrupt(uint32_t pin, void (*callback)(void), uint32_t mode) {
     if (pin == RADIOLIB_NC) return;
-    static bool serviceTried = false;  // ESP-IDF logs an error on a second install; ask once
-    if (!serviceTried) gpio_install_isr_service(0);
-    serviceTried = true;
+    gpioIsrService();
     gpio_set_intr_type(static_cast<gpio_num_t>(pin), static_cast<gpio_int_type_t>(mode));
     gpio_isr_handler_add(static_cast<gpio_num_t>(pin), trampoline, reinterpret_cast<void*>(callback));
     gpio_intr_enable(static_cast<gpio_num_t>(pin));

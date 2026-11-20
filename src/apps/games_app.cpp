@@ -1,7 +1,7 @@
 #include "apps/games_app.h"
 
 #include <Arduino.h>
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 #include <M5Unified.h>
 #include <esp_random.h>
 
@@ -53,7 +53,7 @@ constexpr int kTuneChannel = 0, kBeepChannel = 1;
 constexpr uint32_t kBreathMs = 25;  // of silence at the end of each note, so two alike are two
 
 void GamesApp::beep(int hz, int ms) {
-    if (settings_.getBool(Setting::Sound)) M5Cardputer.Speaker.tone(hz, ms, kBeepChannel, true);
+    if (settings_.getBool(Setting::Sound)) M5.Speaker.tone(hz, ms, kBeepChannel, true);
 }
 
 bool GamesApp::musicOn() {
@@ -84,11 +84,11 @@ void GamesApp::setVolume(int level) {
     if (level == volume()) return;
     volume_ = level;
     store_.putInt("tetris_volume", level);
-    if (masterWas_ >= 0) M5Cardputer.Speaker.setChannelVolume(kTuneChannel, kStepVolume[level - 1]);
+    if (masterWas_ >= 0) M5.Speaker.setChannelVolume(kTuneChannel, kStepVolume[level - 1]);
 }
 
 void GamesApp::loud(bool on) {
-    auto& speaker = M5Cardputer.Speaker;
+    auto& speaker = M5.Speaker;
     if (on == (masterWas_ >= 0)) return;
     if (on) {
         masterWas_ = speaker.getVolume();
@@ -103,7 +103,7 @@ void GamesApp::loud(bool on) {
 }
 
 void GamesApp::quiet() {
-    M5Cardputer.Speaker.stop(kTuneChannel);
+    M5.Speaker.stop(kTuneChannel);
     loud(false);
 }
 
@@ -425,7 +425,7 @@ void GamesApp::update(uint32_t nowMs) {
         tune_.setEighthMs(korobeiniki::eighthMsAt(tetris_->level()));  // it hurries as the game does
         if (state_[Tetris] == State::Playing && musicOn() && settings_.getBool(Setting::Sound) && tune_.step(ms, note, length) && note.hz) {
             loud(true);
-            M5Cardputer.Speaker.tone(note.hz, length - kBreathMs, kTuneChannel, true);
+            M5.Speaker.tone(note.hz, length - kBreathMs, kTuneChannel, true);
         }
     }
     if (nowMs - lastDrawMs_ >= kFrameMs) {

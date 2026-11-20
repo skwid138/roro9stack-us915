@@ -1,6 +1,6 @@
 #include "power_service.h"
 
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 
@@ -33,7 +33,7 @@ void PowerService::tick(uint32_t nowMs) {
 }
 
 void PowerService::applyScreen(ScreenState state) {
-    auto& display = M5Cardputer.Display;
+    auto& display = M5.Display;
     int percent = settings_.getInt(Setting::Brightness);
     int target = state == ScreenState::On ? percent : state == ScreenState::Dimmed ? percent / 4 : 0;
     if (state == applied_ && target == appliedBrightness_) return;
@@ -50,7 +50,7 @@ void PowerService::applyScreen(ScreenState state) {
 void PowerService::powerOff() {
     poweringOff_ = true;
     if (beforePowerOff) beforePowerOff();
-    auto& display = M5Cardputer.Display;
+    auto& display = M5.Display;
     display.wakeup();
     display.setBrightness(settings_.getInt(Setting::Brightness) * 255 / 100);
     display.fillScreen(TFT_BLACK);

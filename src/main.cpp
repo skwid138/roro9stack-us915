@@ -1,5 +1,5 @@
 // roro9stack firmware entry point: wires Services, Apps and the UI loop together.
-#include <M5Cardputer.h>
+#include "platform/cardputer.h"
 
 
 #include <deque>
@@ -127,7 +127,7 @@ static AppManager* apps;
 static bool safeMode = false;  // see SafeMode: only what it takes to be fixed over the air
 
 static RawKeys readKeys() {
-    auto state = M5Cardputer.Keyboard.keysState();
+    auto state = cardputer::keyboard().keysState();
     RawKeys raw;
     raw.chars.assign(state.word.begin(), state.word.end());
     raw.fn = state.fn;
@@ -209,8 +209,8 @@ void setup() {
     safeMode = SafeMode::active(crashes);
 
     auto cfg = M5.config();
-    M5Cardputer.begin(cfg, true);
-    M5Cardputer.Display.setRotation(1);
+    cardputer::begin(cfg);
+    M5.Display.setRotation(1);
     // Receive: sd put sends 1 chunk at a time. Send: the console skips the port when it's full, room for a
     // burst like `tasks`.
     usb::begin(2 * FileReceiver::kChunk, 1024);
@@ -1852,10 +1852,10 @@ static void loopPass() {
     fileQueueStep();
     uploadStep();
     printListingWhenReady();
-    M5Cardputer.update();
-    if (M5Cardputer.Keyboard.isChange()) {
+    cardputer::update();
+    if (cardputer::keyboard().isChange()) {
         lastKeyMs = now;
-        bool swallow = M5Cardputer.Keyboard.isPressed() && power->onKey(now);  // only woke the screen
+        bool swallow = cardputer::keyboard().isPressed() && power->onKey(now);  // only woke the screen
         keyMapper.setTextEntry(apps->foreground().textEntryActive());
         auto events = keyMapper.update(readKeys());  // always, so held keys are tracked
         if (!swallow)

@@ -14,7 +14,6 @@ fetch() {  # name repository tag
 }
 
 fetch RadioLib https://github.com/jgromes/RadioLib.git 7.8.1
-fetch M5Cardputer https://github.com/m5stack/M5Cardputer.git 1.1.1
 fetch LibSSH-ESP32 https://github.com/ewpa/LibSSH-ESP32.git 5.10.0
 fetch wireguard https://github.com/esphome-libs/wireguard.git v0.4.8
 # M5GFX and M5Unified are used in place (main/idf_component.yml, override_path): asked for by git tag,

@@ -1,7 +1,7 @@
 #include "app_keys.h"
 #include "wifi_tools_app.h"
 
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 
 #include <algorithm>
 
@@ -139,7 +139,7 @@ void WifiToolsApp::update(uint32_t nowMs) {
     }
 
     if (view_ == View::Tracker && clicks_ && !tracker_.lost(nowMs) && static_cast<int32_t>(nowMs - nextClickMs_) >= 0) {
-        M5Cardputer.Speaker.tone(2600, 8);
+        M5.Speaker.tone(2600, 8);
         nextClickMs_ = nowMs + SignalTracker::clickIntervalMs(tracker_.latest());
     }
 }

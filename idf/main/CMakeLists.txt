@@ -5,7 +5,7 @@ file(GLOB_RECURSE srcs ${root}/src/*.cpp ${root}/src/*.c)
 
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS ${root}/src
-                       REQUIRES roro_lib RadioLib M5Cardputer LibSSH-ESP32 wireguard
+                       REQUIRES roro_lib RadioLib LibSSH-ESP32 wireguard
                                 espressif__arduino-esp32 m5stack__m5unified m5stack__m5gfx espressif__libsodium
                                 app_update bt esp_driver_gpio esp_driver_sdspi esp_driver_spi esp_driver_uart esp_http_server
                                 esp_netif esp_partition esp_timer esp_wifi espcoredump fatfs lwip mbedtls nvs_flash sdmmc
