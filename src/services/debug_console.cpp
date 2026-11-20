@@ -20,6 +20,7 @@
 #include "platform/counted_client.h"
 #include "sd_fault.h"
 #include "version.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -32,11 +33,11 @@ constexpr size_t kMaxQueued = 8;
 // Reads one line (without its \r\n) within `timeoutMs`; false on a timeout, a drop or an overlong line.
 bool readLine(NetworkClient& c, std::string& line, uint32_t timeoutMs) {
     line.clear();
-    uint32_t since = millis();
-    while (c.connected() && millis() - since < timeoutMs) {
+    uint32_t since = nowMs();
+    while (c.connected() && nowMs() - since < timeoutMs) {
         int ch = c.read();
         if (ch < 0) {
-            delay(10);
+            delayMs(10);
             continue;
         }
         if (ch == '\n') {
@@ -178,7 +179,7 @@ void DebugConsole::listen() {
 // The token never crosses the network (Q193): the device sends 16 random bytes, the client sends
 // back their HMAC-SHA256 keyed by the token. A recorded answer is no use for the next challenge.
 bool DebugConsole::authenticate(NetworkClient& client) {
-    if (gate_.locked(millis())) {
+    if (gate_.locked(nowMs())) {
         client.print("locked\n");
         return false;
     }
@@ -197,9 +198,9 @@ bool DebugConsole::authenticate(NetworkClient& client) {
     }
     std::string from = client.remoteIP().toString().c_str();
     console.printf("debug: refused a client from %s\n", from.c_str());
-    delay(1000);  // no quick retries
+    delayMs(1000);  // no quick retries
     client.print("denied\n");
-    if (answered && gate_.failed(millis())) {  // a connection that says nothing isn't a guess
+    if (answered && gate_.failed(nowMs())) {  // a connection that says nothing isn't a guess
         console.printf("debug: %d wrong tokens in a row, closed for %lu s\n", debug::AuthGate::kMaxFailures,
                        (unsigned long)(debug::AuthGate::kLockMs / 1000));
         xSemaphoreTake(lock_, portMAX_DELAY);
@@ -258,7 +259,7 @@ bool DebugConsole::binaryCommand(NetworkClient& client, const std::string& line)
     if (line == "reset") {  // works even when the main loop is stuck
         client.print("debug: restarting now\n");
         client.flush();
-        delay(200);
+        delayMs(200);
         esp_restart();
     }
     if (line == "coredump get") sendCoreDump(client);
@@ -293,7 +294,7 @@ void DebugConsole::get(NetworkClient& client, const std::string& path) {
 // file is written in one job with the file kept open.
 void DebugConsole::put(NetworkClient& client, const std::string& args) {
     FileReceiver r;
-    std::string error = r.begin(args, millis());
+    std::string error = r.begin(args, nowMs());
     StorageState card = storage_.state();
     if (error.empty() && !card.present) error = "no SD card";
     if (error.empty() && card.totalBytes - card.usedBytes < r.size() + 64 * 1024) error = "not enough space";
@@ -313,9 +314,9 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
         while (r.state() == S::Receiving || r.state() == S::Writing) {
             if (r.state() == S::Writing) {
                 const auto& c = r.chunk();
-                uint32_t t0 = millis();
+                uint32_t t0 = nowMs();
                 bool ok = f.write(c.data(), c.size()) == c.size();
-                uint32_t took = millis() - t0;
+                uint32_t took = nowMs() - t0;
                 // Why, from our copy of the SD driver (lib/SD, #21): the step that gave up and what
                 // the card answered. How long it took tells a 500 ms busy timeout from a refusal.
                 if (!ok) {
@@ -330,7 +331,7 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                 for (int retry = 1; !ok && retry <= 3; retry++) {
                     console.printf("put: write failed at %u, retry %d\n", (unsigned)r.received(), retry);
                     f.close();
-                    delay(50 * retry);
+                    delayMs(50 * retry);
                     f = SD.open(part.c_str(), FILE_READ);
                     size_t onCard = f ? f.size() : 0;
                     if (f) f.close();
@@ -342,15 +343,15 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                     f = SD.open(part.c_str(), FILE_APPEND);
                     ok = f && f.size() == r.received() && f.write(c.data(), c.size()) == c.size();
                 }
-                r.chunkWritten(ok, millis());
+                r.chunkWritten(ok, nowMs());
                 continue;
             }
             int n = client.read(buf, std::min(sizeof buf, r.wanted()));
-            if (n > 0) r.feed(buf, n, millis());
+            if (n > 0) r.feed(buf, n, nowMs());
             else if (!client.connected()) break;
             else {
-                delay(2);
-                r.tick(millis());
+                delayMs(2);
+                r.tick(nowMs());
             }
         }
         f.close();
@@ -363,7 +364,7 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
             if (f) f.close();
             uint8_t digest[32];
             sha.finish(digest);
-            r.cardChecked(onCard, opened ? digest : nullptr, millis());
+            r.cardChecked(onCard, opened ? digest : nullptr, nowMs());
         }
         if (r.state() == S::Finishing) {
             if (SD.exists(r.path().c_str())) SD.remove(r.path().c_str());

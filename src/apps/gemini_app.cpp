@@ -10,6 +10,7 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -76,13 +77,13 @@ void GeminiApp::navigate(const std::string& target, bool remember, bool preferSa
     bool local = target == kStartUrl || target.rfind("file://", 0) == 0;
     if (!isGemini(target) && !local) {
         status_ = "Not Gemini: " + target;
-        statusMs_ = millis();
+        statusMs_ = nowMs();
         requestRedraw();
         return;
     }
     if (!gemini_.fetch(target, preferSaved)) {
         status_ = "Busy: try again in a moment";
-        statusMs_ = millis();
+        statusMs_ = nowMs();
         return;
     }
     if (remember && !page_.url.empty()) {
@@ -134,7 +135,7 @@ void GeminiApp::requestWindow(size_t firstLine) {
     windowLoading_ = true;
     keepLine_ = static_cast<long>(topLine());
     status_ = "Reading from the card...";
-    statusMs_ = millis();
+    statusMs_ = nowMs();
 }
 
 // A new window of the same page: same URL, history and position, other lines.
@@ -198,7 +199,7 @@ void GeminiApp::update(uint32_t nowMs) {
     std::string message;
     if (gemini_.takeMessage(message)) {
         status_ = message;
-        statusMs_ = millis();
+        statusMs_ = roro::nowMs();
         if (!reopen_.empty()) {  // a refreshed Saved Page: show the new copy
             navigate(reopen_, false);
             reopen_.clear();
@@ -405,7 +406,7 @@ bool GeminiApp::onKey(const KeyEvent& e) {
                     else if (!isGemini(page_.url)) status_ = "Only Gemini pages can be saved";
                     else if (page_.header.mimeType().rfind("text/", 0) == 0) gemini_.save(page_.url);
                     else gemini_.download(page_.url);
-                    statusMs_ = millis();
+                    statusMs_ = nowMs();
                     break;
                 case 'S': {  // Q83: this page and the gemtext it links to on the same capsule
                     Url here;

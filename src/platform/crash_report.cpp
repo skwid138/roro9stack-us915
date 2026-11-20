@@ -30,7 +30,7 @@ void noteStable(KeyValueStore& store) {
     if (store.getInt("crash_boots", n) && n != 0) store.putInt("crash_boots", 0);
 }
 
-void print(Print& out, KeyValueStore& store) {
+void print(Out& out, KeyValueStore& store) {
     std::string version, why;
     store.getString("crash_ver", version);
     store.getString("crash_why", why);

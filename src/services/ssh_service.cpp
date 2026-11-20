@@ -6,6 +6,8 @@
 #include <libssh/libssh.h>
 
 #include "platform/libssh_util.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -62,7 +64,7 @@ void SshService::end(const std::string& why) {
 
 std::string SshService::connect(const term::SshTarget& target, int cols, int rows) {
     if (running_) return "A session is still closing: a moment";
-    if (ESP.getFreeHeap() < kNeedFree) return "Not enough memory: close IRC or a Gemini page";
+    if (sys::freeHeap() < kNeedFree) return "Not enough memory: close IRC or a Gemini page";
     target_ = target;
     {
         Locked l(lock_);
@@ -336,7 +338,7 @@ std::string SshService::makeKey() {
         delete arg;
         return "Not enough memory to make a key";
     }
-    for (int waited = 0; !made->done && waited < 10000; waited += 20) delay(20);
+    for (int waited = 0; !made->done && waited < 10000; waited += 20) delayMs(20);
     if (!made->done) return "Making the key took too long";
     if (!made->why.empty()) return made->why;
     if (!settings_.setString(Setting::SshKey, made->priv) || !settings_.setString(Setting::SshPublic, made->pub)) return "The key couldn't be stored";

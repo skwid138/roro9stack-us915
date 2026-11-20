@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "file_names.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -107,7 +108,7 @@ std::string FileOps::start(Op op, const std::string& path) {
     doneBytes_ = 0;
     files_ = 0;
     countBytes_ = 0;
-    startMs_ = millis();
+    startMs_ = nowMs();
     busy_ = true;
     queue();
     return "";
@@ -200,7 +201,7 @@ void FileOps::finish() {
         Guard g(lock_);
         status_.cancelled = cancel_ && status_.error.empty() && (op_ == Op::Copy || op_ == Op::Delete || op_ == Op::Count);
         status_.bytes = countBytes_;
-        status_.ms = millis() - startMs_;
+        status_.ms = nowMs() - startMs_;
     }
     op_ = Op::None;
     busy_ = false;
@@ -256,7 +257,7 @@ void FileOps::slice() {
 // Straight from FatFs, one pass over the folder: the Arduino File looks every entry up by name
 // again for its size and its date, which made 300 entries take over two seconds.
 bool FileOps::sliceList() {
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     if (phase_ == 0) {
         Guard g(lock_);
         listing_.clear();
@@ -268,7 +269,7 @@ bool FileOps::sliceList() {
         listOpen_ = true;
         phase_ = 1;
     }
-    while (millis() - t0 < kSliceMs) {
+    while (nowMs() - t0 < kSliceMs) {
         if (cancel_) return true;
         FILINFO info;
         if (f_readdir(&listDir_, &info) != FR_OK || info.fname[0] == 0) return true;
@@ -281,7 +282,7 @@ bool FileOps::sliceList() {
 
 // What's inside, for "Delete saved and its 42 files?" (Q132) and for a copy's total.
 bool FileOps::sliceCount() {
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     if (phase_ == 0) {
         phase_ = 1;
         fs::File f = SD.open(from_.c_str());
@@ -297,7 +298,7 @@ bool FileOps::sliceCount() {
         f.close();
         enter(from_);
     }
-    while (!dirs_.empty() && millis() - t0 < kSliceMs) {
+    while (!dirs_.empty() && nowMs() - t0 < kSliceMs) {
         if (cancel_) return true;
         fs::File f = dirs_.back().openNextFile();
         if (!f) {
@@ -319,7 +320,7 @@ bool FileOps::sliceCount() {
 // Deletes files as the walk meets them and each folder once it's empty. Also how a cancelled or
 // failed copy takes back what it had written (undo_).
 bool FileOps::sliceDelete() {
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     if (phase_ == 0) {
         phase_ = 1;
         fs::File f = SD.open(from_.c_str());
@@ -336,7 +337,7 @@ bool FileOps::sliceDelete() {
         }
         enter(from_);
     }
-    while (!dirs_.empty() && millis() - t0 < kSliceMs) {
+    while (!dirs_.empty() && nowMs() - t0 < kSliceMs) {
         if (cancel_ && !undo_) return true;  // what's deleted stays deleted
         fs::File f = dirs_.back().openNextFile();
         if (!f) {
@@ -371,7 +372,7 @@ bool FileOps::sliceDelete() {
 // Phases 0 and 1 count the source (the walk of Count), 2 checks and prepares, 3 copies, 4 takes
 // a failed or cancelled copy back.
 bool FileOps::sliceCopy() {
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     if (phase_ <= 1) {
         if (!sliceCount()) return false;
         phase_ = 2;
@@ -428,7 +429,7 @@ bool FileOps::sliceCopy() {
     }
     if (phase_ == 3) {
         std::unique_ptr<uint8_t[]> piece(new uint8_t[kPiece]);
-        while (millis() - t0 < kSliceMs) {
+        while (nowMs() - t0 < kSliceMs) {
             if (cancel_) {
                 phase_ = 4;
                 return false;

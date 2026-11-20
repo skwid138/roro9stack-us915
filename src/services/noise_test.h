@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include <Print.h>
+#include "platform/out.h"
 
 #include <functional>
 #include <string>
@@ -27,7 +27,7 @@ class NoiseTest {
     void start(std::vector<Condition> conditions, int passes = 8);
     void step(uint32_t nowMs);  // from the main loop
     bool running() const { return phase_ != Phase::Idle; }
-    void printReport(Print& out) const;
+    void printReport(Out& out) const;
 
    private:
     enum class Phase { Idle, Settle, Sweep };

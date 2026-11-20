@@ -8,6 +8,8 @@
 #include <libssh/libssh.h>
 
 #include "platform/libssh_util.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -38,7 +40,7 @@ struct ScpService::Job {
 std::string ScpService::start(const term::ScpArgs& args, bool sshOpen) {
     if (busy_) return "A copy is running: `cancel` stops it";
     if (sshOpen) return "An SSH session is open: close it first, there isn't memory for both";
-    if (ESP.getFreeHeap() < kNeedFree) return "Not enough memory: close IRC or a Gemini page";
+    if (sys::freeHeap() < kNeedFree) return "Not enough memory: close IRC or a Gemini page";
     std::string key = settings_.getString(Setting::SshKey);
     if (!args.upload) {
         if (std::string why = files_.whyReadOnly(args.local, false); !why.empty()) return why;
@@ -176,7 +178,7 @@ void ScpService::Job::upload(ssh_session s) {
     console.printf("scp: %s (%u bytes) to %s:%s\n", args.local.c_str(), (unsigned)size, args.target.text().c_str(), args.remote.c_str());
     bool ok = ssh_scp_push_file(scp, baseName(args.local).c_str(), size, 0644) == SSH_OK;
     uint8_t buf[kPiece];
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     size_t sent = 0;
     while (ok && sent < size && !stopped()) {
         int n = 0;
@@ -206,7 +208,7 @@ void ScpService::Job::upload(ssh_session s) {
         });
     }
     if (ok && stopped()) console.printf("scp: stopped at %u of %u bytes\n", (unsigned)sent, (unsigned)size);
-    else if (ok) console.printf("scp: sent %u bytes in %lu ms\n", (unsigned)sent, (unsigned long)(millis() - started));
+    else if (ok) console.printf("scp: sent %u bytes in %lu ms\n", (unsigned)sent, (unsigned long)(nowMs() - started));
     else if (!ok && sent == 0) console.printf("scp: error the server refused it: %s\n", ssh_get_error(s));
     ssh_scp_close(scp);
     ssh_scp_free(scp);
@@ -224,7 +226,7 @@ void ScpService::Job::download(ssh_session s) {
     File f;
     bool ok = false, unanswered = false;
     size_t got = 0, size = 0;
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     if (ssh_scp_pull_request(scp) != SSH_SCP_REQUEST_NEWFILE) {
         const char* why = ssh_get_error(s);
         console.printf("scp: error %s\n", why && *why ? why : "that isn't a plain file: scp copies one file");
@@ -294,7 +296,7 @@ void ScpService::Job::download(ssh_session s) {
     } else if (cut) {
         console.printf("scp: error the card kept %u of %u bytes\n", (unsigned)kept, (unsigned)got);
     } else if (ok && !renamed) console.printf("scp: error the card refused the new name: the file is kept as %s\n", part.c_str());
-    else if (ok) console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(millis() - started));
+    else if (ok) console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(nowMs() - started));
     ssh_scp_close(scp);
     ssh_scp_free(scp);
 }

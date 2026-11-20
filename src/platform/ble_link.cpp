@@ -14,6 +14,7 @@
 #include <nvs.h>
 
 #include <cstring>
+#include "platform/clock.h"
 
 // Arduino asks this before setup() (ADR 0012): false gives the controller's memory back to the heap for
 // good, and Bluetooth can't start before the next restart. The setting is read from NVS directly: nothing
@@ -188,8 +189,8 @@ void BleLink::end() {
     uint16_t h = handle_.load();
     if (h != 0xFFFF) {
         ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
-        for (int i = 0; i < 40 && handle_.load() != 0xFFFF; i++) delay(50);  // onDisconnect: 2 s at most
-        delay(100);  // the library's own handling of the event, after ours
+        for (int i = 0; i < 40 && handle_.load() != 0xFFFF; i++) delayMs(50);  // onDisconnect: 2 s at most
+        delayMs(100);  // the library's own handling of the event, after ours
     }
     active = nullptr;
     // Stopping advertising (above, and again in the library's deinit) arms NimBLE's host timer to fire at once
@@ -199,7 +200,7 @@ void BleLink::end() {
     // finds it stopped, its advertising stop returns at once (BLE_HS_EDISABLED) without arming the timer again, and
     // its own nimble_port_stop does nothing. (NimBLE's callout teardown frees the event before stopping the timer
     // and doesn't wait for a running callback: a framework bug.)
-    if (!flushTimerTask()) delay(50);
+    if (!flushTimerTask()) delayMs(50);
     nimble_port_stop();
     BLEDevice::deinit(true);
     vQueueDelete(static_cast<QueueHandle_t>(queue_));

@@ -12,6 +12,8 @@
 #include "platform/console.h"
 #include "radio_plan.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -63,7 +65,7 @@ void CompanionService::start() {
         startError_ = "restart to switch it on";
         return;
     }
-    uint32_t free = ESP.getFreeHeap();
+    uint32_t free = sys::freeHeap();
     if (free < kStartFloor) {
         startError_ = "not enough memory (" + std::to_string(free / 1024) + " KB free)";
         console.printf("bluetooth: not started, %s\n", startError_.c_str());
@@ -128,7 +130,7 @@ void CompanionService::logLink() {
     BleLink::State st = link_.state();
     if (st != loggedState_) {
         loggedState_ = st;
-        console.printf("bluetooth: %s, free heap %u\n", stateText(st), (unsigned)ESP.getFreeHeap());
+        console.printf("bluetooth: %s, free heap %u\n", stateText(st), (unsigned)sys::freeHeap());
     }
     static const char* const kNames[] = {"encryption status", "disconnect reason"};
     for (size_t i = 0; i < static_cast<size_t>(BleLink::Diag::kCount); i++) {
@@ -279,7 +281,7 @@ Err CompanionService::sendDirect(const uint8_t prefix[6], uint32_t, const std::s
     out.id = id;
     out.flood = !routed;
     out.timeoutMs = sendTimeoutMs(out.flood, routed ? (r.len & 63) : 0);
-    session_->pending.push_back({id, ::millis()});
+    session_->pending.push_back({id, nowMs()});
     if (session_->pending.size() > 8) session_->pending.pop_front();
     return Err::None;
 }
@@ -382,13 +384,13 @@ void CompanionService::meshSendUpdate(const mesh::SendUpdate& update) {
     if (!delivered) session_->companion.failed(update.id);
     for (auto it = session_->pending.begin(); it != session_->pending.end(); ++it)
         if (it->id == update.id) {
-            if (delivered) session_->companion.delivered(update.id, ::millis() - it->sentMs);
+            if (delivered) session_->companion.delivered(update.id, nowMs() - it->sentMs);
             session_->pending.erase(it);
             return;
         }
 }
 
-void CompanionService::printStatus(Print& out) const {
+void CompanionService::printStatus(Out& out) const {
     if (!link_.running()) {
         out.printf("bluetooth: off%s%s\n", startError_.empty() ? "" : ": ", startError_.c_str());
         return;

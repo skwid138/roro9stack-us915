@@ -16,6 +16,7 @@
 #include "platform/tls_heap.h"
 #include "storage_paths.h"
 #include "tls_blocklist.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -357,7 +358,7 @@ void GeminiService::runFetch(GeminiPage& page) {
     page.requested = arg_;
     size_t before = esp_get_free_heap_size();
     lowest_ = before;
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     const std::string& url = arg_;
     if (url == kStartUrl) composeStart(page);
     else if (url.rfind("file://", 0) == 0) openSaved(url.substr(7), page);
@@ -382,7 +383,7 @@ void GeminiService::runFetch(GeminiPage& page) {
             }
         }
     }
-    page.ms = millis() - started;
+    page.ms = nowMs() - started;
     if (toConsole_) {
         Console::As as(consoleFrom_);
         report(page, before, lowest_);
@@ -583,20 +584,20 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     tls.print((gemini::requestUrl(url) + "\r\n").c_str());
     std::string header;
     bool inBody = false;
-    uint32_t last = millis();
+    uint32_t last = nowMs();
     char buf[512];
     while (!cancel_) {
         int n = tls.available() ? tls.read(reinterpret_cast<uint8_t*>(buf), sizeof buf) : 0;
         if (n <= 0) {
             if (!tls.connected()) break;
-            if (millis() - last > kIdleTimeoutMs) {
+            if (nowMs() - last > kIdleTimeoutMs) {
                 page.error = "Timed out";
                 return;
             }
-            delay(5);
+            delayMs(5);
             continue;
         }
-        last = millis();
+        last = nowMs();
         int i = 0;
         while (!inBody && i < n) {
             char c = buf[i++];
@@ -681,7 +682,7 @@ bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, s
         page.receivedBytes += pending.size();
         pending.clear();
     };
-    uint32_t last = millis();
+    uint32_t last = nowMs();
     char buf[512];
     while (!cancel_ && ok) {
         if (pending.size() >= kPiece) flush();
@@ -693,11 +694,11 @@ bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, s
         int n = tls.available() ? tls.read(reinterpret_cast<uint8_t*>(buf), sizeof buf) : 0;
         if (n <= 0) {
             if (!tls.connected()) break;
-            if (millis() - last > kIdleTimeoutMs) break;  // keep what came
-            delay(5);
+            if (nowMs() - last > kIdleTimeoutMs) break;  // keep what came
+            delayMs(5);
             continue;
         }
-        last = millis();
+        last = nowMs();
         pending.append(buf, n);
         lowest_ = std::min<size_t>(lowest_, esp_get_free_heap_size());
     }

@@ -19,6 +19,7 @@
 #include "probation.h"
 #include "update_parser.h"
 #include "version.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -41,11 +42,11 @@ class NetSource : public UpdateSource {
    public:
     explicit NetSource(NetworkClient& c) : c_(c) {}
     int read(uint8_t* buf, size_t len) override {
-        uint32_t since = millis();
+        uint32_t since = nowMs();
         while (!c_.available()) {
             if (!c_.connected()) return 0;  // the sender closed its side: end of file
-            if (millis() - since > kStallMs) return -1;
-            delay(5);
+            if (nowMs() - since > kStallMs) return -1;
+            delayMs(5);
         }
         return c_.read(buf, len);
     }
@@ -96,9 +97,9 @@ class GiteaSource : public UpdateSource {
         // Without a length there is no knowing what "the rest" is.
         while (total_ > 0 && pos_ < total_ && policy_.again(pos_)) {
             get_.close();
-            delay(kPauseMs);
-            uint32_t since = millis();
-            while (wifi_.state() != WifiController::State::Connected && millis() - since < kWifiWaitMs) delay(250);
+            delayMs(kPauseMs);
+            uint32_t since = nowMs();
+            while (wifi_.state() != WifiController::State::Connected && nowMs() - since < kWifiWaitMs) delayMs(250);
             if (wifi_.state() != WifiController::State::Connected) {
                 why_ = "Wi-Fi did not come back";
                 continue;
@@ -236,7 +237,7 @@ void UpdateService::tick(uint32_t nowMs) {
         case Probation::Verdict::RollBack:
             // ota_pending still names this version: the previous firmware will report the failure.
             store_.putInt("ota_attempts", 0);
-            delay(200);
+            delayMs(200);
             esp_ota_mark_app_invalid_rollback_and_reboot();
             break;
     }
@@ -357,7 +358,7 @@ bool UpdateService::makeRoom(size_t needFree) {
     if (!holdMemory) return !ircOpen() && room();
     held_ = true;
     holdMemory(true);
-    for (int i = 0; i < 40 && (ircOpen() || !room()); i++) delay(100);  // its TLS session goes
+    for (int i = 0; i < 40 && (ircOpen() || !room()); i++) delayMs(100);  // its TLS session goes
     return !ircOpen() && room();
 }
 
@@ -472,8 +473,8 @@ void UpdateService::work() {
         // The main loop restarts into an installed update when it's safe. If it never does (stuck,
         // or waiting on someone typing for too long), restart from here: the update must not wait.
         if (phase_ == Phase::Installed) {
-            if (!installedAt) installedAt = millis();
-            if (millis() - installedAt > kForceRestartMs) {
+            if (!installedAt) installedAt = nowMs();
+            if (nowMs() - installedAt > kForceRestartMs) {
                 ESP_LOGW("update", "the main loop never restarted into the update: restarting");
                 esp_restart();
             }
@@ -489,7 +490,7 @@ void UpdateService::work() {
             client->setNoDelay(true);
             NetSource src(*client);
             install(src, "Wi-Fi");
-            delay(50);
+            delayMs(50);
             client->stop();
             continue;
         }

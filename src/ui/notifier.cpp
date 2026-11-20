@@ -1,6 +1,7 @@
 #include "notifier.h"
 
 #include <M5Cardputer.h>
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -10,7 +11,7 @@ constexpr int kLedPin = 21;  // WS2812, powered with the backlight rail (G38)
 
 Notifier::Notifier(EventBus& bus, const Settings& settings) : settings_(settings) {
     bus.subscribe(EventType::Notification, [this](const Event& e) {
-        toasts_.push(e.text, static_cast<NotificationLevel>(e.a), millis());
+        toasts_.push(e.text, static_cast<NotificationLevel>(e.a), nowMs());
     });
 }
 

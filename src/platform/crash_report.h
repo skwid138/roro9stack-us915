@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 
 #include <string>
 
@@ -17,7 +17,7 @@ void noteStable(KeyValueStore& store);
 
 // The last crash: which firmware, why, and the task, PC and backtrace from the core dump in flash.
 // Decode the backtrace on the PC with scripts/decode_backtrace.sh <version> <addresses>.
-void print(Print& out, KeyValueStore& store);
+void print(Out& out, KeyValueStore& store);
 // One line for a Notification after a crash restart, e.g. "Restarted after a crash in loopTask".
 std::string headline();
 // Forgets the core dump, so the next crash's is the one kept.

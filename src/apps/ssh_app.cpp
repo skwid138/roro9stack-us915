@@ -9,6 +9,7 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -53,7 +54,7 @@ void SshApp::grid(int& cols, int& rows) const {
 
 void SshApp::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     requestRedraw();
 }
 
@@ -483,7 +484,7 @@ void SshApp::drawSession(Canvas& c) {
 }
 
 void SshApp::draw(Canvas& c) {
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     const auto& area = theme::kContent;
     c.setTextDatum(top_left);
     switch (view_) {

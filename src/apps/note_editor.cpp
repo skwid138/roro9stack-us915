@@ -13,6 +13,8 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -128,13 +130,13 @@ bool readWhole(const std::string& path, std::string& into, size_t limit) {
 
 void NoteEditor::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     redraw_ = true;
 }
 
 std::string NoteEditor::open(const std::string& path) {
     close();
-    if (ESP.getMaxAllocHeap() < kRoomWanted) return kNoRoom;
+    if (sys::largestBlock() < kRoomWanted) return kNoRoom;
     card_ = std::make_shared<Card>(storage_);
     doc_.reset(new NoteDocument(*card_, kCols, kRows));
     std::string left, why, told;
@@ -148,7 +150,7 @@ std::string NoteEditor::open(const std::string& path) {
         bool hasTmp = static_cast<bool>(t);
         if (t) t.close();
         bool hasSide = SD.exists((path + ".edit").c_str());
-        if (hasTmp && !hasSide && tmpSize > 0 && tmpSize <= NoteText::kMaxBytes && ESP.getMaxAllocHeap() >= kRoomWanted + tmpSize) {
+        if (hasTmp && !hasSide && tmpSize > 0 && tmpSize <= NoteText::kMaxBytes && sys::largestBlock() >= kRoomWanted + tmpSize) {
             left.reserve(tmpSize);
             if (!readWhole(tmp, left, NoteText::kMaxBytes)) std::string().swap(left);
         }
@@ -170,7 +172,7 @@ std::string NoteEditor::open(const std::string& path) {
     problem_.clear();
     message_.clear();
     givenUp_ = false;
-    lastKeyMs_ = millis();
+    lastKeyMs_ = nowMs();
     if (!told.empty()) say(told);
     if (!left.empty()) {
         recovered_ = std::move(left);
@@ -182,7 +184,7 @@ std::string NoteEditor::open(const std::string& path) {
 
 std::string NoteEditor::openNew(const std::string& folder) {
     close();
-    if (ESP.getMaxAllocHeap() < kRoomWanted) return kNoRoom;
+    if (sys::largestBlock() < kRoomWanted) return kNoRoom;
     card_ = std::make_shared<Card>(storage_);
     doc_.reset(new NoteDocument(*card_, kCols, kRows));
     path_.clear();
@@ -190,7 +192,7 @@ std::string NoteEditor::openNew(const std::string& folder) {
     problem_.clear();
     message_.clear();
     givenUp_ = false;
-    lastKeyMs_ = millis();
+    lastKeyMs_ = nowMs();
     return "";
 }
 
@@ -210,7 +212,7 @@ void NoteEditor::close() {
 // one takes a second for each 400 KB or so, and shows how far it is.
 bool NoteEditor::save(bool whole) {
     if (!doc_) return true;
-    lastTryMs_ = millis();
+    lastTryMs_ = nowMs();
     if (path_.empty() && doc_->size() == 0) return true;  // a new note nothing was typed in: no file
     std::string path = path_, why;
     bool fresh = path_.empty();
@@ -246,7 +248,7 @@ bool NoteEditor::save(bool whole) {
         if (fresh && !why.empty()) doc_->setPath("");
     });
     bool show = doc_->size() > NoteDocument::kWholeLimit;
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     while (ran && rewrite && why.empty() && percent >= 0 && percent < 100) {
         if (show && onProgress) onProgress(files::baseName(path), percent);
         ran = storage_.runAndWait([&]() { percent = doc_->rewriteStep(why); });
@@ -258,7 +260,7 @@ bool NoteEditor::save(bool whole) {
         redraw_ = true;
         return false;
     }
-    if (rewrite && show) console.printf("notes: rewrote %s, %u bytes in %.1f s\n", path.c_str(), (unsigned)doc_->size(), (millis() - started) / 1000.0);
+    if (rewrite && show) console.printf("notes: rewrote %s, %u bytes in %.1f s\n", path.c_str(), (unsigned)doc_->size(), (nowMs() - started) / 1000.0);
     path_ = path;
     problem_.clear();
     redraw_ = true;
@@ -318,7 +320,7 @@ bool NoteEditor::onKey(const KeyEvent& e) {
         }
         return true;
     }
-    lastKeyMs_ = millis();
+    lastKeyMs_ = nowMs();
     bool page = e.shift || e.alt;
     switch (e.key) {
         case Key::Char: {
@@ -355,7 +357,7 @@ bool NoteEditor::onKey(const KeyEvent& e) {
 
 bool NoteEditor::update(uint32_t) {
     if (!doc_) return false;
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     // A save that failed is tried again every five seconds, not at every pass.
     if (dirty() && !dialog_ && now - lastTryMs_ >= kSaveAfterMs &&
         (now - lastKeyMs_ >= kSaveAfterMs || power_.screen() == ScreenState::Off))
@@ -399,7 +401,7 @@ void NoteEditor::draw(Canvas& c) {
     }
 
     c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && millis() - messageMs_ < kMessageMs;
+    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
     if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
 

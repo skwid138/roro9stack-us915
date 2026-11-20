@@ -39,6 +39,8 @@
 #include "traffic.h"
 #include "key_mapper.h"
 #include "platform/console.h"
+#include "platform/text.h"
+#include "platform/usb_serial.h"
 #include "platform/crash_report.h"
 #include "platform/nvs_store.h"
 #include "platform/system_info.h"
@@ -74,6 +76,8 @@
 #include "ui/screen.h"
 #include "scp_args.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 using namespace roro;
 
@@ -151,7 +155,7 @@ static StatusInfo currentStatus() {
     s.unread = irc->totalUnread();
     if (gnssService && gnssService->on()) {
         const auto& g = gnssService->state();
-        bool fresh = gnssService->receiving(millis());
+        bool fresh = gnssService->receiving(nowMs());
         s.gnss = !fresh || g.fix == gnss::FixType::None ? StatusInfo::Gnss::Searching
                  : g.fix == gnss::FixType::TwoD        ? StatusInfo::Gnss::TwoD
                                                        : StatusInfo::Gnss::ThreeD;
@@ -161,7 +165,7 @@ static StatusInfo currentStatus() {
     if (radioService && radioService->sweeping()) s.radio = StatusInfo::Radio::Sweep;
     else if (radioService && radioService->listening()) {
         uint32_t last = radioService->lastPacketMs();
-        s.radio = last && millis() - last < 400 ? StatusInfo::Radio::Packet : StatusInfo::Radio::Listening;
+        s.radio = last && nowMs() - last < 400 ? StatusInfo::Radio::Packet : StatusInfo::Radio::Listening;
     }
     s.capturing = loraCapture && loraCapture->capturing();
     s.meshUnread = meshService && meshService->totalUnread() > 0;
@@ -204,13 +208,13 @@ void setup() {
     UpdateService::bootGuard(nvs);  // first: before anything that could crash on new firmware
     int crashes = crash_report::noteBoot(nvs);
     safeMode = SafeMode::active(crashes);
-    Serial.setRxBufferSize(2 * FileReceiver::kChunk);  // before the port opens; sd put sends 1 chunk at a time
-    Serial.setTxBufferSize(1024);  // the console skips Serial when it's full: room for a burst like `tasks`
 
     auto cfg = M5.config();
     M5Cardputer.begin(cfg, true);
     M5Cardputer.Display.setRotation(1);
-    Serial.begin(115200);
+    // Receive: sd put sends 1 chunk at a time. Send: the console skips the port when it's full, room for a
+    // burst like `tasks`.
+    usb::begin(2 * FileReceiver::kChunk, 1024);
 
     settings.load();
     initSodium();  // before anything uses libsodium: it has no random source of its own here
@@ -302,7 +306,7 @@ void setup() {
 
     if (!screen.begin()) console.println("frame buffer allocation failed");
     debugConsole->setFrame(screen.canvas());  // for `screenshot`
-    services.startAll(millis());
+    services.startAll(nowMs());
     apps->begin();
     if (!settings.getBool(Setting::SetupDone)) apps->openModal("setup");
     // No screen names its keys any more (issue #69): Setup teaches the help key to a new device, and
@@ -312,7 +316,7 @@ void setup() {
             bus.publish(Event::withText(EventType::Notification, "Fn+h: the keys of any screen", static_cast<int32_t>(NotificationLevel::Info)));
         settings.setBool(Setting::HelpTold, true);
     }
-    console.printf("%s %s ready, free heap %u, last start: %s\n", kProductName, versionString(), ESP.getFreeHeap(),
+    console.printf("%s %s ready, free heap %u, last start: %s\n", kProductName, versionString(), sys::freeHeap(),
                    system_info::resetReason());
     if (system_info::resetWasCrash()) {
         crash_report::print(console, nvs);
@@ -341,7 +345,7 @@ static void setupSafeMode(int crashes) {
     bus.subscribe(EventType::Notification, [](const Event& e) { console.printf("notification: %s\n", e.text); });
     screen.begin();
     debugConsole->setFrame(screen.canvas());
-    services.startAll(millis());
+    services.startAll(nowMs());
     console.printf("%s %s in SAFE MODE: %d crash restarts in a row. Only Wi-Fi and Firmware Updates run.\n",
                    kProductName, versionString(), crashes);
     crash_report::print(console, nvs);
@@ -390,15 +394,15 @@ static void uploadJob(std::function<int()> job) {
     storageService->runJob([job]() { uploadResult = job(); });
 }
 
-static void startUpload(const String& args) {
-    if (upload.active() || uploadJobRunning) return (void)Serial.println("sd put: error busy");
-    std::string error = upload.begin(args.c_str(), millis());
+static void startUpload(const std::string& args) {
+    if (upload.active() || uploadJobRunning) return (void)usb::out().println("sd put: error busy");
+    std::string error = upload.begin(args.c_str(), nowMs());
     StorageState card = storageService->state();
     if (error.empty() && !card.present) error = "no SD card";
     if (error.empty() && card.totalBytes - card.usedBytes < upload.size() + 64 * 1024) error = "not enough space";
     if (!error.empty()) {
         upload.reset();
-        return (void)Serial.printf("sd put: error %s\n", error.c_str());
+        return (void)usb::out().printf("sd put: error %s\n", error.c_str());
     }
     std::string part = upload.partPath();
     uploadJob([part]() {
@@ -414,31 +418,31 @@ static void startUpload(const String& args) {
 static void readUploadBytes() {
     uint8_t buf[256];
     size_t want;
-    while (!uploadJobRunning && (want = std::min(upload.wanted(), sizeof buf)) > 0 && Serial.available() > 0) {
-        size_t n = Serial.read(buf, std::min<size_t>(want, Serial.available()));
-        upload.feed(buf, n, millis());
+    while (!uploadJobRunning && (want = std::min(upload.wanted(), sizeof buf)) > 0 && usb::available() > 0) {
+        size_t n = usb::read(buf, std::min<size_t>(want, usb::available()));
+        upload.feed(buf, n, nowMs());
     }
 }
 
 static void uploadStep() {
     using S = FileReceiver::State;
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     int result = uploadResult.exchange(-1);
     if (result >= 0) {
         uploadJobRunning = false;
         bool ok = result == kUploadOk;
         switch (upload.state()) {
             case S::Receiving:  // the folder job from startUpload: the sender may start
-                if (ok) Serial.printf("sd put: ready %u\n", (unsigned)FileReceiver::kChunk);
+                if (ok) usb::out().printf("sd put: ready %u\n", (unsigned)FileReceiver::kChunk);
                 else {
                     upload.reset();
-                    return (void)Serial.println("sd put: error card not writable");
+                    return (void)usb::out().println("sd put: error card not writable");
                 }
                 break;
             case S::Writing:
                 if (result == kUploadLost) upload.cardLost();
                 else upload.chunkWritten(ok, now);
-                if (upload.state() == S::Receiving) Serial.printf("sd put: ok %u\n", (unsigned)upload.received());
+                if (upload.state() == S::Receiving) usb::out().printf("sd put: ok %u\n", (unsigned)upload.received());
                 break;
             case S::Verifying:
                 if (!ok || !uploadCheck) upload.cardChecked(0, nullptr, now);
@@ -459,7 +463,7 @@ static void uploadStep() {
     std::string path = upload.path(), part = upload.partPath();
     if (upload.state() == S::Failed) {
         // Reported even if a job never came back (no card: the storage task drops it).
-        Serial.printf("sd put: error %s\n", upload.error().c_str());
+        usb::out().printf("sd put: error %s\n", upload.error().c_str());
         // A checked copy whose rename failed is kept: the file it replaces may be gone already.
         if (!upload.partIsWhole()) storageService->runJob([part]() { SD.remove(part.c_str()); });
         upload.reset();
@@ -517,7 +521,7 @@ static void uploadStep() {
             return SD.rename(part.c_str(), path.c_str());
         });
     } else if (upload.state() == S::Done) {
-        Serial.printf("sd put: done %s %u B\n", path.c_str(), (unsigned)upload.size());
+        usb::out().printf("sd put: done %s %u B\n", path.c_str(), (unsigned)upload.size());
         upload.reset();
     }
 }
@@ -533,7 +537,7 @@ static struct {
 } ipTrial;
 
 static void ipTrialStep() {
-    if (!ipTrial.active || static_cast<int32_t>(millis() - ipTrial.untilMs) < 0) return;
+    if (!ipTrial.active || static_cast<int32_t>(nowMs() - ipTrial.untilMs) < 0) return;
     ipTrial.active = false;
     savedNetworks->setIp(ipTrial.ssid, ipTrial.wasFixed ? &ipTrial.was : nullptr);
     console.printf("wifi ip: trial over, %s is back to %s\n", ipTrial.ssid.c_str(),
@@ -573,7 +577,7 @@ struct QueuedFileCommand {
     Console::Origin from;
 };
 static std::deque<QueuedFileCommand> fileQueue;
-static void fileCommand(const String& line);
+static void fileCommand(const std::string& line);
 
 // The paths a pattern matches, sorted. `more` when there were over kMaxGlob (or over 2000 entries to
 // look through); empty when the pattern isn't in the last part of the path alone.
@@ -655,7 +659,7 @@ static void updateStep() {
     updateWatch = 0;
 }
 
-static void updateCommand(const String& args) {
+static void updateCommand(const std::string& args) {
     if (args == "check" || args == "list") {
         if (update->giteaBusy()) return (void)console.println("update: busy");
         args == "check" ? update->requestCheck() : update->requestList();
@@ -665,43 +669,43 @@ static void updateCommand(const String& args) {
         GiteaReleases& g = update->gitea();
         console.printf("update: running %s, failed here before: %s, daily check %s, heap %u\n", update->runningVersion().c_str(),
                        update->failedVersion().empty() ? "none" : update->failedVersion().c_str(),
-                       settings.getBool(Setting::CheckUpdates) ? "on" : "off", (unsigned)ESP.getFreeHeap());
+                       settings.getBool(Setting::CheckUpdates) ? "on" : "off", (unsigned)sys::freeHeap());
         console.printf("update: installing by itself %s%s%s\n", settings.getBool(Setting::InstallUpdates) ? "on" : "off",
                        autoUpdate.waiting() ? ", waiting for a quiet moment to offer " : autoUpdate.asking() ? ", asking about " : "",
                        autoUpdate.waiting() || autoUpdate.asking() ? autoUpdate.tag().c_str() : "");
         console.printf("update: the last download was carried on %d time(s) after a break\n", update->lastResumes());
         console.printf("update: gitea %s %s\n", g.status() == GiteaReleases::Status::Done ? "done" : g.status() == GiteaReleases::Status::Failed ? "failed" : g.status() == GiteaReleases::Status::Busy ? "busy" : "never asked", g.error().c_str());
         printReleases(false);
-    } else if (args.startsWith("install ")) {
-        String rest = args.substring(8);
+    } else if (args.starts_with("install ")) {
+        std::string rest = text::sub(args, 8);
         std::string why = update->requestInstall(rest.c_str());
         console.printf("update: %s\n", why.empty() ? "installing" : why.c_str());
-    } else if (args.startsWith("probe ")) {  // update probe <host> [path]: is that server's certificate accepted?
-        String rest = args.substring(6);
-        int space = rest.indexOf(' ');
-        update->requestProbe((space < 0 ? rest : rest.substring(0, space)).c_str(), space < 0 ? "/" : rest.substring(space + 1).c_str());
+    } else if (args.starts_with("probe ")) {  // update probe <host> [path]: is that server's certificate accepted?
+        std::string rest = text::sub(args, 6);
+        int space = text::indexOf(rest, ' ');
+        update->requestProbe((space < 0 ? rest : text::sub(rest, 0, space)).c_str(), space < 0 ? "/" : text::sub(rest, space + 1).c_str());
         updateWatch = 3;
         updateFrom = console.origin();
-    } else if (args.startsWith("damage ")) {  // update damage cut <bytes> | flip <offset>: for the next download
-        long n = args.substring(args.lastIndexOf(' ') + 1).toInt();
-        args.startsWith("damage cut") ? update->damageNextDownload(n, -1) : update->damageNextDownload(-1, n);
-        if (args.startsWith("damage cut")) console.printf("update: each connection of the next download will break after %ld bytes\n", n);
+    } else if (args.starts_with("damage ")) {  // update damage cut <bytes> | flip <offset>: for the next download
+        long n = text::toInt(text::sub(args, text::lastIndexOf(args, ' ') + 1));
+        args.starts_with("damage cut") ? update->damageNextDownload(n, -1) : update->damageNextDownload(-1, n);
+        if (args.starts_with("damage cut")) console.printf("update: each connection of the next download will break after %ld bytes\n", n);
         else console.printf("update: the next download will be damaged at byte %ld\n", n);
 
     } else if (args == "daily") {  // forget today's check: the daily one runs again at once, if it may
         update->forgetToday();
         console.println("update: the daily check will run at the next tick if Wi-Fi, the clock and memory allow");
-    } else if (args.startsWith("pretend ")) {  // update pretend v0.9.0 | off: what the comparisons take as running
-        update->pretendVersion(args.substring(8) == "off" ? "" : args.substring(8).c_str());
+    } else if (args.starts_with("pretend ")) {  // update pretend v0.9.0 | off: what the comparisons take as running
+        update->pretendVersion(text::sub(args, 8) == "off" ? "" : text::sub(args, 8).c_str());
         console.printf("update: running %s\n", update->runningVersion().c_str());
     } else {
         console.println("update: check | list | status | install <tag>");
     }
 }
 
-static void fileCommand(const String& line) {
-    int space = line.indexOf(' ');
-    std::string command = line.substring(0, space).c_str(), rest = line.substring(space + 1).c_str();
+static void fileCommand(const std::string& line) {
+    int space = text::indexOf(line, ' ');
+    std::string command = text::sub(line, 0, space).c_str(), rest = text::sub(line, space + 1).c_str();
     const std::string everything = rest;     // rm reads its own switches
     bool force = rest.rfind("-f ", 0) == 0;  // replace what's there
     if (force) rest = rest.substr(3);
@@ -765,7 +769,7 @@ static bool loopSpin = false;  // `loop spin on`: no rest between passes, to com
 static uint32_t tasksPasses = 0;
 
 static void tasksStep() {
-    if (!tasksPending || static_cast<int32_t>(millis() - tasksDueMs) < 0) return;
+    if (!tasksPending || static_cast<int32_t>(nowMs() - tasksDueMs) < 0) return;
     tasksPending = false;
     Console::As as(tasksFrom);
     system_info::printTasks(console, tasksBefore, tasksTotal);
@@ -849,7 +853,7 @@ static void saveScreenshot() {
         localtime_r(&t, &local);
         snprintf(name, sizeof name, "/screenshots/%04d%02d%02d-%02d%02d%02d.png", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
                  local.tm_hour, local.tm_min, local.tm_sec);
-    } else snprintf(name, sizeof name, "/screenshots/shot-%lu.png", (unsigned long)(millis() / 1000));  // no clock yet
+    } else snprintf(name, sizeof name, "/screenshots/shot-%lu.png", (unsigned long)(nowMs() / 1000));  // no clock yet
     std::string path = name;
     Console::Origin from = shotFrom;
     storageService->runJob([path, from]() {
@@ -876,7 +880,7 @@ static void saveScreenshot() {
 }
 
 // `ssh ...` (issue #2, Q265): the session is the SSH App's; this opens it there.
-static void sshCommand(const String& arg) {
+static void sshCommand(const std::string& arg) {
     if (!sshService) return (void)console.println("ssh: not available in Safe Mode");
     SshService& s = *sshService;
     if (arg == "status") {
@@ -887,7 +891,7 @@ static void sshCommand(const String& arg) {
     } else if (arg == "stop") {
         s.disconnect();
         console.println("ssh: stopped");
-    } else if (arg.indexOf('@') > 0) {
+    } else if (text::indexOf(arg, '@') > 0) {
         std::string why = sshApp->connectTo(arg.c_str());
         if (!why.empty()) return (void)console.printf("ssh: error %s\n", why.c_str());
         if (!apps->open("ssh")) return (void)console.println("ssh: connecting, but Setup is running");
@@ -898,7 +902,7 @@ static void sshCommand(const String& arg) {
 }
 
 // `scp ...`: see ScpService. It needs the key and the trusted server the SSH App sets up.
-static void scpCommand(const String& arg) {
+static void scpCommand(const std::string& arg) {
     if (!scpService) return (void)console.println("scp: not available in Safe Mode");
     term::ScpArgs args;
     std::string why = term::parseScp(arg.c_str(), args);
@@ -908,20 +912,20 @@ static void scpCommand(const String& arg) {
 }
 
 // `vpn ...` (issue #8). Nothing here prints a key.
-static void vpnCommand(const String& arg) {
+static void vpnCommand(const std::string& arg) {
     if (!vpnService) return (void)console.println("vpn: not available in Safe Mode");
     VpnService& v = *vpnService;
-    if (arg == "up" || arg.startsWith("up ")) {
+    if (arg == "up" || arg.starts_with("up ")) {
         if (!v.configured()) return (void)console.println("vpn: error not set: copy a .conf to /vpn/wg0.conf, then `vpn import`");
-        uint32_t seconds = arg.length() > 3 ? constrain(arg.substring(3).toInt(), 0, 86400) : 0;
+        uint32_t seconds = arg.length() > 3 ? text::clamp(text::toInt(text::sub(arg, 3)), 0, 86400) : 0;
         v.want(true, seconds);
         if (seconds) console.printf("vpn: on for %lu s\n", (unsigned long)seconds);
         else console.println("vpn: on");
     } else if (arg == "down") {
         v.want(false);
         console.println("vpn: off");
-    } else if (arg == "import" || arg.startsWith("import ")) {
-        std::string path = arg.length() > 7 ? arg.substring(7).c_str() : "/vpn/wg0.conf";
+    } else if (arg == "import" || arg.starts_with("import ")) {
+        std::string path = arg.length() > 7 ? text::sub(arg, 7).c_str() : "/vpn/wg0.conf";
         std::string why = v.importFile(*storageService, path);
         if (!why.empty()) return (void)console.printf("vpn: error %s\n", why.c_str());
         console.printf("vpn: imported, through it %s. %s still holds the private key: `rm -f` it\n", net::describeWgRouting(v.config()).c_str(), path.c_str());
@@ -1016,7 +1020,7 @@ static void pinStep() {
     if (pin && pin != pinHidden && !pinDialog) {
         pinDialog.reset(new DialogModel({"OK"}));
         pinShown = pin;
-        power->onNotification(millis(), millis() + 60000);  // a screen that is off lights up for it
+        power->onNotification(nowMs(), nowMs() + 60000);  // a screen that is off lights up for it
         autoRedraw = true;
     }
     if (!pin && pinDialog) {
@@ -1039,7 +1043,7 @@ static void handleKey(const KeyEvent& e) {
 }
 
 static void screenshotStep() {
-    if (shotPending && static_cast<int32_t>(millis() - shotDueMs) >= 0) {
+    if (shotPending && static_cast<int32_t>(nowMs() - shotDueMs) >= 0) {
         shotPending = false;
         saveScreenshot();
     }
@@ -1048,10 +1052,10 @@ static void screenshotStep() {
 }
 
 // Commands that only touch what Safe Mode starts.
-static bool safeModeCommand(const String& line) {
+static bool safeModeCommand(const std::string& line) {
     return line == "help" || line == "uname" || line == "info" || line == "tasks" || line == "net" || line == "reboot" || line == "boot other" ||
-           line.startsWith("log level ") || line.startsWith("crash") || line.startsWith("coredump") ||
-           line == "wifi status" || line.startsWith("wifi add ") || line.startsWith("debug ");
+           line.starts_with("log level ") || line.starts_with("crash") || line.starts_with("coredump") ||
+           line == "wifi status" || line.starts_with("wifi add ") || line.starts_with("debug ");
 }
 
 // `debug off <seconds>`: the console closes and comes back by itself. It can't open itself wider
@@ -1059,7 +1063,7 @@ static bool safeModeCommand(const String& line) {
 static bool debugResumes = false;
 static uint32_t debugResumeMs = 0;
 static void debugResumeStep() {
-    if (!debugResumes || static_cast<int32_t>(millis() - debugResumeMs) < 0) return;
+    if (!debugResumes || static_cast<int32_t>(nowMs() - debugResumeMs) < 0) return;
     debugResumes = false;
     settings.setBool(Setting::DebugConsole, true);
 }
@@ -1067,18 +1071,18 @@ static void debugResumeStep() {
 // `debug ...`: the Debug Console's switch and token (ADR 0010). Switching it on and setting its token
 // are for USB serial only (Q192): whoever holds the cable holds the device anyway, and the console
 // can't be used to open itself wider. The token is never printed.
-static void debugCommand(const String& args, bool fromSerial) {
+static void debugCommand(const std::string& args, bool fromSerial) {
     if (args == "status") {
         console.printf("debug: %s, token %s, client %s\n", settings.getBool(Setting::DebugConsole) ? "on" : "off",
                        settings.getString(Setting::DebugToken).empty() ? "not set" : "set", debugConsole->clientConnected() ? "connected" : "none");
     } else if (args == "off") {
         settings.setBool(Setting::DebugConsole, false);
         console.println("debug: off");
-    } else if (args.startsWith("off ")) {  // debug off <seconds>: a pause, then on again as it was
-        uint32_t seconds = constrain(args.substring(4).toInt(), 1, 600);
+    } else if (args.starts_with("off ")) {  // debug off <seconds>: a pause, then on again as it was
+        uint32_t seconds = text::clamp(text::toInt(text::sub(args, 4)), 1, 600);
         if (!settings.getBool(Setting::DebugConsole)) return (void)console.println("debug: it is off");
         settings.setBool(Setting::DebugConsole, false);
-        debugResumeMs = millis() + seconds * 1000;
+        debugResumeMs = nowMs() + seconds * 1000;
         debugResumes = true;
         console.printf("debug: off for %lu s\n", (unsigned long)seconds);
     } else if (!fromSerial) {
@@ -1089,17 +1093,17 @@ static void debugCommand(const String& args, bool fromSerial) {
     } else if (args == "token new") {
         settings.setString(Setting::DebugToken, DebugConsole::freshToken());
         console.println("debug: a new token (it is in Settings > System > Debug Console)");
-    } else if (args.startsWith("token ")) {
-        std::string token = debug::tidyToken(args.substring(6).c_str());
+    } else if (args.starts_with("token ")) {
+        std::string token = debug::tidyToken(text::sub(args, 6).c_str());
         bool ok = debug::validToken(token) && settings.setString(Setting::DebugToken, token);
         console.println(ok ? "debug: token set" : "debug: a token is 16 to 64 characters");
     } else console.println("debug: status | off [seconds] | on | token <16 to 64 characters> | token new");
 }
 
 
-static void runCommand(String line, bool fromSerial = false) {
-    line.trim();
-    if (line.isEmpty()) return;
+static void runCommand(std::string line, bool fromSerial = false) {
+    text::trim(line);
+    if (line.empty()) return;
     if (safeMode && !safeModeCommand(line)) return (void)console.println("not available in Safe Mode");
     if (line == "help") console.print(kHelp);
     if (line[0] >= 'A' && line[0] <= 'Z') {  // an App, by its name with a capital
@@ -1116,21 +1120,21 @@ static void runCommand(String line, bool fromSerial = false) {
     if (netTools.command(line.c_str())) return;
     if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
     if (line == "uname" || line == "uname -a") return (void)console.println(unameString().c_str());
-    if (line.startsWith("scp ")) return scpCommand(line.substring(4));
+    if (line.starts_with("scp ")) return scpCommand(text::sub(line, 4));
     if (line == "cancel" && scpService) scpService->cancel();
-    if (line == "ssh" || line.startsWith("ssh ")) return sshCommand(line.length() > 4 ? line.substring(4) : String("status"));
-    if (line == "vpn" || line.startsWith("vpn ")) return vpnCommand(line.length() > 4 ? line.substring(4) : String("status"));
-    if (line.startsWith("debug ")) return debugCommand(line.substring(6), fromSerial);
-    if (line == "screenshot" || line.startsWith("screenshot ")) {
-        uint32_t seconds = constrain(line.substring(10).toInt(), 0, 60);
+    if (line == "ssh" || line.starts_with("ssh ")) return sshCommand(line.length() > 4 ? text::sub(line, 4) : std::string("status"));
+    if (line == "vpn" || line.starts_with("vpn ")) return vpnCommand(line.length() > 4 ? text::sub(line, 4) : std::string("status"));
+    if (line.starts_with("debug ")) return debugCommand(text::sub(line, 6), fromSerial);
+    if (line == "screenshot" || line.starts_with("screenshot ")) {
+        uint32_t seconds = text::clamp(text::toInt(text::sub(line, 10)), 0, 60);
         shotPending = true;
         shotFrom = console.origin();
-        shotDueMs = millis() + seconds * 1000;
+        shotDueMs = nowMs() + seconds * 1000;
         if (seconds) console.printf("screenshot: in %lu s\n", (unsigned long)seconds);
         return;
     }
     // Over the Debug Console these never get here: its own task answers them.
-    if (line == "coredump get" || line == "reset" || line.startsWith("get ") || line.startsWith("put "))
+    if (line == "coredump get" || line == "reset" || line.starts_with("get ") || line.starts_with("put "))
         return (void)console.println("Debug Console only: scripts/rdbg.py speaks it");
     if (line == "info") {
         system_info::printSystem(console);
@@ -1142,12 +1146,12 @@ static void runCommand(String line, bool fromSerial = false) {
         system_info::printSlots(console, nvs);
     }
     if (line == "loop spin on" || line == "loop spin off") {
-        loopSpin = line.endsWith("on");
+        loopSpin = line.ends_with("on");
         console.printf("loop: %s\n", loopSpin ? "spinning, no rest" : "resting between passes");
     }
     if (line == "tasks") {  // sampled now, printed a second later by tasksStep(): the loop must run in between
         tasksTotal = system_info::sampleTasks(tasksBefore);
-        tasksDueMs = millis() + 1000;
+        tasksDueMs = nowMs() + 1000;
         tasksPasses = loopPasses;
         tasksPending = true;
         tasksFrom = console.origin();
@@ -1161,22 +1165,22 @@ static void runCommand(String line, bool fromSerial = false) {
     }
     if (line == "reboot") {
         console.println("restarting");
-        delay(300);
-        ESP.restart();
+        delayMs(300);
+        sys::restart();
     }
     if (line == "boot other") console.printf("boot other: %s\n", system_info::bootOtherSlot());
-    if (line.startsWith("log level ")) {
-        int level = line.substring(10).toInt();
-        esp_log_level_set("*", static_cast<esp_log_level_t>(constrain(level, 0, 5)));
-        console.printf("log level: %d\n", constrain(level, 0, 5));
+    if (line.starts_with("log level ")) {
+        int level = text::toInt(text::sub(line, 10));
+        esp_log_level_set("*", static_cast<esp_log_level_t>(text::clamp(level, 0, 5)));
+        console.printf("log level: %d\n", text::clamp(level, 0, 5));
     }
-    if (line.startsWith("update ")) updateCommand(line.substring(7));
-    if (line.startsWith("cp ") || line.startsWith("mv ") || line.startsWith("rm ") || line.startsWith("mkdir ") ||
-        line.startsWith("du ") || line == "cancel")
+    if (line.starts_with("update ")) updateCommand(text::sub(line, 7));
+    if (line.starts_with("cp ") || line.starts_with("mv ") || line.starts_with("rm ") || line.starts_with("mkdir ") ||
+        line.starts_with("du ") || line == "cancel")
         fileCommand(line);
-    if (line == "ls" || line.startsWith("ls ")) {
+    if (line == "ls" || line.starts_with("ls ")) {
         if (!storageService->state().present) return (void)console.println("sd: no card");
-        std::string path = line.length() > 3 ? line.substring(3).c_str() : "/", pattern;
+        std::string path = line.length() > 3 ? text::sub(line, 3).c_str() : "/", pattern;
         const std::string asked = path;
         if (files::hasGlob(path) && !files::splitGlob(asked, path, pattern))  // /notes/*.txt: the folder, and what to show of it
             return (void)console.println("ls: error a pattern goes in the last part of a path: /notes/*.txt");
@@ -1193,11 +1197,11 @@ static void runCommand(String line, bool fromSerial = false) {
             console.printf("ls: end of %s\n", asked.c_str());
         });
     }
-    if (line.startsWith("install ")) update->installFromSd(line.substring(8).c_str());  // Update from SD
-    if (line.startsWith("sd fill ")) {  // sd fill <folder> <count>: small files, to test a crowded folder
-        int space = line.lastIndexOf(' ');
-        std::string folder = line.substring(8, space).c_str();
-        int count = constrain(line.substring(space + 1).toInt(), 0, 1000);
+    if (line.starts_with("install ")) update->installFromSd(text::sub(line, 8).c_str());  // Update from SD
+    if (line.starts_with("sd fill ")) {  // sd fill <folder> <count>: small files, to test a crowded folder
+        int space = text::lastIndexOf(line, ' ');
+        std::string folder = text::sub(line, 8, space).c_str();
+        int count = text::clamp(text::toInt(text::sub(line, space + 1)), 0, 1000);
         Console::Origin from = console.origin();
         storageService->runJob([folder, count, from]() {
             Console::As as(from);
@@ -1216,14 +1220,14 @@ static void runCommand(String line, bool fromSerial = false) {
     }
     if (line == "lora probe" && radioService) radioService->probe(console);
     if (line == "lora status" && radioService) radioService->printStatus(console);
-    if ((line == "lora rx on" || line == "lora rx off") && radioService) radioService->setEcho(line.endsWith("on"));
+    if ((line == "lora rx on" || line == "lora rx off") && radioService) radioService->setEcho(line.ends_with("on"));
     // Bluetooth (M6, Q328): on and off is Settings > Bluetooth, which takes a restart to switch on.
     if (companionService && line == "ble status") companionService->printStatus(console);
     if (line == "ble on" && companionService && !companionService->on()) {  // as Settings does: on from a restart
         settings.setBool(Setting::Bluetooth, true);
         console.println("ble: on; restarting");
-        delay(300);
-        ESP.restart();
+        delayMs(300);
+        sys::restart();
     }
     if (line == "ble off") {
         settings.setBool(Setting::Bluetooth, false);
@@ -1235,10 +1239,10 @@ static void runCommand(String line, bool fromSerial = false) {
         if (line == "mesh status") meshService->printStatus(console);
         if (line == "mesh nodes") meshService->printNodes(console);
         if (line == "mesh channels") meshService->printChannels(console);
-        if (line == "mesh rx on" || line == "mesh rx off") meshService->setEcho(line.endsWith("on"));
-        if (line == "mesh on" || line == "mesh off") settings.setBool(Setting::MeshEnabled, line.endsWith("on"));
+        if (line == "mesh rx on" || line == "mesh rx off") meshService->setEcho(line.ends_with("on"));
+        if (line == "mesh on" || line == "mesh off") settings.setBool(Setting::MeshEnabled, line.ends_with("on"));
         if (line == "mesh send on" || line == "mesh send off") {  // Settings > Mesh: Sending, or back to Listening (Q316)
-            bool on = line.endsWith("on");
+            bool on = line.ends_with("on");
             if (on && !settings.canTransmit()) console.println("mesh: confirm the Region in Settings first: nothing transmits before");
             else {
                 if (on) settings.setBool(Setting::MeshEnabled, true);
@@ -1247,31 +1251,31 @@ static void runCommand(String line, bool fromSerial = false) {
             }
         }
         // Q312: `mesh send <channel number> <text>`, `mesh dm <key's start or name> <text>`.
-        if (line.startsWith("mesh send ") && line != "mesh send on" && line != "mesh send off") {
-            String rest = line.substring(10);
-            int space = rest.indexOf(' ');
+        if (line.starts_with("mesh send ") && line != "mesh send on" && line != "mesh send off") {
+            std::string rest = text::sub(line, 10);
+            int space = text::indexOf(rest, ' ');
             std::string why = space < 1 ? "usage: mesh send <channel number> <text>"
-                                        : meshService->sendChannel(rest.substring(0, space).toInt(), rest.substring(space + 1).c_str());
+                                        : meshService->sendChannel(text::toInt(text::sub(rest, 0, space)), text::sub(rest, space + 1).c_str());
             console.printf("mesh: %s\n", why.empty() ? "sent" : why.c_str());
         }
-        if (line.startsWith("mesh dm ")) {
-            String rest = line.substring(8);
-            int space = rest.indexOf(' ');
-            std::string who = space < 1 ? "" : rest.substring(0, space).c_str(), why = "usage: mesh dm <key's start or name> <text>";
+        if (line.starts_with("mesh dm ")) {
+            std::string rest = text::sub(line, 8);
+            int space = text::indexOf(rest, ' ');
+            std::string who = space < 1 ? "" : text::sub(rest, 0, space).c_str(), why = "usage: mesh dm <key's start or name> <text>";
             for (const roro::mesh::NodeRecord& n : meshService->nodes())
                 if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
-                    why = meshService->sendDirect(n.key, rest.substring(space + 1).c_str());
+                    why = meshService->sendDirect(n.key, text::sub(rest, space + 1).c_str());
                     if (why.empty()) why = "on its way to " + n.name;
                     break;
                 }
             console.printf("mesh: %s\n", why.c_str());
         }
         // Rooms (M6, Q339): `mesh login <key's start or name> [password]`: without one, the password kept.
-        if (line.startsWith("mesh login ")) {
-            String rest = line.substring(11);
-            int space = rest.indexOf(' ');
-            std::string who = (space < 0 ? rest : rest.substring(0, space)).c_str();
-            std::string password = space < 0 ? "" : rest.substring(space + 1).c_str();
+        if (line.starts_with("mesh login ")) {
+            std::string rest = text::sub(line, 11);
+            int space = text::indexOf(rest, ' ');
+            std::string who = (space < 0 ? rest : text::sub(rest, 0, space)).c_str();
+            std::string password = space < 0 ? "" : text::sub(rest, space + 1).c_str();
             std::string why = "no node " + who;
             for (const roro::mesh::NodeRecord& n : meshService->nodes())
                 if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
@@ -1290,7 +1294,7 @@ static void runCommand(String line, bool fromSerial = false) {
             }
         }
         if (line == "mesh advert" || line == "mesh advert flood") {  // Q312
-            std::string why = meshService->advertise(line.endsWith("flood"));
+            std::string why = meshService->advertise(line.ends_with("flood"));
             if (!why.empty()) console.printf("mesh: no advert: %s\n", why.c_str());
         }
         if (line == "mesh key") {
@@ -1298,7 +1302,7 @@ static void runCommand(String line, bool fromSerial = false) {
             console.printf("mesh: %s\n", key.empty() ? "no key yet: it is made when Mesh is first Sending" : ("this device's public key " + key).c_str());
         }
         // The private key: USB serial (or the device's own Shell) only, as `debug token` (Q306, ADR 0010).
-        if (line == "mesh key export" || line.startsWith("mesh key import ")) {
+        if (line == "mesh key export" || line.starts_with("mesh key import ")) {
             if (!fromSerial) console.println("mesh: the key goes in and out over USB only");
             // While the Debug Console is on, its client can drive the Shell with `key` and read the
             // screen with `screenshot`: the key would leave over Wi-Fi after all.
@@ -1309,20 +1313,20 @@ static void runCommand(String line, bool fromSerial = false) {
                 else  // never into the Debug Console's ring, even while it is on (Q306, ADR 0004)
                     console.printPrivate(("mesh: this device's key, private then public; whoever has it can be this device:\n" + key + "\n").c_str());
             } else {
-                std::string why = meshService->importKey(line.substring(16).c_str());
+                std::string why = meshService->importKey(text::sub(line, 16).c_str());
                 console.printf("mesh: %s\n", why.empty() ? "key taken" : why.c_str());
             }
         }
-        if (line.startsWith("mesh channel add ")) {  // #name, or <name><TAB><32 hex digits>
-            String arg = line.substring(17);
-            int tab = arg.indexOf('\t');
-            std::string name = (tab < 0 ? arg : arg.substring(0, tab)).c_str();
-            std::string secret = tab < 0 ? "" : arg.substring(tab + 1).c_str();
+        if (line.starts_with("mesh channel add ")) {  // #name, or <name><TAB><32 hex digits>
+            std::string arg = text::sub(line, 17);
+            int tab = text::indexOf(arg, '\t');
+            std::string name = (tab < 0 ? arg : text::sub(arg, 0, tab)).c_str();
+            std::string secret = tab < 0 ? "" : text::sub(arg, tab + 1).c_str();
             std::string why = meshService->addChannel(name, secret);
             console.printf("mesh: %s\n", why.empty() ? ("channel " + name + " added").c_str() : why.c_str());
         }
-        if (line.startsWith("mesh channel remove ")) {
-            std::string name = line.substring(20).c_str();
+        if (line.starts_with("mesh channel remove ")) {
+            std::string name = text::sub(line, 20).c_str();
             std::string why = meshService->removeChannel(name);
             console.printf("mesh: %s\n", why.empty() ? ("channel " + name + " removed").c_str() : why.c_str());
         }
@@ -1336,14 +1340,14 @@ static void runCommand(String line, bool fromSerial = false) {
         std::vector<C> conditions = {
             {"as it is", nullptr, nullptr},
             {"loop spinning", []() { loopSpin = true; }, []() { loopSpin = false; }},
-            {"GNSS in standby", []() { gnssService->send("PCAS12,30"); }, []() { gnssService->restart(millis()); }, 2500},
+            {"GNSS in standby", []() { gnssService->send("PCAS12,30"); }, []() { gnssService->restart(nowMs()); }, 2500},
             {"CPU at 160 MHz", []() { setCpuFrequencyMhz(160); }, []() { setCpuFrequencyMhz(240); }},
             {"CPU at 80 MHz", []() { setCpuFrequencyMhz(80); }, []() { setCpuFrequencyMhz(240); }},
             {"radio regulator: LDO", radioOptions(true, true), radioOptions(false, true)},
             {"radio gain not boosted", radioOptions(false, false), radioOptions(false, true)},
             {"as it is, again", nullptr, nullptr},
             {"Wi-Fi off", []() { wifi->debugPause(true); }, []() { wifi->debugPause(false); }, 4000},
-            {"screen on", []() { power->onKey(millis()); }, nullptr, 1000},
+            {"screen on", []() { power->onKey(nowMs()); }, nullptr, 1000},
             {"as it is, at the end", nullptr, nullptr, 8000},
         };
         noiseTest->start(std::move(conditions));
@@ -1363,11 +1367,11 @@ static void runCommand(String line, bool fromSerial = false) {
             {"+ radio gain not boosted", radioOptions(false, false), radioOptions(false, true)},
             {"GNSS in standby, again", nullptr, nullptr},
             {"+ Wi-Fi off", []() { wifi->debugPause(true); }, []() { wifi->debugPause(false); }, 4000},
-            {"+ screen on", []() { power->onKey(millis()); }, nullptr, 1000},
+            {"+ screen on", []() { power->onKey(nowMs()); }, nullptr, 1000},
             {"+ antenna switched off", []() { radioService->debugAntenna(false); }, []() { radioService->debugAntenna(true); }},
             {"+ antenna off, gain not boosted", []() { radioService->debugAntenna(false); radioService->debugOptions(false, false); },
              []() { radioService->debugAntenna(true); radioService->debugOptions(false, true); }},
-            {"GNSS in standby, at the end", nullptr, []() { gnssService->restart(millis()); }, 8000},
+            {"GNSS in standby, at the end", nullptr, []() { gnssService->restart(nowMs()); }, 8000},
         };
         noiseTest->start(std::move(conditions));
     }
@@ -1378,7 +1382,7 @@ static void runCommand(String line, bool fromSerial = false) {
         // GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ANT; all eight are on by default.
         using C = NoiseTest::Condition;
         auto standby = []() { gnssService->send("PCAS12,30"); };
-        auto wake = []() { gnssService->restart(millis()); };
+        auto wake = []() { gnssService->restart(nowMs()); };
         std::vector<C> conditions = {
             {"as it is", nullptr, nullptr},
             {"GNSS in standby", standby, wake, 2500},
@@ -1391,12 +1395,12 @@ static void runCommand(String line, bool fromSerial = false) {
         };
         noiseTest->start(std::move(conditions));
     }
-    if (line.startsWith("lora sweep") && radioService) {  // on [from MHz] [to MHz] [step kHz] | off | dump
+    if (line.starts_with("lora sweep") && radioService) {  // on [from MHz] [to MHz] [step kHz] | off | dump
         if (line == "lora sweep dump") radioService->printSweep(console);
         else if (line == "lora sweep off") {
             radioService->setSweepEcho(false);
             radioService->sweep(false);
-        } else if (line.startsWith("lora sweep on")) {
+        } else if (line.starts_with("lora sweep on")) {
             double from = 863, to = 870, step = 100;
             sscanf(line.c_str() + 13, "%lf %lf %lf", &from, &to, &step);
             radioService->setSweepEcho(true);
@@ -1404,29 +1408,29 @@ static void runCommand(String line, bool fromSerial = false) {
         }
     }
     if (line == "lora capture start" && loraCapture) {
-        std::string why = loraCapture->start(millis());
+        std::string why = loraCapture->start(nowMs());
         console.printf("lora capture: %s\n", why.empty() ? loraCapture->path().c_str() : why.c_str());
     }
     if (line == "lora capture stop" && loraCapture) loraCapture->stop();
-    if (line.startsWith("lora inject ") && radioService) {  // <hex> [rssi] [snr]: as if received
-        String hex = line.substring(12);
-        int space = hex.indexOf(' ');
+    if (line.starts_with("lora inject ") && radioService) {  // <hex> [rssi] [snr]: as if received
+        std::string hex = text::sub(line, 12);
+        int space = text::indexOf(hex, ' ');
         float rssi = -100, snr = 5;
-        if (space > 0) sscanf(hex.c_str() + space + 1, "%f %f", &rssi, &snr), hex = hex.substring(0, space);
+        if (space > 0) sscanf(hex.c_str() + space + 1, "%f %f", &rssi, &snr), hex = text::sub(hex, 0, space);
         uint8_t data[255];
         size_t n = 0;
         if (!roro::debug::parseHexBytes(hex.c_str(), data, sizeof data, n))
             return (void)console.println("lora inject: usage: lora inject <hex> [rssi] [snr], two digits a byte, 255 bytes at most");
         radioService->inject(data, n, rssi, snr);
     }
-    if (line.startsWith("lora tx ") && radioService) {  // <hex>: a packet on the mesh, as it is (M5 step 1)
+    if (line.starts_with("lora tx ") && radioService) {  // <hex>: a packet on the mesh, as it is (M5 step 1)
         uint8_t data[255];
         size_t n = 0;
         // Nothing goes out unless Mesh is Sending (Q316), and a typo is not a packet: `lora tx hello`
         // once sent two zero bytes on the public setting.
         if (!meshService || !meshService->sending())
             return (void)console.println("lora tx: Mesh is not Sending (Settings > GNSS and radio > Mesh)");
-        if (!roro::debug::parseHexBytes(line.substring(8).c_str(), data, sizeof data, n))
+        if (!roro::debug::parseHexBytes(text::sub(line, 8).c_str(), data, sizeof data, n))
             return (void)console.println("lora tx: usage: lora tx <hex>, two digits a byte, 255 bytes at most");
         uint32_t wait = 0;
         RadioService::TxResult r = radioService->transmit(data, n, &wait);
@@ -1435,7 +1439,7 @@ static void runCommand(String line, bool fromSerial = false) {
             wait == 0xFFFFFFFFu ? console.print(": longer than the whole hour allows") : console.printf(", %lu s to wait", (unsigned long)(wait / 1000));
         console.println();
     }
-    if (line.startsWith("lora custom ") && radioService) {
+    if (line.starts_with("lora custom ") && radioService) {
         double mhz = 0, bw = 0;
         unsigned sf = 0, cr = 0, sync = 0, preamble = 8;
         int n = sscanf(line.c_str() + 12, "%lf %lf %u %u %x %u", &mhz, &bw, &sf, &cr, &sync, &preamble);
@@ -1448,15 +1452,15 @@ static void runCommand(String line, bool fromSerial = false) {
             console.printf("lora custom: %.3f MHz, BW %.1f kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n", mhz, bw, sf, cr, sync, preamble);
         }
     }
-    if (line.startsWith("lora preset ") && radioService) {
+    if (line.starts_with("lora preset ") && radioService) {
         lora::ScanPreset p;
-        bool found = lora::findScanPreset(line.substring(12).c_str(), p);
+        bool found = lora::findScanPreset(text::sub(line, 12).c_str(), p);
         if (found) radioService->setPreset(p);
         console.printf("lora preset: %s\n", found ? p.name : "unknown (LongFast LongSlow MediumSlow MediumFast ShortSlow ShortFast LongMod MeshCore)");
     }
     if (line == "gnss quiet on" || line == "gnss quiet off") {  // Settings > GNSS and radio > Pause GNSS for LoRa (issue #20)
-        settings.setBool(Setting::GnssQuietForLora, line.endsWith("on"));
-        console.printf("gnss quiet: %s\n", line.endsWith("on") ? "GNSS pauses while the LoRa radio listens" : "GNSS stays on");
+        settings.setBool(Setting::GnssQuietForLora, line.ends_with("on"));
+        console.printf("gnss quiet: %s\n", line.ends_with("on") ? "GNSS pauses while the LoRa radio listens" : "GNSS stays on");
     }
     if (line == "imu") {  // the Compass's sensor (issue #16), as it reads now
         if (!M5.Imu.update()) console.println("imu: no reading");
@@ -1466,16 +1470,16 @@ static void runCommand(String line, bool fromSerial = false) {
                            d.accel.x, d.accel.y, d.accel.z, d.gyro.x, d.gyro.y, d.gyro.z);
         }
     }
-    if (line == "gnss status" && gnssService) gnssService->printStatus(console, millis());
-    if ((line == "gnss nmea on" || line == "gnss nmea off") && gnssService) gnssService->setEcho(line.endsWith("on"));
-    if (line == "gnss restart" && gnssService) gnssService->restart(millis());
+    if (line == "gnss status" && gnssService) gnssService->printStatus(console, nowMs());
+    if ((line == "gnss nmea on" || line == "gnss nmea off") && gnssService) gnssService->setEcho(line.ends_with("on"));
+    if (line == "gnss restart" && gnssService) gnssService->restart(nowMs());
     if (line == "gnss track start" && gnssService) {
-        std::string why = gnssService->startTrack(millis());
+        std::string why = gnssService->startTrack(nowMs());
         console.printf("gnss track: %s\n", why.empty() ? "recording" : why.c_str());
     }
     if (line == "gnss track stop" && gnssService) gnssService->stopTrack();
-    if (line.startsWith("gnss send ") && gnssService)  // the checksum is added
-        console.println(gnssService->send(line.substring(10).c_str()) ? "gnss: sent" : "gnss: off");
+    if (line.starts_with("gnss send ") && gnssService)  // the checksum is added
+        console.println(gnssService->send(text::sub(line, 10).c_str()) ? "gnss: sent" : "gnss: off");
     if (line == "crash") crash_report::print(console, nvs);
     if (line == "coredump erase") console.println(crash_report::erase() ? "coredump: erased" : "coredump: nothing to erase");
     if (line == "crash abort") abort();
@@ -1483,16 +1487,16 @@ static void runCommand(String line, bool fromSerial = false) {
         for (;;) {}  // the main loop never yields: the task watchdog fires
     if (line == "burst")
         for (int i = 1; i <= 5; i++)
-            bus.publish(Event::withText(EventType::Notification, ("Burst " + String(i)).c_str(), 0));
-    if (line.startsWith("key ")) {  // key up|down|left|right|select|back|home|del|tab
-        String k = line.substring(4);
+            bus.publish(Event::withText(EventType::Notification, ("Burst " + std::to_string(i)).c_str(), 0));
+    if (line.starts_with("key ")) {  // key up|down|left|right|select|back|home|del|tab
+        std::string k = text::sub(line, 4);
         // ctrl- alt- shift- before the name, in any order: `key ctrl-down`, `key alt-up`, `key ctrl-b`.
         bool ctrl = false, alt = false, shift = false;
         for (bool more = true; more;) {
             more = false;
-            if (k.startsWith("ctrl-") && k.length() > 5) ctrl = more = true, k = k.substring(5);
-            if (k.startsWith("alt-") && k.length() > 4) alt = more = true, k = k.substring(4);
-            if (k.startsWith("shift-") && k.length() > 6) shift = more = true, k = k.substring(6);
+            if (k.starts_with("ctrl-") && k.length() > 5) ctrl = more = true, k = text::sub(k, 5);
+            if (k.starts_with("alt-") && k.length() > 4) alt = more = true, k = text::sub(k, 4);
+            if (k.starts_with("shift-") && k.length() > 6) shift = more = true, k = text::sub(k, 6);
         }
         Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
                 : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
@@ -1503,23 +1507,23 @@ static void runCommand(String line, bool fromSerial = false) {
         ev.ctrl = ctrl;
         ev.alt = alt;
         ev.shift = shift;
-        if (!power->onKey(millis())) handleKey(ev);
+        if (!power->onKey(nowMs())) handleKey(ev);
     }
-    if (line.startsWith("wifi add ")) {  // wifi add <ssid>\t<password>: credentials never touch the repo
-        int tab = line.indexOf('\t');
-        std::string ssid = (tab > 0 ? line.substring(9, tab) : line.substring(9)).c_str();
-        std::string pass = tab > 0 ? line.substring(tab + 1).c_str() : "";
+    if (line.starts_with("wifi add ")) {  // wifi add <ssid>\t<password>: credentials never touch the repo
+        int tab = text::indexOf(line, '\t');
+        std::string ssid = (tab > 0 ? text::sub(line, 9, tab) : text::sub(line, 9)).c_str();
+        std::string pass = tab > 0 ? text::sub(line, tab + 1).c_str() : "";
         std::string error = savedNetworks->add(ssid, pass);
         console.printf("wifi add: %s\n", error.empty() ? "ok" : error.c_str());
         wifi->savedNetworksChanged();
     }
-    if (line.startsWith("log ") && !line.startsWith("log level ")) {  // appends to a test IRC Log
+    if (line.starts_with("log ") && !line.starts_with("log level ")) {  // appends to a test IRC Log
         std::string path = storage::dailyLogPath({"irc", "dev", "#test"}, clockService->localDate());
-        storageService->appendLine(path, clockService->displayTime() + " " + line.substring(4).c_str());
+        storageService->appendLine(path, clockService->displayTime() + " " + text::sub(line, 4).c_str());
         console.printf("log: queued to %s\n", path.c_str());
     }
-    if (line.startsWith("cat ")) {
-        std::string path = line.substring(4).c_str();
+    if (line.starts_with("cat ")) {
+        std::string path = text::sub(line, 4).c_str();
         File f = SD.open(path.c_str());
         if (!f) console.printf("cat: cannot open %s\n", path.c_str());
         else {
@@ -1530,7 +1534,7 @@ static void runCommand(String line, bool fromSerial = false) {
             f.close();
         }
     }
-    if (line.startsWith("sd put ")) startUpload(line.substring(7));  // then raw bytes: see uploadStep()
+    if (line.starts_with("sd put ")) startUpload(text::sub(line, 7));  // then raw bytes: see uploadStep()
     if (line == "sd card") {  // what the card says it is, from its CID register
         if (!storageService->state().present) return (void)console.println("sd card: no card");
         Console::Origin from = console.origin();
@@ -1550,25 +1554,25 @@ static void runCommand(String line, bool fromSerial = false) {
         listingWanted = true;
         listingFrom = console.origin();
     }
-    if (line.startsWith("gemini trust ")) {  // gemini trust <host> <port> <sha256>: accept a changed certificate
+    if (line.starts_with("gemini trust ")) {  // gemini trust <host> <port> <sha256>: accept a changed certificate
         char host[96] = "", fp[80] = "";
         int port = 1965;
-        if (geminiService && sscanf(line.substring(13).c_str(), "%95s %d %79s", host, &port, fp) == 3) geminiService->trust(host, port, fp);
+        if (geminiService && sscanf(text::sub(line, 13).c_str(), "%95s %d %79s", host, &port, fp) == 3) geminiService->trust(host, port, fp);
     }
-    if (line.startsWith("gemini get "))
-        if (!geminiService || !geminiService->fetchToConsole(line.substring(11).c_str())) console.println("gemini: busy, or unavailable in Safe Mode");
+    if (line.starts_with("gemini get "))
+        if (!geminiService || !geminiService->fetchToConsole(text::sub(line, 11).c_str())) console.println("gemini: busy, or unavailable in Safe Mode");
     if (line == "irc start") irc->connect();
     if (line == "irc stop") irc->disconnect();
-    if (line.startsWith("irc say ")) {  // irc say <buffer index> <text>
-        String rest = line.substring(8);
-        int space = rest.indexOf(' ');
-        int b = rest.substring(0, space).toInt();
-        std::string text = rest.substring(space + 1).c_str();
+    if (line.starts_with("irc say ")) {  // irc say <buffer index> <text>
+        std::string rest = text::sub(line, 8);
+        int space = text::indexOf(rest, ' ');
+        int b = text::toInt(text::sub(rest, 0, space));
+        std::string text = text::sub(rest, space + 1).c_str();
         irc->withSession([&](IrcSession& s) { s.input(b, text, clockService->utcNow()); });
     }
     if (line == "irc dump") {
         console.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
-                       ESP.getFreeHeap(), ESP.getMinFreeHeap());
+                       sys::freeHeap(), sys::minFreeHeap());
         IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
         console.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
                        c.saslUser.empty() || c.saslPassword.empty() ? "off" : "on",
@@ -1586,7 +1590,7 @@ static void runCommand(String line, bool fromSerial = false) {
     if (line == "wifi status") {
         console.printf("wifi: state %d ssid '%s' rssi %d ip %s clock %s heap %u min %u | fw %s%s\n",
                        (int)wifi->state(), wifi->ssid().c_str(), wifi->rssi(), wifi->ip().c_str(),
-                       clockService->displayTime().c_str(), ESP.getFreeHeap(), ESP.getMinFreeHeap(), versionString(),
+                       clockService->displayTime().c_str(), sys::freeHeap(), sys::minFreeHeap(), versionString(),
                        update->onProbation() ? " (on probation)" : "");
         WifiService::Connection c = wifi->connection();  // S1, Q115: what's in use and where it came from
         if (c.connected) {
@@ -1599,8 +1603,8 @@ static void runCommand(String line, bool fromSerial = false) {
             console.println(c.ntpCount ? "" : " none");
         }
     }
-    if (line.startsWith("wifi ip ")) {  // wifi ip <ssid> dhcp | <address>/<prefix> [gateway]  (the SSID may hold spaces)
-        std::string rest = line.substring(8).c_str();
+    if (line.starts_with("wifi ip ")) {  // wifi ip <ssid> dhcp | <address>/<prefix> [gateway]  (the SSID may hold spaces)
+        std::string rest = text::sub(line, 8).c_str();
         if (rest == "keep") {  // the trial setting stays
             console.println(ipTrial.active ? "wifi ip: kept" : "wifi ip: no trial running");
             ipTrial.active = false;
@@ -1625,15 +1629,15 @@ static void runCommand(String line, bool fromSerial = false) {
             }
         }
         const SavedNetwork* before = why.empty() ? savedNetworks->find(ssid) : nullptr;
-        if (before && trialS) ipTrial = {true, millis() + trialS * 1000, ssid, before->fixed, before->ip};
+        if (before && trialS) ipTrial = {true, nowMs() + trialS * 1000, ssid, before->fixed, before->ip};
         if (why.empty()) why = savedNetworks->setIp(ssid, dhcp ? nullptr : &fixed);
         if (!why.empty()) return (void)console.printf("wifi ip: %s\n", why.c_str());
         console.printf("wifi ip: %s is now %s\n", ssid.c_str(), dhcp ? "Automatic (DHCP)" : net::formatFixed(fixed).c_str());
         wifi->ipSettingChanged(ssid);
     }
-    if ((line.startsWith("wifi dns ") && !line.startsWith("wifi dns always")) || line.startsWith("wifi ntp ")) {  // <a> [b]
-        bool dns = line.startsWith("wifi dns ");
-        std::string rest = line.substring(9).c_str();
+    if ((line.starts_with("wifi dns ") && !line.starts_with("wifi dns always")) || line.starts_with("wifi ntp ")) {  // <a> [b]
+        bool dns = line.starts_with("wifi dns ");
+        std::string rest = text::sub(line, 9).c_str();
         size_t space = rest.find(' ');
         std::string first = rest.substr(0, space), second = space == std::string::npos ? "" : rest.substr(space + 1);
         Setting a = dns ? Setting::Dns1 : Setting::Ntp1, b = dns ? Setting::Dns2 : Setting::Ntp2;
@@ -1647,11 +1651,11 @@ static void runCommand(String line, bool fromSerial = false) {
         }
     }
     if (line == "wifi dns always on" || line == "wifi dns always off") {
-        settings.setBool(Setting::DnsAlways, line.endsWith("on"));
+        settings.setBool(Setting::DnsAlways, line.ends_with("on"));
         wifi->serversChanged();
     }
-    if (line == "theme" || line.startsWith("theme ")) {  // theme [0-6] [light|dark]
-        std::string rest = line.length() > 6 ? line.substring(6).c_str() : "";
+    if (line == "theme" || line.starts_with("theme ")) {  // theme [0-6] [light|dark]
+        std::string rest = line.length() > 6 ? text::sub(line, 6).c_str() : "";
         if (!rest.empty() && isdigit(static_cast<unsigned char>(rest[0]))) settings.setInt(Setting::Theme, rest[0] - '0');
         if (rest.find("light") != std::string::npos) settings.setBool(Setting::ThemeLight, true);
         if (rest.find("dark") != std::string::npos) settings.setBool(Setting::ThemeLight, false);
@@ -1746,9 +1750,9 @@ static int shellCount(const std::string& pattern, bool& more) { return static_ca
 
 static void serialCommands() {
     if (upload.active()) return readUploadBytes();  // raw file bytes, not commands
-    static String line;
-    while (Serial.available()) {
-        char c = Serial.read();
+    static std::string line;
+    while (usb::available()) {
+        char c = usb::read();
         if (c != '\n') {
             line += c;
             continue;
@@ -1780,7 +1784,7 @@ static void noteStableOnce(uint32_t now) {
 }
 
 static void loopSafeMode() {
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     serialCommands();
     remoteCommands();
     tasksStep();
@@ -1789,8 +1793,8 @@ static void loopSafeMode() {
     noteStableOnce(now);
     if (update->phase() == UpdateService::Phase::Installed) {
         screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
-        delay(800);
-        ESP.restart();
+        delayMs(800);
+        sys::restart();
     }
     static uint32_t lastDraw = 0;
     if (update->phase() == UpdateService::Phase::Receiving) {
@@ -1800,7 +1804,7 @@ static void loopSafeMode() {
         bool up = wifi->state() == WifiController::State::Connected;
         screen.renderUpdate("Safe Mode", up ? "Updates: " + wifi->ip() + ":3232" : "Waiting for Wi-Fi", -1);
     }
-    delay(10);
+    delayMs(10);
 }
 
 // How long the main loop rests after a pass (issue #40). Spinning, it made 50,000 passes a
@@ -1816,23 +1820,23 @@ void loop() {
     if (storageService) storageService->newPass();  // the pass's budget for waiting on the card
     if (safeMode) {
         loopSafeMode();
-        delay(kLoopRestScreenOnMs);
+        delayMs(kLoopRestScreenOnMs);
         return;
     }
     loopPass();
     if (loopSpin) return;
     if (upload.active()) return;  // a serial file transfer: every byte is read promptly
-    delay(power->screen() == ScreenState::Off ? kLoopRestScreenOffMs : kLoopRestScreenOnMs);
+    delayMs(power->screen() == ScreenState::Off ? kLoopRestScreenOffMs : kLoopRestScreenOnMs);
 }
 
 static void loopPass() {
 #ifdef RORO_TEST_CRASH
     // Test builds only (never in a release): crash during Probation to exercise Rollback.
-    if (millis() > 5000) abort();
+    if (nowMs() > 5000) abort();
 #endif
     static StatusInfo lastStatus;
     static uint32_t lastLog = 0;
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     // Nothing transmits until the region is confirmed, and only EU868's mesh setting exists (M5).
     if (radioService) radioService->allowTransmit(settings.canTransmit() && settings.getString(Setting::Region) == "EU868");
 
@@ -1880,7 +1884,7 @@ static void loopPass() {
 
     if (now - lastLog > 10000) {
         lastLog = now;
-        console.printf("status: heap %u min %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap());
+        console.printf("status: heap %u min %u\n", sys::freeHeap(), sys::minFreeHeap());
     }
 
     // Firmware Update: its progress takes over the screen, then the device restarts when it's safe.
@@ -1900,8 +1904,8 @@ static void loopPass() {
             // Don't pull the rug out from under someone typing, for up to a minute.
             if (!apps->foreground().textEntryActive() || now - installedAt >= 60000) {
                 screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
-                delay(800);
-                ESP.restart();
+                delayMs(800);
+                sys::restart();
             }
             break;
         default:

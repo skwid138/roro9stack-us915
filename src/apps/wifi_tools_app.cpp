@@ -8,6 +8,7 @@
 #include "channel_occupancy.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -61,7 +62,7 @@ bool WifiToolsApp::onKey(const KeyEvent& e) {
                     targetName_ = ap.ssid.empty() ? "(hidden network)" : ap.ssid;
                     targetChannel_ = ap.channel;
                     tracker_ = SignalTracker(110);
-                    tracker_.seen(ap.rssi, millis());
+                    tracker_.seen(ap.rssi, nowMs());
                     open(View::Tracker);
                     return true;
                 }
@@ -244,7 +245,7 @@ void WifiToolsApp::drawChannels(Canvas& c) {
 
 void WifiToolsApp::drawTracker(Canvas& c) {
     const auto& area = theme::kContent;
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     bool lost = tracker_.lost(now);
 
     c.setFont(&fonts::bold);

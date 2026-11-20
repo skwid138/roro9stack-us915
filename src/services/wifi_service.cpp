@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "ipv4.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -48,8 +49,8 @@ void WifiService::join(const std::string& ssid, const std::string& password) {
 void WifiService::ipSettingChanged(const std::string& ssid) {
     if (controller_.state() != WifiController::State::Connected || controller_.ssid() != ssid) return;
     WiFi.disconnect();
-    apply(controller_.disconnected(millis()));
-    controller_.retryNow(millis());
+    apply(controller_.disconnected(nowMs()));
+    controller_.retryNow(nowMs());
 }
 
 void WifiService::holdDns(bool held) {
@@ -64,7 +65,7 @@ void WifiService::holdDns(bool held) {
 // and then: a DHCP renewal puts DHCP's DNS back and clears the NTP slots it didn't fill.
 void WifiService::applyServers(Why why) {
     if (controller_.state() != WifiController::State::Connected) return;
-    serversCheckedMs_ = millis();
+    serversCheckedMs_ = nowMs();
     bool changed = why != Why::Check;
 
     bool wasFromSettings = dnsFromSettings_;

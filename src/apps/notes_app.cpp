@@ -11,6 +11,8 @@
 #include "ui/canvas.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -32,7 +34,7 @@ bool notANote(const std::string& name) { return endsWith(name, ".tmp") || endsWi
 }  // namespace
 
 void NotesApp::onEnter() {
-    view_ = ESP.getFreeHeap() < kStartFloor ? View::NoMemory : View::List;
+    view_ = sys::freeHeap() < kStartFloor ? View::NoMemory : View::List;
     dialog_.reset();
     message_.clear();
     cardPresent_ = storage_.state().present;
@@ -55,7 +57,7 @@ void NotesApp::onExit() {
 
 void NotesApp::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     requestRedraw();
 }
 
@@ -99,7 +101,7 @@ void NotesApp::update(uint32_t nowMs) {
         onFinished(s);
         requestRedraw();
     }
-    if (!message_.empty() && millis() - messageMs_ >= kMessageMs) {
+    if (!message_.empty() && roro::nowMs() - messageMs_ >= kMessageMs) {
         message_.clear();
         requestRedraw();
     }
@@ -299,7 +301,7 @@ bool NotesApp::onListKey(const KeyEvent& e) {
 }
 
 void NotesApp::draw(Canvas& c) {
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     const auto& area = theme::kContent;
     c.setTextDatum(top_left);
     if (view_ == View::NoMemory) {
@@ -348,7 +350,7 @@ void NotesApp::draw(Canvas& c) {
     }
 
     c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && millis() - messageMs_ < kMessageMs;
+    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
     if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
 

@@ -6,6 +6,7 @@
 
 #include "platform/tls_heap.h"
 #include "storage_paths.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -57,7 +58,7 @@ void IrcService::connect() {
     stoppedByUser_ = false;
     if (wanted_) return;
     stopRequested_ = false;  // one meant for a task that has since ended
-    retryAtMs_ = millis();
+    retryAtMs_ = nowMs();
     backoff_.reset();
     wanted_ = true;
 }
@@ -97,7 +98,7 @@ void IrcService::taskEntry(void* self) { static_cast<IrcService*>(self)->loop();
 
 void IrcService::scheduleRetry(const std::string& why) {
     uint32_t delay = backoff_.nextDelayMs();
-    retryAtMs_ = millis() + delay;
+    retryAtMs_ = nowMs() + delay;
     status_ = Status::Retrying;
     Lock l(lock_);
     session_->disconnected(clock_.utcNow(), why + ", retrying in " + std::to_string(delay / 1000) + " s");
@@ -135,7 +136,7 @@ bool IrcService::open() {
     }
     open_ = true;
     partial_.clear();
-    lastRxMs_ = millis();
+    lastRxMs_ = nowMs();
     pingSent_ = false;
     status_ = Status::Registering;
     Lock l(lock_);
@@ -156,7 +157,7 @@ void IrcService::readLines() {
     while (conn_->available()) {
         char c = static_cast<char>(conn_->read());
         if (c == '\n') {
-            lastRxMs_ = millis();
+            lastRxMs_ = nowMs();
             pingSent_ = false;
             Lock l(lock_);
             session_->receive(partial_, clock_.utcNow());
@@ -214,7 +215,7 @@ void IrcService::flushEffects() {
 
 void IrcService::loop() {
     for (;;) {
-        uint32_t now = millis();
+        uint32_t now = nowMs();
         bool wifiUp = wifi_.state() == WifiController::State::Connected;
         bool monitoring = wifi_.state() == WifiController::State::Monitoring;
 
@@ -279,7 +280,7 @@ void IrcService::loop() {
             scheduleRetry("connection lost");
         } else {
             readLines();
-            uint32_t quiet = millis() - lastRxMs_;
+            uint32_t quiet = nowMs() - lastRxMs_;
             if (quiet > kDeadMs) {
                 close("");
                 scheduleRetry("server stopped answering");
@@ -290,7 +291,7 @@ void IrcService::loop() {
         }
         {
             Lock l(lock_);
-            session_->tick(millis());
+            session_->tick(nowMs());
         }
         flushEffects();
         vTaskDelay(pdMS_TO_TICKS(open_ ? 30 : 250));

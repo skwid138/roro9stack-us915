@@ -1,6 +1,7 @@
 #include "platform/console.h"
 
-#include <Arduino.h>
+#include "platform/usb_serial.h"
+
 
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
@@ -173,7 +174,7 @@ void Console::printPrivate(const char* text) {
     size_t tail = std::min(len, kRingBytes);  // only the tail can fit, as in toRing
     if (shellRing_ && fromShellLocked(task)) writeOne(shellRing_, shellHead_, data + len - tail, tail);
     portEXIT_CRITICAL(&ringLock);
-    if (Serial.availableForWrite() >= static_cast<int>(len)) Serial.write(data, len);
+    if (usb::availableForWrite() >= len) usb::write(data, len);
 }
 
 size_t Console::readShellSince(uint32_t& pos, uint8_t* out, size_t max, uint32_t& skipped) {
@@ -184,7 +185,7 @@ size_t Console::write(const uint8_t* data, size_t len) {
     toRing(data, len);
     // Never wait for the USB host. One that's attached but not reading (a VM, a closed terminal)
     // would stall the caller for up to 2 s per write while HWCDC retries; the ring keeps it anyway.
-    if (Serial.availableForWrite() >= static_cast<int>(len)) Serial.write(data, len);
+    if (usb::availableForWrite() >= len) usb::write(data, len);
     return len;
 }
 

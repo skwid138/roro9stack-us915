@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -118,12 +118,12 @@ class RadioService : public Service {
     bool sweepFrame(SweepFrame& out) const;  // the latest pass; false before the first
     uint32_t sweeps() const { return sweepSeq_; }
     void setSweepEcho(bool echo) { sweepEcho_ = echo; }  // a summary on the console every 2 s
-    void printSweep(Print& out) const;                   // `lora sweep dump`: the latest pass
+    void printSweep(Out& out) const;                   // `lora sweep dump`: the latest pass
 
     // Debug aids (Q102).
-    void printStatus(Print& out) const;
+    void printStatus(Out& out) const;
     void setEcho(bool echo);
-    void probe(Print& out);  // `lora probe`: runs on the radio task
+    void probe(Out& out);  // `lora probe`: runs on the radio task
     // For the noise self-test (issue #20): the chip's regulator as an LDO instead of its DC-DC
     // converter, and receive gain boosted or not. Used the next time the radio is set up.
     void debugOptions(bool ldo, bool boostedGain) {
@@ -142,7 +142,7 @@ class RadioService : public Service {
     static void taskEntry(void* self);
     static void onDio1();
     void run();
-    bool beginRadio(Print* report);
+    bool beginRadio(Out* report);
     void applyConfig();
     void startListening();
     void stopListening();
@@ -189,7 +189,7 @@ class RadioService : public Service {
     std::atomic<float> noise_{0};
     uint32_t lastNoiseMs_ = 0, echoed_ = 0, sweepEchoMs_ = 0;
     bool sweepEcho_ = false;
-    Print* probeOut_ = nullptr;
+    Out* probeOut_ = nullptr;
     static RadioService* instance_;
 };
 

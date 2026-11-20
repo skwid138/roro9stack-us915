@@ -13,6 +13,7 @@
 #include "ui/canvas.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -52,7 +53,7 @@ lora::Protocol LoraScannerApp::protocol() const { return lora::protocolOf(radio_
 
 void LoraScannerApp::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     requestRedraw();
 }
 
@@ -113,7 +114,7 @@ bool LoraScannerApp::onKey(const KeyEvent& e) {
     if (e.key == Key::Char && (e.ch == 'c' || e.ch == 'C')) {
         if (capture_.capturing()) capture_.stop();
         else {
-            std::string why = capture_.start(millis());
+            std::string why = capture_.start(nowMs());
             if (!why.empty()) say(why);
         }
         requestRedraw();
@@ -145,10 +146,10 @@ std::string LoraScannerApp::timeOf(const RadioPacket& p) const {
     int64_t now = clock_.utcNow();
     if (now < 0) {  // no Clock yet: how long ago
         char ago[16];
-        std::snprintf(ago, sizeof ago, "-%lus", (unsigned long)((millis() - p.ms) / 1000));
+        std::snprintf(ago, sizeof ago, "-%lus", (unsigned long)((nowMs() - p.ms) / 1000));
         return ago;
     }
-    time_t t = static_cast<time_t>(now - static_cast<int64_t>((millis() - p.ms) / 1000));
+    time_t t = static_cast<time_t>(now - static_cast<int64_t>((nowMs() - p.ms) / 1000));
     struct tm local;
     localtime_r(&t, &local);
     char buf[12];
@@ -185,7 +186,7 @@ const char* LoraScannerApp::helpTitle() const {
 }
 
 void LoraScannerApp::draw(Canvas& c) {
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     c.setTextDatum(top_left);
     if (!radio_.present()) {
         c.setFont(&fonts::bold);
@@ -253,7 +254,7 @@ void LoraScannerApp::drawPackets(Canvas& c) {
 
     // Footer: a message for a few seconds, or the keys.
     c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && millis() - messageMs_ < kMessageMs;
+    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
     if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
 }

@@ -6,6 +6,8 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -21,8 +23,8 @@ bool BluetoothPage::onKey(const KeyEvent& e) {
         if (confirm_->result() == 1) {
             if (ask_ == Ask::SwitchOn) {
                 settings_.setBool(Setting::Bluetooth, true);
-                delay(200);  // the setting is in flash already; the screen keeps the dialog meanwhile
-                ESP.restart();
+                delayMs(200);  // the setting is in flash already; the screen keeps the dialog meanwhile
+                sys::restart();
             } else {
                 said_ = companion_.forgetPhone() ? "Forgotten: the phone must pair again" : "It couldn't be forgotten";
             }

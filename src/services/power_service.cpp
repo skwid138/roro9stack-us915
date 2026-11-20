@@ -4,6 +4,7 @@
 #include <esp_sleep.h>
 
 #include "platform/pins.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -13,7 +14,7 @@ PowerService::PowerService(const Settings& settings)
 
 void PowerService::start() {
     pinMode(pins::kButtonG0, INPUT_PULLUP);
-    policy_.activity(millis());
+    policy_.activity(nowMs());
     applyScreen(ScreenState::On);
 }
 
@@ -51,8 +52,8 @@ void PowerService::powerOff() {
     display.setTextColor(TFT_WHITE);
     display.drawCenterString("Powering off", display.width() / 2, display.height() / 2 - 8);
     // G0 wakes the device on a low level, so wait for release or it would wake immediately.
-    while (digitalRead(pins::kButtonG0) == LOW) delay(10);
-    delay(300);
+    while (digitalRead(pins::kButtonG0) == LOW) delayMs(10);
+    delayMs(300);
     display.sleep();
     display.setBrightness(0);
     esp_sleep_enable_ext0_wakeup(static_cast<gpio_num_t>(pins::kButtonG0), 0);

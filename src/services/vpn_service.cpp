@@ -9,6 +9,7 @@
 
 #include "ipv4.h"
 #include "platform/console.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -60,7 +61,7 @@ void VpnService::start() {
 void VpnService::want(bool on, uint32_t seconds) {
     wanted_ = on && configured_;
     timed_ = wanted_ && seconds > 0;
-    untilMs_ = millis() + seconds * 1000;
+    untilMs_ = nowMs() + seconds * 1000;
     retryMs_ = 0;
     if (!wanted_) takeDown();
 }
@@ -146,7 +147,7 @@ void VpnService::bringUp() {
         console.printf("vpn: error %s\n", error_.c_str());
         esp_wireguard_disconnect(&t.ctx);
         t = Tunnel();
-        retryMs_ = millis() + kRetryMs;
+        retryMs_ = nowMs() + kRetryMs;
         state_ = State::Trying;
         return;
     }

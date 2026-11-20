@@ -8,6 +8,7 @@
 
 #include "platform/console.h"
 #include "sweep_view.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -19,7 +20,7 @@ void NoiseTest::start(std::vector<Condition> conditions, int passes) {
     passes_ = passes;
     index_ = 0;
     console.printf("noise test: %u conditions, %d passes each\n", (unsigned)conditions_.size(), passes_);
-    begin(millis());
+    begin(nowMs());
 }
 
 void NoiseTest::begin(uint32_t nowMs) {
@@ -99,7 +100,7 @@ void NoiseTest::finish() {
     printReport(console);
 }
 
-void NoiseTest::printReport(Print& out) const {
+void NoiseTest::printReport(Out& out) const {
     if (report_.empty()) return (void)out.println(running() ? "noise test: still running" : "noise test: none run yet");
     for (auto& l : report_) out.println(l.c_str());
 }

@@ -11,6 +11,8 @@
 #include "ui/canvas.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -36,7 +38,7 @@ std::string plural(uint32_t n, const char* one) { return std::to_string(n) + " "
 }  // namespace
 
 void StorageApp::onEnter() {
-    view_ = ESP.getFreeHeap() < kStartFloor ? View::NoMemory : View::Browse;
+    view_ = sys::freeHeap() < kStartFloor ? View::NoMemory : View::Browse;
     ask_ = Ask::None;
     dialog_.reset();
     message_.clear();
@@ -64,7 +66,7 @@ void StorageApp::onExit() {
 
 void StorageApp::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     requestRedraw();
 }
 
@@ -73,7 +75,7 @@ void StorageApp::open(const std::string& folder, const std::string& select) {
     want_ = folder;
     selectAfter_ = select;
     wantList_ = true;  // started from update(), once the card is free
-    waitSinceMs_ = millis();
+    waitSinceMs_ = nowMs();
 }
 
 StorageApp::Item StorageApp::selected() const {
@@ -91,7 +93,7 @@ bool StorageApp::work(const std::string& why, const std::string& selectAfter) {
         return false;
     }
     wait_ = Wait::Work;
-    waitSinceMs_ = millis();
+    waitSinceMs_ = nowMs();
     selectAfter_ = selectAfter;
     return true;
 }
@@ -133,7 +135,7 @@ void StorageApp::update(uint32_t nowMs) {
         requestRedraw();
     }
     // millis(), not nowMs: a message set by a key in this same pass is newer than the pass's own time.
-    uint32_t now = millis();
+    uint32_t now = roro::nowMs();
     if ((wait_ != Wait::None || wantList_) && now - lastDrawMs_ >= 250) requestRedraw();
     if (!message_.empty() && now - messageMs_ >= kMessageMs) {
         message_.clear();
@@ -509,7 +511,7 @@ bool StorageApp::onBrowseKey(const KeyEvent& e) {
         if (!busy.empty()) say(busy);
         else {
             wait_ = Wait::CountToDelete;
-            waitSinceMs_ = millis();
+            waitSinceMs_ = nowMs();
         }
     } else {
         askDelete(item, 1, list_.size(rows_.selected()));
@@ -518,7 +520,7 @@ bool StorageApp::onBrowseKey(const KeyEvent& e) {
 }
 
 void StorageApp::draw(Canvas& c) {
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     const auto& area = theme::kContent;
     c.setTextDatum(top_left);
     switch (view_) {
@@ -560,7 +562,7 @@ void StorageApp::draw(Canvas& c) {
     if (dialog_) {
         const char* title = ask_ == Ask::Delete ? "Delete" : ask_ == Ask::Replace ? "Replace" : "Maintenance";
         widgets::dialog(c, title, question_, *dialog_);
-    } else if ((wait_ == Wait::Work || wait_ == Wait::CountToDelete) && millis() - waitSinceMs_ >= kQuietMs) {
+    } else if ((wait_ == Wait::Work || wait_ == Wait::CountToDelete) && nowMs() - waitSinceMs_ >= kQuietMs) {
         drawProgress(c);
     }
 }
@@ -642,10 +644,10 @@ void StorageApp::drawBrowse(Canvas& c) {
 
     // Footer: a message for a few seconds, or what a paste would do. Never the keys (Fn+h).
     c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && millis() - messageMs_ < kMessageMs;
+    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
     std::string keys;
-    if ((wantList_ || wait_ == Wait::List) && millis() - waitSinceMs_ >= kQuietMs) keys = "Reading " + files::fitName(want_, 30) + "...";
+    if ((wantList_ || wait_ == Wait::List) && nowMs() - waitSinceMs_ >= kQuietMs) keys = "Reading " + files::fitName(want_, 30) + "...";
     else if (clip_) keys = std::string(cut_ ? "Cut: " : "Copied: ") + files::fitName(baseName(clip_.path), 28);
     c.drawString(showMessage ? message_.c_str() : keys.c_str(), 4, area.y + area.h - 9);
 }

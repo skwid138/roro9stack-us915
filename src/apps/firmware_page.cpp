@@ -12,6 +12,7 @@
 #include "ui/widgets.h"
 #include "update_check.h"
 #include "version.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -53,7 +54,7 @@ std::vector<std::string> FirmwarePage::files() {
 
 void FirmwarePage::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
 }
 
 // The row for the latest release: what's known, in a few words.
@@ -156,7 +157,7 @@ bool FirmwarePage::onKey(const KeyEvent& e) {
 }
 
 void FirmwarePage::draw(Canvas& c) {
-    if (!message_.empty() && millis() - messageMs_ > 4000) message_.clear();
+    if (!message_.empty() && nowMs() - messageMs_ > 4000) message_.clear();
     // What the last answer left: the list of older releases.
     if (update_.gitea().seq() != olderSeq_ && !update_.giteaBusy()) {
         olderSeq_ = update_.gitea().seq();

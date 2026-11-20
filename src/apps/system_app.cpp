@@ -16,6 +16,8 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -24,16 +26,19 @@ namespace {
 constexpr size_t kUsers = static_cast<size_t>(net::User::Count);
 
 // Collects what the console's `info` prints, so the System view can't drift from it (Q125).
-class Lines : public Print {
+class Lines : public Out {
    public:
-    size_t write(uint8_t ch) override {
-        if (ch == '\n') {
-            lines.push_back(current_);
-            current_.clear();
-        } else if (ch != '\r') {
-            current_ += static_cast<char>(ch);
+    size_t write(const uint8_t* data, size_t len) override {
+        for (size_t i = 0; i < len; i++) {
+            char ch = static_cast<char>(data[i]);
+            if (ch == '\n') {
+                lines.push_back(current_);
+                current_.clear();
+            } else if (ch != '\r') {
+                current_ += ch;
+            }
         }
-        return 1;
+        return len;
     }
     std::vector<std::string> lines;
 
@@ -60,7 +65,7 @@ void bar(Canvas& c, int x, int y, int w, int percent) {
 void SystemApp::onEnter() {
     view_ = View::Overview;
     beforeTotal_ = system_info::sampleTasks(before_);
-    sampledMs_ = millis();
+    sampledMs_ = nowMs();
     for (size_t i = 0; i < kUsers; i++) traffic_[i] = net::traffic(static_cast<net::User>(i));
     requestRedraw();
 }
@@ -138,7 +143,7 @@ void SystemApp::sample(uint32_t nowMs) {
         load_[core] = coreLoad(rows_, core);
         loadHistory_[core].push(static_cast<uint8_t>(std::max(0, load_[core])));
     }
-    heapHistory_.push(static_cast<uint16_t>(ESP.getFreeHeap() / 1024));
+    heapHistory_.push(static_cast<uint16_t>(sys::freeHeap() / 1024));
 
     for (size_t i = 0; i < kUsers; i++) {
         net::Traffic t = net::traffic(static_cast<net::User>(i));
@@ -209,7 +214,7 @@ void SystemApp::drawOverview(Canvas& c) {
         c.drawString(value.c_str(), 62, y);
         y += theme::kLineHeight;
     };
-    std::snprintf(line, sizeof line, "%u KB free, lowest %u", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
+    std::snprintf(line, sizeof line, "%u KB free, lowest %u", (unsigned)(sys::freeHeap() / 1024), (unsigned)(sys::minFreeHeap() / 1024));
     row("Memory", line);
     uint32_t in = 0, out = 0;
     for (size_t i = 0; i < kUsers; i++) in += rateIn_[i], out += rateOut_[i];
@@ -221,7 +226,7 @@ void SystemApp::drawOverview(Canvas& c) {
     if (b.hasReading()) std::snprintf(line, sizeof line, "%d%%, %d.%02d V", b.percent(), b.millivolts() / 1000, b.millivolts() % 1000 / 10);
     else std::snprintf(line, sizeof line, "...");
     row("Battery", line);
-    std::snprintf(line, sizeof line, "%s, %.0f C", duration(millis() / 1000).c_str(), temperatureRead());
+    std::snprintf(line, sizeof line, "%s, %.0f C", duration(nowMs() / 1000).c_str(), temperatureRead());
     row("Uptime", line);
 
     // Both cores over the last two minutes: core 0 in the accent colour, core 1 in green.
@@ -274,7 +279,7 @@ void SystemApp::drawMemory(Canvas& c) {
     char line[72];
     c.setFont(&fonts::body);
     c.setTextColor(theme::kText);
-    std::snprintf(line, sizeof line, "%.1f KB free, lowest %.1f", ESP.getFreeHeap() / 1024.0, ESP.getMinFreeHeap() / 1024.0);
+    std::snprintf(line, sizeof line, "%.1f KB free, lowest %.1f", sys::freeHeap() / 1024.0, sys::minFreeHeap() / 1024.0);
     c.drawString(line, 4, area.y + 2);
     c.setTextColor(theme::kMuted);
     std::snprintf(line, sizeof line, "largest free block %.1f KB", heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024.0);

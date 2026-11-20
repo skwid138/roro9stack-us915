@@ -15,6 +15,7 @@
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -64,7 +65,7 @@ void GnssApp::onEnter() {
 
 void GnssApp::say(const std::string& text) {
     refusal_ = text;
-    refusalMs_ = millis();
+    refusalMs_ = nowMs();
     requestRedraw();
 }
 
@@ -78,7 +79,7 @@ bool GnssApp::onKey(const KeyEvent& e) {
     }
     if (e.key == Key::Char && (e.ch == 'r' || e.ch == 'R')) {  // record a Track, or stop it
         if (gnss_.tracking()) gnss_.stopTrack();
-        else say(gnss_.startTrack(millis()));
+        else say(gnss_.startTrack(nowMs()));
         return true;
     }
     if (view_ == View::Compass && gnss_.on()) return compassKey(e);
@@ -211,7 +212,7 @@ void GnssApp::savePlaces() {
 void GnssApp::readImu() {
     if (!M5.Imu.update()) return;
     auto data = M5.Imu.getImuData();
-    uint32_t us = micros();
+    uint32_t us = nowUs();
     float dt = imuUs_ ? (us - imuUs_) / 1e6f : 0;
     imuUs_ = us;
     if (dt > 0.2f) dt = 0;  // the loop was held up: a turn that long ago is not known
@@ -284,7 +285,7 @@ const char* GnssApp::helpTitle() const {
 void GnssApp::drawPosition(Canvas& c) {
     const auto& area = theme::kContent;
     const GnssState& s = gnss_.state();
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     int used = 0;
     for (auto& sat : s.satellites) used += sat.used;
     char line[64];
@@ -537,7 +538,7 @@ void GnssApp::drawCompass(Canvas& c) {
     c.fillCircle(lx + static_cast<int>(std::lround(bx / kFull * travel)), ly + static_cast<int>(std::lround(by / kFull * travel)), bubble,
                  flat ? theme::kGood : theme::kText);
     c.setFont(&fonts::small);
-    if (!refusal_.empty() && millis() - refusalMs_ < kSayMs) {
+    if (!refusal_.empty() && nowMs() - refusalMs_ < kSayMs) {
         c.setTextColor(theme::kWarning);
         c.drawString(refusal_.c_str(), lx + lr + 5, ly - 3);
     } else {

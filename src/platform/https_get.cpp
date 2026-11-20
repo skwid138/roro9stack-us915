@@ -10,6 +10,7 @@
 #include "platform/tls_heap.h"
 #include "tls_blocklist.h"
 #include "version.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -70,11 +71,11 @@ std::string HttpsGet::request(const std::string& host, const std::string& path, 
 }
 
 int HttpsGet::readRaw(uint8_t* into, size_t len) {
-    uint32_t since = millis();
+    uint32_t since = nowMs();
     while (!tls_.available()) {
         if (!tls_.connected()) return 0;
-        if (millis() - since > kStallMs) return -1;
-        delay(5);
+        if (nowMs() - since > kStallMs) return -1;
+        delayMs(5);
     }
     return tls_.read(into, len);
 }

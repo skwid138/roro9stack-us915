@@ -12,6 +12,7 @@
 #include "ui/canvas.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -41,7 +42,7 @@ void MeshApp::open(View v) {
 
 void MeshApp::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     requestRedraw();
 }
 
@@ -355,7 +356,7 @@ void MeshApp::drawHeader(Canvas& c, const char* title) {
 }
 
 void MeshApp::draw(Canvas& c) {
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     shownRevision_ = mesh_.revision();
     switch (view_) {
         case View::Channels: drawChannels(c); break;
@@ -372,7 +373,7 @@ void MeshApp::draw(Canvas& c) {
             break;
     }
     const auto& area = theme::kContent;
-    if (!message_.empty() && millis() - messageMs_ < kMessageMs) {
+    if (!message_.empty() && nowMs() - messageMs_ < kMessageMs) {
         c.setFont(&fonts::small);
         c.setTextColor(theme::kWarning);
         // Above the line being written, where there is one, not over it.

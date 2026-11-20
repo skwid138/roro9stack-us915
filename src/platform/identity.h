@@ -4,12 +4,13 @@
 
 #include <cstdio>
 #include <string>
+#include "platform/sys.h"
 
 namespace roro::identity {
 
 // Node number as Meshtastic derives it: the last four bytes of the chip's MAC address.
 inline uint32_t nodeNum() {
-    uint64_t mac = ESP.getEfuseMac();  // byte 0 of the MAC is the lowest byte
+    uint64_t mac = sys::efuseMac();  // byte 0 of the MAC is the lowest byte
     auto byte = [mac](int i) { return static_cast<uint32_t>((mac >> (8 * i)) & 0xFF); };
     return (byte(2) << 24) | (byte(3) << 16) | (byte(4) << 8) | byte(5);
 }

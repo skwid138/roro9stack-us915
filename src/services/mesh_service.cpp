@@ -17,6 +17,8 @@
 #include "mesh_rooms.h"
 #include "platform/console.h"
 #include "radio_plan.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -62,8 +64,8 @@ void MeshService::enable(uint32_t nowMs) {
     dropLoaded();
     if (lastTryMs_ && nowMs - lastTryMs_ < kRetryMs) return;
     lastTryMs_ = nowMs ? nowMs : 1;
-    uint32_t free = ESP.getFreeHeap();
-    if (free < kStartFloor || ESP.getMaxAllocHeap() < sizeof(mesh::MeshNode) + 1024)
+    uint32_t free = sys::freeHeap();
+    if (free < kStartFloor || sys::largestBlock() < sizeof(mesh::MeshNode) + 1024)
         node_.reset();
     else
         node_.reset(new (std::nothrow) mesh::MeshNode(*this, *this));
@@ -155,7 +157,7 @@ bool MeshService::storedIdentity(::mesh::LocalIdentity& out) const {
 void MeshService::restart() {
     if (!node_) return;
     disable();
-    enable(::millis());
+    enable(nowMs());
 }
 
 bool MeshService::sending() const {
@@ -503,7 +505,7 @@ std::string MeshService::advertise(bool flood) {
     return "";
 }
 
-uint32_t MeshService::millis() { return ::millis(); }
+uint32_t MeshService::millis() { return nowMs(); }
 
 uint32_t MeshService::utc() {
     int64_t t = clock_.utcNow();
@@ -810,9 +812,9 @@ std::string MeshService::removeChannel(const std::string& name) {
     return "";
 }
 
-void MeshService::printStatus(Print& out) const {
+void MeshService::printStatus(Out& out) const {
     if (!node_) {
-        if (short_) out.printf("mesh: waiting for memory: %u B free, %u B needed\n", (unsigned)ESP.getFreeHeap(), (unsigned)kStartFloor);
+        if (short_) out.printf("mesh: waiting for memory: %u B free, %u B needed\n", (unsigned)sys::freeHeap(), (unsigned)kStartFloor);
         else out.printf("mesh: off%s\n", radio_.present() ? " (Settings > Mesh)" : ", no radio");
         return;
     }
@@ -843,7 +845,7 @@ void MeshService::printStatus(Print& out) const {
     if (!channelError_.empty()) out.printf("mesh: the channel list can't be used: %s\n", channelError_.c_str());
 }
 
-void MeshService::printNodes(Print& out) const {
+void MeshService::printNodes(Out& out) const {
     std::vector<mesh::NodeRecord> all = nodes();
     if (all.empty()) return (void)out.println("mesh: no nodes heard yet");
     int64_t now = clock_.utcNow();
@@ -855,7 +857,7 @@ void MeshService::printNodes(Print& out) const {
     }
 }
 
-void MeshService::printChannels(Print& out) const {
+void MeshService::printChannels(Out& out) const {
     std::vector<mesh::ChannelSpec> list = channels();
     for (size_t i = 0; i < list.size(); ++i) {
         const mesh::ChannelSpec& c = list[i];

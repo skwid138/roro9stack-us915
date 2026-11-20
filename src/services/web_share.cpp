@@ -12,6 +12,7 @@
 #include "file_names.h"
 #include "platform/console.h"
 #include "services/web_share_page.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -71,7 +72,7 @@ esp_err_t login(httpd_req_t* req) {
     uint8_t random[16];
     esp_fill_random(random, sizeof random);
     std::string token;
-    switch (shareOf(req).auth().login(code, millis(), random, token)) {
+    switch (shareOf(req).auth().login(code, nowMs(), random, token)) {
         case files::ShareAuth::Result::Ok: {
             std::string cookie = "s=" + token + "; HttpOnly; SameSite=Strict; Path=/";
             httpd_resp_set_hdr(req, "Set-Cookie", cookie.c_str());
