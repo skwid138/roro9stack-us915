@@ -1,20 +1,25 @@
 #include "platform/ble_link.h"
 
-#include <Arduino.h>
-#include <BLEDevice.h>
-#include <BLESecurity.h>
-#include <BLEServer.h>
+#include <esp_bt.h>
 #include <esp_random.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <host/ble_gap.h>
+#include <host/ble_hs.h>
 #include <host/ble_store.h>
+#include <host/util/util.h>
 #include <nimble/nimble_port.h>
+#include <nimble/nimble_port_freertos.h>
 #include <nvs.h>
+#include <services/gap/ble_svc_gap.h>
+#include <services/gatt/ble_svc_gatt.h>
 
 #include <cstring>
 #include "platform/clock.h"
+
+extern "C" void ble_store_config_init(void);
 
 // Arduino asks this before setup() (ADR 0012): false gives the controller's memory back to the heap for
 // good, and Bluetooth can't start before the next restart. The setting is read from NVS directly: nothing
@@ -26,9 +31,11 @@ namespace roro {
 namespace {
 
 // Upstream's service and characteristics (lib/companion/PROTOCOL.md, 1.1): what the app looks for.
-const char* const kService = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
-const char* const kRx = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
-const char* const kTx = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
+// 6E400001-B5A3-F393-E0A9-E50E24DCCA9E and its 02 (RX) and 03 (TX), NimBLE's byte order (least first).
+#define NUS_UUID(n) BLE_UUID128_INIT(0x9E, 0xCA, 0xDC, 0x24, 0x0E, 0xE5, 0xA9, 0xE0, 0x93, 0xF3, 0xA3, 0xB5, n, 0x00, 0x40, 0x6E)
+const ble_uuid128_t kService = NUS_UUID(0x01);
+const ble_uuid128_t kRx = NUS_UUID(0x02);
+const ble_uuid128_t kTx = NUS_UUID(0x03);
 
 struct Frame {
     uint8_t len;
@@ -36,6 +43,17 @@ struct Frame {
 };
 
 BleLink* active = nullptr;  // the one NimBLE calls back
+
+// What NimBLE's callbacks need, kept while the stack runs.
+uint16_t txHandle = 0;
+std::atomic<bool> subscribed{false};          // the phone asked for TX's notifications (as Arduino's notify() checked)
+std::atomic<uint32_t> passkey{0};             // the PIN shown for this connection's pairing
+std::atomic<bool> readvertise{false};         // advertise again when the phone leaves (advertiseOnDisconnect)
+uint8_t txValue[BleLink::kMaxFrame];          // what a read of TX returns: the last frame sent
+std::atomic<uint8_t> txLen{0};
+std::string deviceName;
+SemaphoreHandle_t synced = nullptr;
+uint8_t ownAddrType = BLE_OWN_ADDR_PUBLIC;
 
 // Waits until the esp_timer task has run every callback due by now. It runs them one at a time, in the order
 // their alarms fall due, and a timer started later for the same moment goes after the others (esp_timer.c), so
@@ -70,37 +88,6 @@ int onGapEvent(ble_gap_event* event, void*) {
     return 0;
 }
 
-class ServerCallbacks : public BLEServerCallbacks {
-    void onConnect(BLEServer*, ble_gap_conn_desc* desc) override {
-        if (active) active->onConnect(desc->conn_handle, desc->peer_id_addr.val);
-    }
-    void onDisconnect(BLEServer*, ble_gap_conn_desc*) override {
-        if (active) active->onDisconnect();
-    }
-    void onMtuChanged(BLEServer*, ble_gap_conn_desc*, uint16_t mtu) override {
-        if (active) active->onMtu(mtu);
-    }
-};
-
-class SecurityCallbacks : public BLESecurityCallbacks {
-    uint32_t onPassKeyRequest() override { return 0; }  // the phone shows nothing for us to type
-    void onPassKeyNotify(uint32_t pin) override {
-        if (active) active->onPassKey(pin);
-    }
-    bool onSecurityRequest() override { return true; }
-    bool onConfirmPIN(uint32_t) override { return false; }  // no numeric comparison: the PIN is typed on the phone
-    bool onAuthorizationRequest(uint16_t, uint16_t, bool) override { return true; }
-    void onAuthenticationComplete(ble_gap_conn_desc* desc, int status) override {
-        if (active) active->onAuthenticated(status == 0, desc && desc->sec_state.encrypted && desc->sec_state.authenticated);
-    }
-};
-
-class RxCallbacks : public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic* c, ble_gap_conn_desc*) override {
-        if (active) active->onWrite(c->getData(), c->getLength());
-    }
-};
-
 // A PIN of six digits, the first not 0, from the chip's generator.
 uint32_t freshPin() { return 100000 + esp_random() % 900000; }
 
@@ -108,6 +95,123 @@ std::string addressText(const uint8_t a[6]) {  // as phones show it: most signif
     char out[18];
     std::snprintf(out, sizeof out, "%02X:%02X:%02X:%02X:%02X:%02X", a[5], a[4], a[3], a[2], a[1], a[0]);
     return out;
+}
+
+int onAccess(uint16_t, uint16_t attr, ble_gatt_access_ctxt* ctxt, void*) {
+    if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        uint8_t buf[BleLink::kMaxFrame];
+        uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+        if (len > sizeof buf) {
+            if (active) active->onWrite(buf, len);  // counted as dropped: too long
+            return 0;
+        }
+        if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof buf, &len) != 0) return BLE_ATT_ERR_UNLIKELY;
+        if (active) active->onWrite(buf, len);
+        return 0;
+    }
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR && attr == txHandle)
+        return os_mbuf_append(ctxt->om, txValue, txLen.load()) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+    return BLE_ATT_ERR_UNLIKELY;
+}
+
+// RX needs an encrypted, authenticated link; TX has no security flags (see begin()).
+const ble_gatt_chr_def kCharacteristics[] = {
+    {.uuid = &kRx.u, .access_cb = onAccess, .arg = nullptr, .descriptors = nullptr,
+     .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN,
+     .min_key_size = 0, .val_handle = nullptr, .cpfd = nullptr},
+    {.uuid = &kTx.u, .access_cb = onAccess, .arg = nullptr, .descriptors = nullptr,
+     .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY, .min_key_size = 0, .val_handle = &txHandle, .cpfd = nullptr},
+    {},
+};
+const ble_gatt_svc_def kServices[] = {
+    {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &kService.u, .includes = nullptr, .characteristics = kCharacteristics},
+    {},
+};
+
+int onGap(ble_gap_event* event, void*);
+
+// The service in the advertisement, the name in the scan response: both don't fit in 31 bytes.
+bool advertise() {
+    ble_hs_adv_fields data = {};
+    data.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;  // 0x06
+    data.uuids128 = &kService;
+    data.num_uuids128 = 1;
+    data.uuids128_is_complete = 1;
+    ble_hs_adv_fields response = {};
+    response.name = reinterpret_cast<const uint8_t*>(deviceName.data());
+    response.name_len = deviceName.size();
+    response.name_is_complete = 1;
+    ble_gap_adv_params params = {};
+    params.conn_mode = BLE_GAP_CONN_MODE_UND;
+    params.disc_mode = BLE_GAP_DISC_MODE_GEN;  // intervals: NimBLE's defaults, as Arduino left them
+    return ble_gap_adv_set_fields(&data) == 0 && ble_gap_adv_rsp_set_fields(&response) == 0 &&
+           ble_gap_adv_start(ownAddrType, nullptr, BLE_HS_FOREVER, &params, onGap, nullptr) == 0;
+}
+
+int onGap(ble_gap_event* event, void*) {
+    ble_gap_conn_desc desc;
+    switch (event->type) {
+        case BLE_GAP_EVENT_CONNECT:
+            if (event->connect.status != 0) {
+                if (readvertise) advertise();
+            } else if (ble_gap_conn_find(event->connect.conn_handle, &desc) == 0 && active) {
+                subscribed = false;
+                active->onConnect(event->connect.conn_handle, desc.peer_id_addr.val);
+            }
+            break;
+        case BLE_GAP_EVENT_DISCONNECT:
+            subscribed = false;
+            if (active) active->onDisconnect();
+            if (readvertise) advertise();
+            break;
+        case BLE_GAP_EVENT_PASSKEY_ACTION: {
+            // Passkey Entry, the device displaying: our PIN is the one the phone's user types. No numeric
+            // comparison (Arduino's onConfirmPIN said no).
+            ble_sm_io io = {};
+            io.action = event->passkey.params.action;
+            if (io.action == BLE_SM_IOACT_DISP) {
+                io.passkey = passkey.load();
+                ble_sm_inject_io(event->passkey.conn_handle, &io);
+                if (active) active->onPassKey(io.passkey);
+            } else if (io.action == BLE_SM_IOACT_NUMCMP) {
+                io.numcmp_accept = 0;
+                ble_sm_inject_io(event->passkey.conn_handle, &io);
+            }
+            break;
+        }
+        case BLE_GAP_EVENT_ENC_CHANGE:
+            if (active && ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0)
+                active->onAuthenticated(event->enc_change.status == 0, desc.sec_state.encrypted && desc.sec_state.authenticated);
+            break;
+        case BLE_GAP_EVENT_REPEAT_PAIRING:
+            // A phone we have a bond with pairs again: the old bond goes, the pairing goes on (as Arduino's).
+            if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) != 0) return BLE_GAP_REPEAT_PAIRING_IGNORE;
+            ble_store_util_delete_peer(&desc.peer_id_addr);
+            return BLE_GAP_REPEAT_PAIRING_RETRY;
+        case BLE_GAP_EVENT_MTU:
+            if (active) active->onMtu(event->mtu.value);
+            break;
+        case BLE_GAP_EVENT_SUBSCRIBE:
+            if (event->subscribe.attr_handle == txHandle) subscribed = event->subscribe.cur_notify;
+            break;
+        default:
+            break;
+    }
+    return 0;
+}
+
+void onSync() {
+    // As Arduino's onSync: an address to use, the public one if the chip has it.
+    if (ble_hs_util_ensure_addr(0) != 0) return;
+    ownAddrType = ble_hs_id_copy_addr(BLE_OWN_ADDR_PUBLIC, nullptr, nullptr) == 0 ? BLE_OWN_ADDR_PUBLIC : BLE_OWN_ADDR_RANDOM;
+    if (synced) xSemaphoreGive(synced);
+}
+
+void onReset(int) {}
+
+void hostTask(void*) {
+    nimble_port_run();  // returns when nimble_port_stop() is called
+    nimble_port_freertos_deinit();
 }
 
 }  // namespace
@@ -126,54 +230,56 @@ bool BleLink::begin(const std::string& name) {
     if (running_) return true;
     queue_ = xQueueCreate(kQueued, sizeof(Frame));
     if (!queue_) return false;
+    if (!synced) synced = xSemaphoreCreateBinary();
     active = this;
-    std::string shown = name.substr(0, 29);  // the scan response's room for it
-    if (!BLEDevice::init(shown.c_str())) {
+    deviceName = name.substr(0, 29);  // the scan response's room for it
+    passkey = freshPin();
+    txLen = 0;
+    auto fail = [this]() {
         vQueueDelete(static_cast<QueueHandle_t>(queue_));
         queue_ = nullptr;
         active = nullptr;
         return false;
-    }
+    };
+    if (nimble_port_init() != ESP_OK) return fail();
+
+    ble_hs_cfg.reset_cb = onReset;
+    ble_hs_cfg.sync_cb = onSync;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     // Passkey Entry with bonding and Secure Connections, as upstream (PROTOCOL.md, 1.4): the device displays.
-    BLEDevice::setSecurityCallbacks(new SecurityCallbacks());
-    BLESecurity::setCapability(ESP_IO_CAP_OUT);
-    BLESecurity::setAuthenticationMode(true, true, true);
-    BLESecurity::setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
-    BLESecurity::setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
-    BLESecurity::setPassKey(true, freshPin());
-    // Pairing when the app first reads or writes, as upstream: not at once on connecting (the library's
-    // default), which collides with the app asking the phone to bond and fails the pairing.
-    BLESecurity::setForceAuthentication(false);
+    // Pairing waits for the app's first read or write, as upstream: nothing asks for it on connecting, which
+    // collided with the app asking the phone to bond and failed the pairing.
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+    ble_svc_gap_device_name_set(deviceName.c_str());
+    // No encryption flags on TX: with them the phone was asked to pair as soon as it subscribed, while the app
+    // asked its phone to bond at the same moment, and the two pairings stalled each other until the 30 s
+    // timeout. Nothing goes out on it before the link is paired (send() waits for Ready); RX's write needs it.
+    if (ble_gatts_count_cfg(kServices) != 0 || ble_gatts_add_svcs(kServices) != 0) {
+        nimble_port_deinit();
+        return fail();
+    }
+    ble_store_config_init();  // bonds in NVS ("nimble_bond")
 
     static bool listening = false;
     if (!listening) listening = ble_gap_event_listener_register(&listener, onGapEvent, nullptr) == 0;
 
-    BLEServer* server = BLEDevice::createServer();
-    server->setCallbacks(new ServerCallbacks());
-    server->advertiseOnDisconnect(true);
-    BLEService* service = server->createService(kService);
-    BLECharacteristic* rx = service->createCharacteristic(
-        kRx, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_WRITE_ENC |
-                 BLECharacteristic::PROPERTY_WRITE_AUTHEN);
-    rx->setCallbacks(new RxCallbacks());
-    // No encryption flags on TX: with them the library asks the phone to pair as soon as it subscribes, while the
-    // app asks its phone to bond at the same moment, and the two pairings stall each other until the 30 s
-    // timeout. Nothing goes out on it before the link is paired (send() waits for Ready); RX's write needs it.
-    BLECharacteristic* tx = service->createCharacteristic(kTx, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-    tx_ = tx;
-    server_ = server;
-    service->start();
-
-    // The service in the advertisement, the name in the scan response: both don't fit in 31 bytes.
-    BLEAdvertising* adv = BLEDevice::getAdvertising();
-    BLEAdvertisementData data;
-    data.setFlags(0x06);  // general discoverable, no classic Bluetooth
-    data.setCompleteServices(BLEUUID(kService));
-    adv->setAdvertisementData(data);
-    BLEAdvertisementData response;
-    response.setName(shown.c_str());
-    adv->setScanResponseData(response);
-    adv->start();
+    xSemaphoreTake(synced, 0);
+    nimble_port_freertos_init(hostTask);
+    if (xSemaphoreTake(synced, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        nimble_port_stop();
+        nimble_port_deinit();
+        return fail();
+    }
+    readvertise = true;
+    advertise();
     running_ = true;
     state_ = State::Advertising;
     return true;
@@ -181,32 +287,32 @@ bool BleLink::begin(const std::string& name) {
 
 void BleLink::end() {
     if (!running_) return;
-    // The phone goes first, and NimBLE is let handle it: the library's deinit deletes its server before it
-    // stops NimBLE, and stopping it ends the connection, whose event then ran on the deleted server (a panic in
-    // nimble_host, each time Bluetooth was switched off with the app connected).
-    static_cast<BLEServer*>(server_)->advertiseOnDisconnect(false);
-    BLEDevice::getAdvertising()->stop();
+    // The phone goes first, and NimBLE is let handle its leaving before the host stops (stopping it ends the
+    // connection, whose event then ran on a stack half taken down: a panic in nimble_host, each time
+    // Bluetooth was switched off with the app connected).
+    readvertise = false;
+    ble_gap_adv_stop();
     uint16_t h = handle_.load();
     if (h != 0xFFFF) {
         ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
         for (int i = 0; i < 40 && handle_.load() != 0xFFFF; i++) delayMs(50);  // onDisconnect: 2 s at most
-        delayMs(100);  // the library's own handling of the event, after ours
+        delayMs(100);
     }
     active = nullptr;
-    // Stopping advertising (above, and again in the library's deinit) arms NimBLE's host timer to fire at once
-    // (ble_gap_slave_reset_state, ble_hs_timer_resched). Stopping the host then deletes that timer, and a callback
-    // the esp_timer task had already started ran on its freed event: a panic in npl_freertos_eventq_put, once on
-    // ble off (2026-11-20). So that timer is let run first, and the host is stopped here: the library's deinit then
-    // finds it stopped, its advertising stop returns at once (BLE_HS_EDISABLED) without arming the timer again, and
-    // its own nimble_port_stop does nothing. (NimBLE's callout teardown frees the event before stopping the timer
-    // and doesn't wait for a running callback: a framework bug.)
+    // Stopping advertising (above) arms NimBLE's host timer to fire at once (ble_gap_slave_reset_state,
+    // ble_hs_timer_resched). Stopping the host then deletes that timer, and a callback the esp_timer task had
+    // already started ran on its freed event: a panic in npl_freertos_eventq_put, once on ble off
+    // (2026-11-20). So that timer is let run first. (NimBLE's callout teardown frees the event before stopping
+    // the timer and doesn't wait for a running callback: a framework bug.)
     if (!flushTimerTask()) delayMs(50);
     nimble_port_stop();
-    BLEDevice::deinit(true);
+    nimble_port_deinit();
+    // As Arduino's deinit(true): the controller off, and its memory back to the heap for good.
+    esp_bt_controller_disable();
+    esp_bt_controller_deinit();
+    esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
     vQueueDelete(static_cast<QueueHandle_t>(queue_));
     queue_ = nullptr;
-    tx_ = nullptr;
-    server_ = nullptr;
     running_ = false;
     state_ = State::Off;
 }
@@ -215,7 +321,7 @@ void BleLink::onConnect(uint16_t handle, const uint8_t peerAddr[6]) {
     handle_ = handle;
     std::memcpy(peer_, peerAddr, 6);
     mtu_ = 23;
-    BLESecurity::setPassKey(true, freshPin());  // a new one each time a phone may pair
+    passkey = freshPin();  // a new one each time a phone may pair
     stats_.connects++;
     state_ = State::Connected;
 }
@@ -224,7 +330,7 @@ void BleLink::onDisconnect() {
     handle_ = 0xFFFF;
     pin_ = 0;
     if (queue_) xQueueReset(static_cast<QueueHandle_t>(queue_));
-    state_ = State::Advertising;  // NimBLE advertises again by itself (advertiseOnDisconnect)
+    state_ = State::Advertising;  // advertising again: onGap()
 }
 
 void BleLink::onPassKey(uint32_t pin) {
@@ -272,10 +378,14 @@ bool BleLink::receive(uint8_t* out, size_t& len) {
 }
 
 bool BleLink::send(const uint8_t* frame, size_t len) {
-    if (state_.load() != State::Ready || !tx_ || len > kMaxFrame || len + 3 > mtu_.load()) return false;
-    BLECharacteristic* tx = static_cast<BLECharacteristic*>(tx_);
-    tx->setValue(const_cast<uint8_t*>(frame), len);
-    tx->notify();
+    if (state_.load() != State::Ready || len > kMaxFrame || len + 3 > mtu_.load()) return false;
+    std::memcpy(txValue, frame, len);
+    txLen = static_cast<uint8_t>(len);
+    // Only to a phone that subscribed, as Arduino's notify(): NimBLE's own call sends regardless.
+    if (subscribed.load()) {
+        os_mbuf* om = ble_hs_mbuf_from_flat(frame, len);
+        if (!om || ble_gatts_notify_custom(handle_.load(), txHandle, om) != 0) return false;
+    }
     stats_.framesOut++;
     return true;
 }
