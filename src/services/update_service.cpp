@@ -340,7 +340,7 @@ void UpdateService::scheduleDailyCheck(uint32_t nowMs) {
     // Never at IRC's expense (Q172): while IRC is connected, this waits. And not without the room the request
     // will find once its task is made (its stack, and about 0.5 KB of task control block), or it would fail
     // every half hour.
-    if (ircOpen() || !tlsShortfallNow(HttpsGet::kNeedFree + kTaskStack + 512).empty()) {
+    if (ircOpen() || !tlsShortfallNow(HttpsGet::kNeedFreeForAnswer + kTaskStack + 512).empty()) {
         nextCheckMs_ = nowMs + 600000;
         return;
     }
@@ -351,8 +351,8 @@ void UpdateService::scheduleDailyCheck(uint32_t nowMs) {
 // What a person asked for (a check, a list, an install) makes IRC step aside for its time, whenever IRC is
 // connected (R1, Q172): both may fit in the heap now (ADR 0006's dynamic buffers), but each record IRC
 // receives can take back up to 16 KB of it at any moment, under an install.
-bool UpdateService::makeRoom() {
-    auto room = []() { return tlsShortfallNow(HttpsGet::kNeedFree).empty(); };
+bool UpdateService::makeRoom(size_t needFree) {
+    auto room = [needFree]() { return tlsShortfallNow(needFree).empty(); };
     if (!ircOpen() && room()) return true;
     if (!holdMemory) return !ircOpen() && room();
     held_ = true;
@@ -368,9 +368,11 @@ void UpdateService::serve() {
     serving_ = true;
     held_ = false;
     if (r != Request::BackgroundCheck && r != Request::None) {
-        bool ok = makeRoom();
-        if (!ok) {
-            gitea_.fail("Not enough memory: close a Gemini page");
+        size_t need = r == Request::Install ? HttpsGet::kNeedFree : HttpsGet::kNeedFreeForAnswer;
+        if (!makeRoom(need)) {
+            // IRC has stepped aside by now, but its Buffers stay: what is left to free is a Gemini page, or IRC.
+            std::string shortfall = tlsShortfallNow(need);
+            gitea_.fail("Not enough memory" + (shortfall.empty() ? "" : " (" + shortfall + ")") + ": close a Gemini page or stop IRC");
             if (r == Request::Install) notify("Update refused: not enough memory", NotificationLevel::Warning);
             r = Request::None;
         }
@@ -404,7 +406,7 @@ void UpdateService::serve() {
         }
         case Request::Probe: {
             HttpsGet get(net::User::Updates);
-            std::string why = get.open(probeHost_, probePath_, "*/*");
+            std::string why = get.open(probeHost_, probePath_, "*/*", HttpsGet::kNeedFreeForAnswer);
             probeResult_ = why.empty() ? "accepted, the server answered 200" : why;
             break;
         }

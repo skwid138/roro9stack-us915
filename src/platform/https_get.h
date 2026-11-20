@@ -16,9 +16,13 @@ namespace roro {
 // release. Redirects aren't followed: the device only goes where it was told to (Q163).
 class HttpsGet {
    public:
-    // A TLS connection to Gitea peaks at about 52 KB of heap (measured: the same with or without
-    // checking the certificate); with Q86's 20 KB to spare, it starts with at least this much free.
+    // A download, for an install: with dynamic TLS buffers (ADR 0006) an install took 65 KB in its task at the
+    // lowest (2026-11-20, from 94.4 free: 22.5 KB left), the TLS connection, the install's buffers and full
+    // 16 KB records together. It starts with at least this much free; Q86's 20 KB to spare would want 85.
     static constexpr size_t kNeedFree = 80 * 1024;
+    // A short answer (a check, a list, a probe): a check took 31.4 KB in its task (2026-11-20, 38.4 KB from rest
+    // with the task's stack), in small records; 12 more for full ones, a list's longer answer, and Q86's 20.
+    static constexpr size_t kNeedFreeForAnswer = 64 * 1024;
 
     // Carrying on a download (issue #54) happens in the middle of an install, whose own buffers
     // (about 8 KB, measured: 78 KB free between two connections) are already taken out of what is
@@ -29,7 +33,7 @@ class HttpsGet {
     ~HttpsGet() { close(); }
 
     // Connects and reads the head. "" when a 200 is on its way, or why not, in words for the screen.
-    std::string open(const std::string& host, const std::string& path, const char* accept);
+    std::string open(const std::string& host, const std::string& path, const char* accept, size_t needFree = kNeedFree);
     // The same, for the rest of a file from byte `from` (issue #54): asks for that range, with
     // `ifRange` (an ETag, or "") so that a file that changed comes whole. The answer, a 206 or
     // not, is for the caller to judge with head(): "" here only says a head was read.

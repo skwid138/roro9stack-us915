@@ -28,8 +28,8 @@ std::string whyNotConnected(NetworkClientSecure& tls, const std::string& host) {
 }
 }  // namespace
 
-std::string HttpsGet::open(const std::string& host, const std::string& path, const char* accept) {
-    std::string why = request(host, path, accept, "", kNeedFree);
+std::string HttpsGet::open(const std::string& host, const std::string& path, const char* accept, size_t needFree) {
+    std::string why = request(host, path, accept, "", needFree);
     if (!why.empty()) return why;
     if (head_.status != 200) return host + " answered " + std::to_string(head_.status) + (head_.status / 100 == 3 ? " (a redirect)" : "");
     return "";

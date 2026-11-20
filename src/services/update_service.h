@@ -92,7 +92,7 @@ class UpdateService : public Service {
     enum class Request : uint8_t { None, Check, BackgroundCheck, List, Install, Probe };
 
     void serve();                       // on this task: one request
-    bool makeRoom();                    // true when a TLS connection can start; may have asked holdMemory
+    bool makeRoom(size_t needFree);     // true when a TLS connection can start; may have asked holdMemory
     bool ircOpen() const { return ircConnected && ircConnected(); }
     static constexpr uint32_t kTaskStack = 7168;  // peak 5.4 KB: TLS to Gitea and the signature check (#6)
     void installFromGitea(const release::Release& release);
