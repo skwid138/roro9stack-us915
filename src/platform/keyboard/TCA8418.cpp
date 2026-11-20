@@ -7,6 +7,7 @@
 #include "common.h"
 #include "Adafruit_TCA8418_registers.h"
 #include <M5Unified.h>
+#include <algorithm>  // roro9stack: Arduino.h brought it
 #include <driver/gpio.h>
 #include "platform/gpio_isr.h"
 

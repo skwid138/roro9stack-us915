@@ -14,7 +14,7 @@ foreach(dir ${libs})
     list(APPEND srcs ${found})
     list(APPEND incs ${dir}/src)
 endforeach()
-list(APPEND incs ${root}/lib/meshcore_upstream/port)
+list(APPEND incs ${root}/lib/meshcore_upstream/port ${root}/lib/meshcore_upstream/arduino_shim)
 
 execute_process(COMMAND git describe --tags --always --dirty WORKING_DIRECTORY ${root}
                 OUTPUT_VARIABLE version OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -33,4 +33,4 @@ endif()
 
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS ${incs}
-                       REQUIRES espressif__arduino-esp32 espressif__libsodium)
+                       REQUIRES espressif__libsodium mbedtls)

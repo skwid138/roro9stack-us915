@@ -1,6 +1,8 @@
 #include "update_service.h"
 #include "platform/counted_client.h"
 
+#include <esp_log.h>
+
 #include <esp_ota_ops.h>
 
 #include <memory>

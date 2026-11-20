@@ -1,6 +1,5 @@
 #include "image_pane.h"
 
-#include <Arduino.h>
 
 #include <atomic>
 #include <cstring>

@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "mesh_app.h"
 
-#include <Arduino.h>
 
 #include <algorithm>
 #include <cstdio>

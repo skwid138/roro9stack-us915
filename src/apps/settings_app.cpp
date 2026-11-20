@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "settings_app.h"
 
-#include <Arduino.h>
 
 #include "platform/identity.h"
 #include "ui/fonts.h"

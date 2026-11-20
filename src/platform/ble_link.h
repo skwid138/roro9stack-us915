@@ -24,8 +24,8 @@ class BleLink {
     // Ready: encrypted with a bond, frames go both ways.
     enum class State : uint8_t { Off, Advertising, Connected, Pairing, Ready };
 
-    // The Bluetooth setting as kept in NVS (Setting::Bluetooth, "ble_on"), read before setup(): Arduino
-    // asks bleInUse() then, and the controller's memory is given back for good unless it is on.
+    // The Bluetooth setting as kept in NVS (Setting::Bluetooth, "ble_on"), read before setup() (startup.cpp):
+    // the controller's memory is given back for good unless it is on.
     static bool wanted();
 
     // Advertises as `name` (at most 29 bytes go out). False when the stack wouldn't start.

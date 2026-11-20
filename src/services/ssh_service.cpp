@@ -1,6 +1,5 @@
 #include "services/ssh_service.h"
 
-#include <Arduino.h>
 
 #include <libssh_esp32.h>
 #include <libssh/libssh.h>

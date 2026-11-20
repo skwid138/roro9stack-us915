@@ -21,11 +21,6 @@
 
 extern "C" void ble_store_config_init(void);
 
-// Arduino asks this before setup() (ADR 0012): false gives the controller's memory back to the heap for
-// good, and Bluetooth can't start before the next restart. The setting is read from NVS directly: nothing
-// else is up yet.
-extern "C" bool bleInUse(void) { return roro::BleLink::wanted(); }
-
 namespace roro {
 
 namespace {
@@ -307,10 +302,11 @@ void BleLink::end() {
     if (!flushTimerTask()) delayMs(50);
     nimble_port_stop();
     nimble_port_deinit();
-    // As Arduino's deinit(true): the controller off, and its memory back to the heap for good.
+    // As Arduino's deinit(true): the controller off, and BLE's memory back to the heap for good (Classic's
+    // went at the start: platform/startup.cpp).
     esp_bt_controller_disable();
     esp_bt_controller_deinit();
-    esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+    esp_bt_mem_release(ESP_BT_MODE_BLE);
     vQueueDelete(static_cast<QueueHandle_t>(queue_));
     queue_ = nullptr;
     running_ = false;

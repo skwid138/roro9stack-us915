@@ -1,6 +1,5 @@
 #include "apps/ssh_app.h"
 
-#include <Arduino.h>
 #include <algorithm>
 
 #include "app_keys.h"

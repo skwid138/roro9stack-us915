@@ -1,6 +1,5 @@
 #include "services/companion_service.h"
 
-#include <Arduino.h>
 
 #include <algorithm>
 #include <new>

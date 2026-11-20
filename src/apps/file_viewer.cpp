@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "file_viewer.h"
 
-#include <Arduino.h>
 
 #include <algorithm>
 #include <atomic>

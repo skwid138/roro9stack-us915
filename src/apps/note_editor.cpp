@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "note_editor.h"
 
-#include <Arduino.h>
 
 #include <ctime>
 

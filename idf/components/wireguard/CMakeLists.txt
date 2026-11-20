@@ -1,5 +1,5 @@
 # esphome/wireguard 0.4.8, its own build file but for libsodium: ESP-IDF refuses two libsodium components,
-# and the Arduino component already brings Espressif's (which has the X25519 WireGuard uses).
+# and Espressif's is the one the firmware uses (it has the X25519 WireGuard uses).
 set(dir ${CMAKE_CURRENT_LIST_DIR}/../../third_party/wireguard)
 idf_component_register(
     SRCS ${dir}/src/crypto.c

@@ -1,7 +1,6 @@
 
 #include "services/noise_test.h"
 
-#include <Arduino.h>
 
 #include <algorithm>
 #include <cstdio>

@@ -1,6 +1,5 @@
 #include "platform/https_get.h"
 
-#include <Arduino.h>
 #include <esp_heap_caps.h>
 
 #include <algorithm>

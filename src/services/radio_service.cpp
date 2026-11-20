@@ -2,6 +2,7 @@
 
 #include <M5Unified.h>
 #include <RadioLib.h>
+#include <driver/gpio.h>
 
 #include <algorithm>
 #include <new>
@@ -291,7 +292,7 @@ void RadioService::sendPending() {
     uint32_t t0 = nowMs();
     int16_t state = radio_->startTransmit(txBuf_, txLen_);
     bool done = false;
-    while (state == RADIOLIB_ERR_NONE && !(done = digitalRead(pins::kLoraIrq)) && nowMs() - t0 < 2 * expected + 200)
+    while (state == RADIOLIB_ERR_NONE && !(done = gpio_get_level(static_cast<gpio_num_t>(pins::kLoraIrq))) && nowMs() - t0 < 2 * expected + 200)
         vTaskDelay(1);
     uint32_t took = nowMs() - t0;
     if (state == RADIOLIB_ERR_NONE && done) {
@@ -303,7 +304,7 @@ void RadioService::sendPending() {
                        "command status %u, device errors 0x%04X, BUSY %d\n",
                        state, (unsigned long)took, (unsigned long)expected, (unsigned)radio_->getIrqFlags(),
                        (status >> 4) & 7, (status >> 1) & 7, (unsigned)radio_->getDeviceErrors(),
-                       digitalRead(pins::kLoraBusy));
+                       gpio_get_level(static_cast<gpio_num_t>(pins::kLoraBusy)));
         radio_->clearDeviceErrors();
     }
     radio_->finishTransmit();

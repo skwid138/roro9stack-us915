@@ -1,10 +1,10 @@
-# The libraries platformio.ini's lib_deps gives, at the same versions. Those without an ESP-IDF build of
-# their own that fits (RadioLib with its Arduino HAL, M5Cardputer, LibSSH-ESP32, WireGuard on Espressif's
-# libsodium) are in components/, their sources fetched by fetch_sources.sh. libsodium is Espressif's
-# component, which the Arduino component brings: esphome/libsodium is no longer needed.
+# The libraries platformio.ini's lib_deps gave, at the same versions, without Arduino. Those built by our
+# own build files (RadioLib with our hardware layer, LibSSH-ESP32, WireGuard) are in components/, their
+# sources fetched by fetch_sources.sh.
 dependencies:
   idf: "5.5.5"
-  espressif/arduino-esp32: "3.3.12"
+  # Ed25519 and X25519 for MeshCore, SSH and WireGuard: Espressif's (the one Arduino brought).
+  espressif/libsodium: "1.0.22~1"
   # From third_party/ (fetch_sources.sh), at the tags platformio.ini pins: 0.3.0 of both draws the screen
   # turned a quarter. override_path holds wherever they are asked for: by git tag, M5Unified's own
   # ">=0.2.31" still brought M5GFX 0.3.0 from the registry.

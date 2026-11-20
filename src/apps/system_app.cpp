@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "system_app.h"
 
-#include <Arduino.h>
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -225,7 +224,7 @@ void SystemApp::drawOverview(Canvas& c) {
     if (b.hasReading()) std::snprintf(line, sizeof line, "%d%%, %d.%02d V", b.percent(), b.millivolts() / 1000, b.millivolts() % 1000 / 10);
     else std::snprintf(line, sizeof line, "...");
     row("Battery", line);
-    std::snprintf(line, sizeof line, "%s, %.0f C", duration(nowMs() / 1000).c_str(), temperatureRead());
+    std::snprintf(line, sizeof line, "%s, %.0f C", duration(nowMs() / 1000).c_str(), sys::chipCelsius());
     row("Uptime", line);
 
     // Both cores over the last two minutes: core 0 in the accent colour, core 1 in green.

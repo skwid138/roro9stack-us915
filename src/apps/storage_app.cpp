@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "storage_app.h"
 
-#include <Arduino.h>
 
 #include <algorithm>
 #include <cstdio>

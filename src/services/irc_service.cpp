@@ -1,6 +1,5 @@
 #include "irc_service.h"
 
-#include <Arduino.h>
 
 #include <cstdio>
 

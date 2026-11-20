@@ -1,6 +1,5 @@
 #include "services/mesh_service.h"
 
-#include <Arduino.h>
 #include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>

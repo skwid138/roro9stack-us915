@@ -1,6 +1,5 @@
 #pragma once
 
-#include <Arduino.h>
 #include <sys/time.h>
 
 #include "clock_model.h"

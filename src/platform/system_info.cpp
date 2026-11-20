@@ -1,6 +1,5 @@
 #include "platform/system_info.h"
 
-#include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
@@ -65,7 +64,7 @@ void printSystem(Out& out) {
     out.printf("heap: %u free, %u lowest, %u largest block\n", sys::freeHeap(), sys::minFreeHeap(),
                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     out.printf("chip: %s rev %d, %lu MHz, %.1f C\n", sys::chipModel(), sys::chipRevision(),
-               (unsigned long)sys::cpuMhz(), temperatureRead());
+               (unsigned long)sys::cpuMhz(), sys::chipCelsius());
 }
 
 static std::string slotKey(const esp_partition_t* slot) { return std::string("ver_") + slot->label; }

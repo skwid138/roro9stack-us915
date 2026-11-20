@@ -1,6 +1,5 @@
 #include "apps/bluetooth_page.h"
 
-#include <Arduino.h>
 
 #include "app_keys.h"
 #include "ui/fonts.h"

@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "gnss_app.h"
 
-#include <Arduino.h>
 #include <M5Unified.h>
 
 #include <algorithm>

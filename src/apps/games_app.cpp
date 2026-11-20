@@ -1,6 +1,5 @@
 #include "apps/games_app.h"
 
-#include <Arduino.h>
 #include <M5Unified.h>
 #include <M5Unified.h>
 #include <esp_random.h>

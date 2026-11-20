@@ -1,6 +1,5 @@
 #include "apps/shell_app.h"
 
-#include <Arduino.h>
 
 #include <algorithm>
 

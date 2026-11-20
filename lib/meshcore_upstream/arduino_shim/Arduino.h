@@ -1,7 +1,7 @@
 #pragma once
 
-// The host tests' stand-in for Arduino.h: only what upstream MeshCore (lib/meshcore_upstream)
-// takes from it. Found through -I test/arduino_shim in [env:native] only; the device has the real one.
+// The stand-in for Arduino.h: only what upstream MeshCore (lib/meshcore_upstream) takes from it. The
+// firmware has no Arduino (idf/README.md); the host tests ([env:native]) and the device both use this.
 
 #include <Stream.h>
 

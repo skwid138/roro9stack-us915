@@ -18,6 +18,9 @@ inline uint32_t largestBlock() { return heap_caps_get_largest_free_block(MALLOC_
 
 [[noreturn]] inline void restart() { esp_restart(); }
 
+float chipCelsius();          // the chip's own temperature sensor
+bool setCpuMhz(uint32_t mhz);  // 240, 160 or 80
+
 inline uint32_t cpuMhz() { return esp_rom_get_cpu_ticks_per_us(); }  // the clock now, as getCpuFreqMHz()
 inline uint8_t chipRevision() {  // as ESP.getChipRevision(): the raw field, major * 100 + minor
     esp_chip_info_t info;

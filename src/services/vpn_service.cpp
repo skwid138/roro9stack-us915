@@ -1,6 +1,5 @@
 #include "services/vpn_service.h"
 
-#include <Arduino.h>
 
 #include <esp_wireguard.h>
 #include <lwip/dns.h>

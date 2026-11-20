@@ -1,7 +1,7 @@
 #pragma once
 
-// The host tests' stand-in for Arduino's Stream: what upstream MeshCore (lib/meshcore_upstream)
-// reads and writes keys through. A byte buffer, read from the front.
+// The stand-in for Arduino's Stream: what upstream MeshCore (lib/meshcore_upstream) can read and write keys
+// through (the firmware uses its buffer calls instead). A byte buffer, read from the front.
 
 #include <cstddef>
 #include <cstdint>

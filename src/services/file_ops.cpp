@@ -1,6 +1,5 @@
 #include "services/file_ops.h"
 
-#include <Arduino.h>
 
 #include <ctime>
 #include <memory>

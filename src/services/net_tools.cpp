@@ -1,6 +1,5 @@
 #include "services/net_tools.h"
 
-#include <Arduino.h>
 
 #include "platform/tls.h"
 

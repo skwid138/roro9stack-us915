@@ -39,6 +39,7 @@
 #include "key_mapper.h"
 #include "platform/console.h"
 #include "platform/text.h"
+#include "platform/startup.h"
 #include "platform/usb_serial.h"
 #include "platform/crash_report.h"
 #include "platform/nvs_store.h"
@@ -322,9 +323,9 @@ void setup() {
         bus.publish(Event::withText(EventType::Notification, crash_report::headline().c_str(),
                                     static_cast<int32_t>(NotificationLevel::Warning)));
     }
-    // A main loop stuck for 5 s panics (and leaves a core dump) instead of hanging forever: Arduino
-    // only watches the idle task on core 0, and the loop runs on core 1.
-    enableLoopWDT();
+    // A main loop stuck for 5 s panics (and leaves a core dump) instead of hanging forever: the task
+    // watchdog only watches the idle task on core 0 by itself, and the loop runs on core 1.
+    enableLoopWatchdog();
 }
 
 // Safe Mode: Wi-Fi, the clock, Firmware Updates and (if it's switched on) the Debug Console. No Apps,
@@ -348,7 +349,7 @@ static void setupSafeMode(int crashes) {
     console.printf("%s %s in SAFE MODE: %d crash restarts in a row. Only Wi-Fi and Firmware Updates run.\n",
                    kProductName, versionString(), crashes);
     crash_report::print(console, nvs);
-    enableLoopWDT();
+    enableLoopWatchdog();
 }
 
 // Dev aid: commands to drive the UI without the keyboard, from the serial port or the Debug Console.
@@ -772,7 +773,7 @@ static void tasksStep() {
     tasksPending = false;
     Console::As as(tasksFrom);
     system_info::printTasks(console, tasksBefore, tasksTotal);
-    console.printf("loop: %lu passes in the last second, chip %.1f C\n", (unsigned long)(loopPasses - tasksPasses), temperatureRead());
+    console.printf("loop: %lu passes in the last second, chip %.1f C\n", (unsigned long)(loopPasses - tasksPasses), sys::chipCelsius());
     std::vector<TaskSample>().swap(tasksBefore);
 }
 
@@ -1340,8 +1341,8 @@ static void runCommand(std::string line, bool fromSerial = false) {
             {"as it is", nullptr, nullptr},
             {"loop spinning", []() { loopSpin = true; }, []() { loopSpin = false; }},
             {"GNSS in standby", []() { gnssService->send("PCAS12,30"); }, []() { gnssService->restart(nowMs()); }, 2500},
-            {"CPU at 160 MHz", []() { setCpuFrequencyMhz(160); }, []() { setCpuFrequencyMhz(240); }},
-            {"CPU at 80 MHz", []() { setCpuFrequencyMhz(80); }, []() { setCpuFrequencyMhz(240); }},
+            {"CPU at 160 MHz", []() { sys::setCpuMhz(160); }, []() { sys::setCpuMhz(240); }},
+            {"CPU at 80 MHz", []() { sys::setCpuMhz(80); }, []() { sys::setCpuMhz(240); }},
             {"radio regulator: LDO", radioOptions(true, true), radioOptions(false, true)},
             {"radio gain not boosted", radioOptions(false, false), radioOptions(false, true)},
             {"as it is, again", nullptr, nullptr},
@@ -1360,8 +1361,8 @@ static void runCommand(std::string line, bool fromSerial = false) {
             {"GNSS on (reference)", nullptr, nullptr},
             {"GNSS in standby", []() { gnssService->send("PCAS12,300"); }, nullptr, 2500},
             {"+ loop spinning", []() { loopSpin = true; }, []() { loopSpin = false; }},
-            {"+ CPU at 160 MHz", []() { setCpuFrequencyMhz(160); }, []() { setCpuFrequencyMhz(240); }},
-            {"+ CPU at 80 MHz", []() { setCpuFrequencyMhz(80); }, []() { setCpuFrequencyMhz(240); }},
+            {"+ CPU at 160 MHz", []() { sys::setCpuMhz(160); }, []() { sys::setCpuMhz(240); }},
+            {"+ CPU at 80 MHz", []() { sys::setCpuMhz(80); }, []() { sys::setCpuMhz(240); }},
             {"+ radio regulator: LDO", radioOptions(true, true), radioOptions(false, true)},
             {"+ radio gain not boosted", radioOptions(false, false), radioOptions(false, true)},
             {"GNSS in standby, again", nullptr, nullptr},
