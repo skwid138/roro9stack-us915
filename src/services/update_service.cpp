@@ -13,6 +13,7 @@
 #include "http_head.h"
 #include "resume.h"
 #include "platform/https_get.h"
+#include "platform/tls_heap.h"
 #include "platform/ota_device.h"
 #include "platform/system_info.h"
 #include "probation.h"
@@ -182,8 +183,7 @@ void UpdateService::start() {
 bool UpdateService::spawn() {
     bool expected = false;
     if (!working_.compare_exchange_strong(expected, true)) return true;  // there already
-    // Peak 5.4 KB: TLS to Gitea and the signature check (#6).
-    if (xTaskCreate(taskEntry, "update", 7168, this, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(taskEntry, "update", kTaskStack, this, 1, nullptr) != pdPASS) {
         working_ = false;
         return false;
     }
@@ -337,8 +337,10 @@ void UpdateService::scheduleDailyCheck(uint32_t nowMs) {
         nextCheckMs_ = nowMs + 3600000;  // look again in an hour, in case the day has turned
         return;
     }
-    // Never at IRC's expense: with IRC connected there isn't the room (Q172), so this waits.
-    if (esp_get_free_heap_size() < HttpsGet::kNeedFree) {
+    // Never at IRC's expense (Q172): while IRC is connected, this waits. And not without the room the request
+    // will find once its task is made (its stack, and about 0.5 KB of task control block), or it would fail
+    // every half hour.
+    if (ircOpen() || !tlsShortfallNow(HttpsGet::kNeedFreeForAnswer + kTaskStack + 512).empty()) {
         nextCheckMs_ = nowMs + 600000;
         return;
     }
@@ -346,15 +348,17 @@ void UpdateService::scheduleDailyCheck(uint32_t nowMs) {
     request_ = Request::BackgroundCheck;
 }
 
-// What a person asked for (a check, a list, an install) may take IRC offline for a few seconds:
-// a TLS connection needs about 80 KB and IRC's own holds 40 KB of what there is (R1, Q172).
-bool UpdateService::makeRoom() {
-    if (esp_get_free_heap_size() >= HttpsGet::kNeedFree) return true;
-    if (!holdMemory) return false;
+// What a person asked for (a check, a list, an install) makes IRC step aside for its time, whenever IRC is
+// connected (R1, Q172): both may fit in the heap now (ADR 0006's dynamic buffers), but each record IRC
+// receives can take back up to 16 KB of it at any moment, under an install.
+bool UpdateService::makeRoom(size_t needFree) {
+    auto room = [needFree]() { return tlsShortfallNow(needFree).empty(); };
+    if (!ircOpen() && room()) return true;
+    if (!holdMemory) return !ircOpen() && room();
     held_ = true;
     holdMemory(true);
-    for (int i = 0; i < 40 && esp_get_free_heap_size() < HttpsGet::kNeedFree; i++) delay(100);  // its TLS session goes
-    return esp_get_free_heap_size() >= HttpsGet::kNeedFree;
+    for (int i = 0; i < 40 && (ircOpen() || !room()); i++) delay(100);  // its TLS session goes
+    return !ircOpen() && room();
 }
 
 void UpdateService::serve() {
@@ -364,9 +368,11 @@ void UpdateService::serve() {
     serving_ = true;
     held_ = false;
     if (r != Request::BackgroundCheck && r != Request::None) {
-        bool ok = makeRoom();
-        if (!ok) {
-            gitea_.fail("Not enough memory: close a Gemini page");
+        size_t need = r == Request::Install ? HttpsGet::kNeedFree : HttpsGet::kNeedFreeForAnswer;
+        if (!makeRoom(need)) {
+            // IRC has stepped aside by now, but its Buffers stay: what is left to free is a Gemini page, or IRC.
+            std::string shortfall = tlsShortfallNow(need);
+            gitea_.fail("Not enough memory" + (shortfall.empty() ? "" : " (" + shortfall + ")") + ": close a Gemini page or stop IRC");
             if (r == Request::Install) notify("Update refused: not enough memory", NotificationLevel::Warning);
             r = Request::None;
         }
@@ -400,7 +406,7 @@ void UpdateService::serve() {
         }
         case Request::Probe: {
             HttpsGet get(net::User::Updates);
-            std::string why = get.open(probeHost_, probePath_, "*/*");
+            std::string why = get.open(probeHost_, probePath_, "*/*", HttpsGet::kNeedFreeForAnswer);
             probeResult_ = why.empty() ? "accepted, the server answered 200" : why;
             break;
         }

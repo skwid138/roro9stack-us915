@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 
+#include "tls_blocklist.h"
 #include "update_check.h"
 #include "version.h"
 
@@ -65,6 +66,10 @@ class UpdateService : public Service {
     // Asked to make room for a TLS connection (R1, Q172): IRC steps aside while the Update Service
     // talks to Gitea. Set by the main loop; `true` to step aside, `false` to come back.
     std::function<void(bool)> holdMemory;
+    // True while IRC's connection is open (connecting, registering or online). Q172 is said in IRC's terms, not
+    // the heap's: with dynamic TLS buffers (ADR 0006) IRC holds less, and the heap alone would let a check run
+    // beside it. Set by the main loop.
+    std::function<bool()> ircConnected;
     // The daily check (Q165) only runs once the main loop says it may: not in Safe Mode.
     void enableDailyCheck() { dailyCheck_ = true; }
     // The version that counts as running for comparisons: a Debug Build can pretend to be older.
@@ -73,7 +78,16 @@ class UpdateService : public Service {
     std::string failedVersion() const;  // a release that rolled back here, "" if none
     // Debug Builds only, to try the refusals on the real network path: one HTTPS GET to any host
     // (is its certificate accepted?), and a download cut short or with one byte flipped.
-    void requestProbe(const std::string& host, const std::string& path) { probeHost_ = host; probePath_ = path; probeResult_ = "..."; request_ = Request::Probe; }
+    void requestProbe(const std::string& host, const std::string& path) {
+        if (net::tlsBlocked(host)) {  // at once: not after IRC has stepped aside for nothing (ADR 0006)
+            probeResult_ = net::tlsBlockedReason(host);
+            return;
+        }
+        probeHost_ = host;
+        probePath_ = path;
+        probeResult_ = "...";
+        request_ = Request::Probe;
+    }
     std::string probeResult() const { return probeResult_; }
     int lastResumes() const { return resumes_; }  // how often the last download from Gitea was carried on (issue #54)
     void damageNextDownload(long cutAfter, long flipAt) { damageCut_ = cutAfter; damageFlip_ = flipAt; }
@@ -88,7 +102,9 @@ class UpdateService : public Service {
     enum class Request : uint8_t { None, Check, BackgroundCheck, List, Install, Probe };
 
     void serve();                       // on this task: one request
-    bool makeRoom();                    // true when a TLS connection can start; may have asked holdMemory
+    bool makeRoom(size_t needFree);     // true when a TLS connection can start; may have asked holdMemory
+    bool ircOpen() const { return ircConnected && ircConnected(); }
+    static constexpr uint32_t kTaskStack = 7168;  // peak 5.4 KB: TLS to Gitea and the signature check (#6)
     void installFromGitea(const release::Release& release);
     void scheduleDailyCheck(uint32_t nowMs);  // from tick()
     static void taskEntry(void* self);

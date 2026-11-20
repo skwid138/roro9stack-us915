@@ -231,6 +231,10 @@ void setup() {
     fileOps = new FileOps(*storageService, filesInUse);
     update->enableDailyCheck();
     update->holdMemory = [](bool hold) { irc->holdForUpdate(hold); };  // see UpdateService::holdMemory
+    update->ircConnected = []() {  // see UpdateService::ircConnected
+        auto s = irc->status();
+        return s == IrcService::Status::Connecting || s == IrcService::Status::Registering || s == IrcService::Status::Online;
+    };
     irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
     notifier = new Notifier(bus, settings);
     notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };

@@ -19,7 +19,7 @@ std::string api(const std::string& what) { return std::string("/api/v1/repos/") 
 
 bool GiteaReleases::fetch(const std::string& path, size_t max, std::vector<release::Release>& out) {
     HttpsGet get(net::User::Updates);
-    std::string why = get.open(release::kGiteaHost, path, "application/json");
+    std::string why = get.open(release::kGiteaHost, path, "application/json", HttpsGet::kNeedFreeForAnswer);
     if (!why.empty()) {
         finish(false, why);
         return false;

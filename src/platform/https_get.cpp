@@ -7,6 +7,8 @@
 #include <ctime>
 
 #include "platform/ca_roots.h"
+#include "platform/tls_heap.h"
+#include "tls_blocklist.h"
 #include "version.h"
 
 namespace roro {
@@ -26,8 +28,8 @@ std::string whyNotConnected(NetworkClientSecure& tls, const std::string& host) {
 }
 }  // namespace
 
-std::string HttpsGet::open(const std::string& host, const std::string& path, const char* accept) {
-    std::string why = request(host, path, accept, "", kNeedFree);
+std::string HttpsGet::open(const std::string& host, const std::string& path, const char* accept, size_t needFree) {
+    std::string why = request(host, path, accept, "", needFree);
     if (!why.empty()) return why;
     if (head_.status != 200) return host + " answered " + std::to_string(head_.status) + (head_.status / 100 == 3 ? " (a redirect)" : "");
     return "";
@@ -40,7 +42,9 @@ std::string HttpsGet::openFrom(const std::string& host, const std::string& path,
 std::string HttpsGet::request(const std::string& host, const std::string& path, const char* accept, const std::string& more, size_t needFree) {
     close();
     if (time(nullptr) < kClockSetAfter) return "The clock isn't set: can't check certificates";
-    if (esp_get_free_heap_size() < needFree) return "Not enough memory for a secure connection";
+    if (net::tlsBlocked(host)) return net::tlsBlockedReason(host);
+    std::string shortfall = tlsShortfallNow(needFree);
+    if (!shortfall.empty()) return "Not enough memory for a secure connection (" + shortfall + ")";
 
     tls_.setCACert(kTrustedRootsPem);
     tls_.setTimeout(15);

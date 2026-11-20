@@ -1,6 +1,6 @@
 +++
 title = "When a connection says \"not enough memory\""
-description = "The device has about 107 KB to share, and a secure connection takes about 52 KB. How to free some, and why it happens."
+description = "The device has about 107 KB to share, and a secure connection takes about 40 KB. How to free some, and why it happens."
 weight = 8
 [extra]
 tag = "Memory"
@@ -8,7 +8,7 @@ tag = "Memory"
 
 ## What you see
 
-Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or SSH says *Not enough memory: close IRC or a Gemini page*, or IRC says *not enough memory (40 KB free, 60 KB needed): close SSH, the Scanner or the mesh*, or the Mesh App says *Waiting for memory*. Or an update check or install makes IRC disconnect for a moment.
+Opening a Gemini page fails with *not enough memory: stop IRC or retry*. Or SSH says *Not enough memory: close IRC or a Gemini page*, or IRC says *not enough memory (40 KB free, 60 needed): close SSH, the Scanner or the mesh*, or the Mesh App says *Waiting for memory*. With enough free in all, a connection may still say *the largest free block is 12 KB, 17 needed*: the memory is there, but in pieces. Or an update check or install makes IRC disconnect for a moment.
 
 ## What to do
 
@@ -39,4 +39,4 @@ Small next to a secure connection, but they add up when memory is already short:
 
 ## Why it happens
 
-The Cardputer's chip has no extra memory (no PSRAM). A secure (TLS) connection costs about **52 KB** at its peak, and IRC's own connection holds about 40 KB of the 107 KB there is. A second secure connection on top does not fit, so the firmware refuses it early instead of crashing. This is also why IRC steps aside during an update, and why the daily update check waits until IRC is not connected: see [Updates](/guide/updates/).
+The Cardputer's chip has no extra memory (no PSRAM). A secure (TLS) connection costs about **40 KB** at its peak, and IRC's own connection holds about 25 KB of the 107 KB there is, more for a moment each time a message arrives: up to 16 KB, in one piece. So a connection also needs one free block of 17 KB. When either is short, the firmware refuses early instead of crashing. This is also why IRC steps aside during an update, and why the daily update check waits until IRC is not connected: see [Updates](/guide/updates/).
