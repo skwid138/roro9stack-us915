@@ -36,7 +36,6 @@ class UpdateSource {
 namespace {
 
 constexpr uint32_t kStallMs = 10000;
-constexpr uint32_t kForceRestartMs = 90000;  // the main loop waits up to 60 s for someone typing
 constexpr size_t kChunk = 4096;
 
 class NetSource : public UpdateSource {

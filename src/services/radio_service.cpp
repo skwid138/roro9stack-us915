@@ -231,6 +231,13 @@ const char* RadioService::txResultText(TxResult r) {
     return "?";
 }
 
+bool RadioService::onMesh() const {
+    if (!(clients_ & Mesh) || !listening_ || sweeping_ || meshPaused_) return false;
+    Config c = tuned();
+    return lora::sameSettings({c.frequencyHz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, c.preamble},
+                              lora::meshSettings());
+}
+
 // Everything that would make the radio transmit comes through here (M5): checked, counted against
 // the hour, and handed to the radio task. The budget is taken now, so two calls can't both fit.
 RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, uint32_t* waitMs) {
@@ -238,12 +245,9 @@ RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, u
     if (!present_) return TxResult::NoRadio;
     if (!txAllowed_) return TxResult::NotAllowed;
     if (len == 0 || len > sizeof txBuf_) return TxResult::BadLength;
-    if (!(clients_ & Mesh) || !listening_ || sweeping_ || meshPaused_) return TxResult::NotOnMesh;
-    Config c = tuned();
-    if (!lora::sameSettings({c.frequencyHz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, c.preamble},
-                            lora::meshSettings()))
-        return TxResult::NotOnMesh;
+    if (!onMesh()) return TxResult::NotOnMesh;
     if (txPending_) return TxResult::Busy;
+    Config c = tuned();  // the mesh's: onMesh() said so
     uint32_t airtime = lora::airtimeMs(len, c.spreadingFactor, c.bandwidthKHz, c.codingRate, c.preamble);
     uint32_t now = nowMs();
     xSemaphoreTake(lock_, portMAX_DELAY);

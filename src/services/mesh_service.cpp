@@ -397,8 +397,9 @@ void MeshService::tick(uint32_t nowMs) {
             done && done->generation == generation_.load(std::memory_order_relaxed))
             applyLoaded(*done);
     }
-    // This start's advert (Q309): zero-hop, once Sending with a key and the time known.
-    if (!advertised_ && keyed_ && sending() && utc() != 0 && !radio_.meshPaused()) advertised_ = advertise(false).empty();
+    // This start's advert (Q309): zero-hop, once Sending with a key and the time known, and the radio listening
+    // on the mesh's settings: queued before that, after `mesh on`, the radio refused it and it was never sent.
+    if (!advertised_ && keyed_ && sending() && utc() != 0 && radio_.onMesh()) advertised_ = advertise(false).empty();
     readRadio();
     node_->loop();
 }

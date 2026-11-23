@@ -48,8 +48,15 @@ class HeaderReader {
 };
 
 // Trust on first use (Q71): the first certificate a host shows is kept under `key`; later ones must match.
+// At most kMaxPins are kept, the least recently used going first: each is an NVS entry in the space Wi-Fi,
+// Bluetooth's bonds and every setting share, and one per capsule ever visited filled it (review #5). Their
+// order is kPinOrder's (keys, "," between them); a pin made before it isn't in it, and stays.
 enum class Pin { First, Same, Changed };
+constexpr size_t kMaxPins = 32;
+constexpr const char* kPinOrder = "gm_pins";
 Pin checkPin(KeyValueStore& store, const std::string& key, const std::string& presented, std::string& pinned);
+// A changed certificate accepted (`gemini trust`): pinned in its place, as used now.
+void setPin(KeyValueStore& store, const std::string& key, const std::string& fingerprint);
 
 // A redirect from `url` to `meta`, after `hop` of them (Q72): where to go next, or why not.
 struct Hop {

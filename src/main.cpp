@@ -1769,6 +1769,33 @@ static void noteStableOnce(uint32_t now) {
     crash_report::noteStable(nvs);
 }
 
+// A Firmware Update takes the screen while it arrives (true then), and the device restarts into it once it's
+// installed and nobody is typing, or after UpdateService::kTypingGraceMs all the same: don't pull the rug out
+// from under someone typing. Both loops, Safe Mode's and the normal one.
+static bool updateTakeover(uint32_t now, bool typing) {
+    static int shownPercent = -1;
+    static uint32_t installedAt = 0;
+    switch (update->phase()) {
+        case UpdateService::Phase::Receiving:
+            if (update->percent() != shownPercent) {
+                shownPercent = update->percent();
+                screen.renderUpdate("Firmware update", "Receiving " + update->incomingVersion(), shownPercent);
+            }
+            return true;
+        case UpdateService::Phase::Installed:
+            if (!installedAt) installedAt = now;
+            if (!typing || now - installedAt >= UpdateService::kTypingGraceMs) {
+                screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
+                delayMs(800);
+                sys::restart();
+            }
+            return false;
+        default:
+            shownPercent = -1;
+            return false;
+    }
+}
+
 static void loopSafeMode() {
     uint32_t now = nowMs();
     serialCommands();
@@ -1778,15 +1805,8 @@ static void loopSafeMode() {
     services.tick(now);
     bus.dispatch();
     noteStableOnce(now);
-    if (update->phase() == UpdateService::Phase::Installed) {
-        screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
-        delayMs(800);
-        sys::restart();
-    }
     static uint32_t lastDraw = 0;
-    if (update->phase() == UpdateService::Phase::Receiving) {
-        screen.renderUpdate("Firmware update", "Receiving " + update->incomingVersion(), update->percent());
-    } else if (now - lastDraw > 2000 || !lastDraw) {
+    if (!updateTakeover(now, false) && (now - lastDraw > 2000 || !lastDraw)) {  // nobody types in Safe Mode
         lastDraw = now;
         bool up = wifi->state() == WifiController::State::Connected;
         screen.renderUpdate("Safe Mode", up ? "Updates: " + wifi->ip() + ":3232" : "Waiting for Wi-Fi", -1);
@@ -1877,29 +1897,10 @@ static void loopPass() {
     }
 
     // Firmware Update: its progress takes over the screen, then the device restarts when it's safe.
-    static int shownPercent = -1;
-    static uint32_t installedAt = 0;
     static bool redrawAfterUpdate = false;
-    switch (update->phase()) {
-        case UpdateService::Phase::Receiving:
-            if (update->percent() != shownPercent) {
-                shownPercent = update->percent();
-                screen.renderUpdate("Firmware update", "Receiving " + update->incomingVersion(), shownPercent);
-            }
-            redrawAfterUpdate = true;
-            return;
-        case UpdateService::Phase::Installed:
-            if (!installedAt) installedAt = now;
-            // Don't pull the rug out from under someone typing, for up to a minute.
-            if (!apps->foreground().textEntryActive() || now - installedAt >= 60000) {
-                screen.renderUpdate("Restarting", "into " + update->incomingVersion(), -1);
-                delayMs(800);
-                sys::restart();
-            }
-            break;
-        default:
-            shownPercent = -1;
-            break;
+    if (updateTakeover(now, apps->foreground().textEntryActive())) {
+        redrawAfterUpdate = true;
+        return;
     }
 
     if (power->screen() == ScreenState::Off) return;
