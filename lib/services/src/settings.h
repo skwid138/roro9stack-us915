@@ -13,7 +13,6 @@ namespace roro {
 enum class Setting : uint8_t {
     SetupDone,        // bool: first-boot wizard completed
     LongName,         // string, 1..39 bytes
-    ShortName,        // string, 1..4 bytes
     Region,           // string, a known Region ("EU868")
     RegionConfirmed,  // bool: nothing transmits until true
     Timezone,         // string, POSIX TZ

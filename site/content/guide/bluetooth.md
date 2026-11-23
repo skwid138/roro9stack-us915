@@ -21,7 +21,7 @@ Bluetooth is **off** by default. Checked with MeshCore app v1.51.1.
 
 ## Pairing the phone
 
-1. In the MeshCore app, connect by Bluetooth and pick **MeshCore-** followed by the device's **Long name** (Settings → This device).
+1. In the MeshCore app, connect by Bluetooth and pick **MeshCore-** followed by the device's **Name** (Settings → This device).
 2. The device shows **Pair with the phone** and a 6-digit PIN, in large figures. Type it on the phone, **within 30 seconds**.
 3. The app reads the device: its name, its contacts and its channels.
 

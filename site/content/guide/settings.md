@@ -16,7 +16,7 @@ Inside a group, move with the arrows. On a toggle, a choice or a slider, left an
 
 | Setting | What it is |
 |---|---|
-| **Long name**, **Short name** | The names you gave in the first-start Setup (up to 39 bytes, and up to 4 characters) |
+| **Name** | The name you gave in the first-start Setup, which other mesh users see (up to 39 bytes) |
 | **Region** | The regulatory region; EU868 |
 | **Timezone** | For the clock and the dates in file names |
 | **Sound & LED** | The beep and the flash on a [Toast](/guide/basics/) |

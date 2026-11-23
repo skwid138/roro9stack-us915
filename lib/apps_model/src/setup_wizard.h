@@ -7,18 +7,18 @@
 
 namespace roro {
 
-// The first-boot setup flow: names, Region confirmation, timezone. Nothing is saved until the
+// The first-boot setup flow: the name, Region confirmation, timezone. Nothing is saved until the
 // last step, so an interrupted setup simply starts again at the next boot.
 class SetupWizard {
    public:
-    enum class Step { Welcome, LongName, ShortName, Region, Timezone, Done };
+    enum class Step { Welcome, LongName, Region, Timezone, Done };
 
-    SetupWizard(Settings& settings, std::string defaultLongName, std::string defaultShortName);
+    SetupWizard(Settings& settings, std::string defaultLongName);
 
     Step step() const { return step_; }
     bool finished() const { return finished_; }
 
-    // Name steps edit text; Region and Timezone steps pick a choice.
+    // The name step edits text; Region and Timezone steps pick a choice.
     LineEditor& editor() { return editor_; }
     int choiceCount() const;
     std::string choiceLabel(int i) const;
@@ -38,7 +38,7 @@ class SetupWizard {
     bool finished_ = false;
     std::string error_;
     LineEditor editor_{39};
-    std::string longName_, shortName_;
+    std::string longName_;
     int region_ = 0;
     int timezone_ = 0;
 };

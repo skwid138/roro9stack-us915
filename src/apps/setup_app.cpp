@@ -10,12 +10,12 @@ namespace roro {
 using Step = SetupWizard::Step;
 
 SetupApp::SetupApp(Settings& settings, AppManager& apps)
-    : apps_(apps), wizard_(settings, identity::defaultLongName(), identity::defaultShortName()) {}
+    : apps_(apps), wizard_(settings, identity::defaultLongName()) {}
 
 bool SetupApp::onKey(const KeyEvent& e) {
     requestRedraw();
     bool choosing = wizard_.choiceCount() > 0;
-    bool typing = wizard_.step() == Step::LongName || wizard_.step() == Step::ShortName;
+    bool typing = wizard_.step() == Step::LongName;
     switch (e.key) {
         case Key::Select:
             if (choosing) wizard_.selectChoice(choices_.selected());
@@ -48,7 +48,6 @@ bool SetupApp::onKey(const KeyEvent& e) {
 void SetupApp::help(std::vector<KeyHelp>& out) const {
     switch (wizard_.step()) {
         case Step::LongName:
-        case Step::ShortName: keys::add(out, keys::kSetupText); break;
         case Step::Region:
         case Step::Timezone: keys::add(out, keys::kSetupChoice); break;
         default: keys::add(out, keys::kSetup); break;
@@ -80,24 +79,19 @@ void SetupApp::draw(Canvas& c) {
             note("Enter: continue", area.y + area.h - 14);
             break;
         case Step::LongName:
-            heading("Long name (1/4)");
+            heading("Name (1/3)");
             note("Shown to other mesh users. Up to 39 bytes.", area.y + 20);
             widgets::lineEditor(c, wizard_.editor(), {4, area.y + 50, area.w - 8, 0});
             break;
-        case Step::ShortName:
-            heading("Short name (2/4)");
-            note("Up to 4 characters, shown where space is tight.", area.y + 20);
-            widgets::lineEditor(c, wizard_.editor(), {4, area.y + 50, area.w - 8, 0});
-            break;
         case Step::Region:
-            heading("Radio region (3/4)");
+            heading("Radio region (2/3)");
             note("The radio only transmits once you confirm your region.", area.y + 18);
             widgets::list(c, choices_, {0, area.y + 48, area.w, 4 * theme::kLineHeight},
                           [this](int i) { return wizard_.choiceLabel(i); });
             note("Enter: I confirm I'm in this region", area.y + area.h - 14);
             break;
         case Step::Timezone:
-            heading("Timezone (4/4)");
+            heading("Timezone (3/3)");
             widgets::list(c, choices_, {0, area.y + 20, area.w, 4 * theme::kLineHeight},
                           [this](int i) { return wizard_.choiceLabel(i); });
             break;

@@ -30,8 +30,7 @@ struct Member {
 
 // In the order each group lists them.
 const Member kRows[] = {
-    {0, {Row::LongName, Kind::Text, "Long name"}},
-    {0, {Row::ShortName, Kind::Text, "Short name"}},
+    {0, {Row::LongName, Kind::Text, "Name"}},  // the device's, in its adverts (MeshCore has no short one)
     {0, {Row::Region, Kind::Choice, "Region"}},
     {0, {Row::Timezone, Kind::Choice, "Timezone"}},
     {0, {Row::Sound, Kind::Toggle, "Sound & LED"}},
@@ -145,7 +144,6 @@ std::string SettingsMenu::label(int i) const { return at(group_, i).label; }
 std::string SettingsMenu::value(int i) const {
     switch (row(i)) {
         case Row::LongName: return settings_.getString(Setting::LongName);
-        case Row::ShortName: return settings_.getString(Setting::ShortName);
         case Row::Region: return settings_.getString(Setting::Region);
         case Row::Timezone: {
             int c = currentChoice(i);
@@ -250,12 +248,11 @@ void SettingsMenu::adjust(int i, int direction) {
 }
 
 int SettingsMenu::maxBytes(int i) const {
-    return row(i) == Row::ShortName ? Settings::maxLength(Setting::ShortName) : row(i) == Row::LongName ? Settings::maxLength(Setting::LongName) : 0;  // the table's limits
+    return row(i) == Row::LongName ? Settings::maxLength(Setting::LongName) : 0;  // the table's limit
 }
 
 std::string SettingsMenu::setText(int i, const std::string& text) {
-    Setting s = row(i) == Row::ShortName ? Setting::ShortName : Setting::LongName;
-    if (settings_.setString(s, text)) return "";
+    if (settings_.setString(Setting::LongName, text)) return "";
     return "Must be 1 to " + std::to_string(maxBytes(i)) + " bytes";
 }
 

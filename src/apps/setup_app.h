@@ -14,7 +14,7 @@ class SetupApp : public App {
     SetupApp(Settings& settings, AppManager& apps);
     bool onKey(const KeyEvent& e) override;
     bool textEntryActive() const override {
-        return wizard_.step() == SetupWizard::Step::LongName || wizard_.step() == SetupWizard::Step::ShortName;
+        return wizard_.step() == SetupWizard::Step::LongName;
     }
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;

@@ -80,16 +80,6 @@ void test_dim_timeout_must_stay_below_off_timeout() {
     TEST_ASSERT_TRUE(s.setInt(Setting::DimTimeoutS, 90));
 }
 
-void test_short_name_is_one_to_four_bytes() {
-    MemoryStore store;
-    EventBus bus;
-    Settings s(store, bus);
-    s.load();
-    TEST_ASSERT_FALSE(s.setString(Setting::ShortName, ""));
-    TEST_ASSERT_FALSE(s.setString(Setting::ShortName, "ROROX"));
-    TEST_ASSERT_TRUE(s.setString(Setting::ShortName, "RORO"));
-}
-
 void test_long_name_is_limited_to_39_bytes() {
     MemoryStore store;
     EventBus bus;
@@ -340,14 +330,14 @@ void test_several_strings_are_set_together_or_not_at_all() {
 }
 
 void test_a_strings_length_comes_from_the_table() {
-    TEST_ASSERT_EQUAL(4, Settings::maxLength(Setting::ShortName));
+    TEST_ASSERT_EQUAL(8, Settings::maxLength(Setting::Region));
     TEST_ASSERT_EQUAL(39, Settings::maxLength(Setting::LongName));
     TEST_ASSERT_EQUAL(0, Settings::maxLength(Setting::Brightness));  // not a string
 }
 
 void test_every_setting_keeps_its_storage_key() {
     const char* const keys[] = {
-        "setup_done", "long_name", "short_name", "region", "region_ok", "timezone", "brightness",
+        "setup_done", "long_name", "region", "region_ok", "timezone", "brightness",
         "dim_s", "off_s", "sound", "probe_mac_raw", "wifi_on", "gnss_on", "coord_dms", "lora_preset",
         "dns1", "dns2", "dns_always", "ntp1", "ntp2", "gnss_quiet", "check_updates", "debug_on",
         "debug_token", "help_told", "vpn_config", "vpn_auto", "ssh_hosts", "ssh_known", "ssh_key",
@@ -374,7 +364,6 @@ int main() {
     RUN_TEST(test_out_of_range_values_are_rejected_and_not_stored);
     RUN_TEST(test_corrupt_stored_value_falls_back_to_default);
     RUN_TEST(test_dim_timeout_must_stay_below_off_timeout);
-    RUN_TEST(test_short_name_is_one_to_four_bytes);
     RUN_TEST(test_long_name_is_limited_to_39_bytes);
     RUN_TEST(test_only_known_regions_are_accepted);
     RUN_TEST(test_type_mismatch_is_rejected);

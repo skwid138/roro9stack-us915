@@ -6,14 +6,11 @@ set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/components)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
-# Given to every file. MeshCore's tables (lib/meshcore_upstream): 24 nodes in RAM (M4, Q297, Q313), Public
-# and 7 more channels (Q298), one connection (room-server logins); they change its classes' layout: the
-# same everywhere, the host tests' included (platformio.ini).
+# Given to every file: WireGuard's source addresses, and MeshCore's table sizes, from their one header
+# (lib/mesh/src/mesh_tables.h), as the host tests are (platformio.ini).
 set(definitions
-    CONFIG_WIREGUARD_MAX_SRC_IPS=4
-    MAX_CONTACTS=24
-    MAX_GROUP_CHANNELS=8
-    MAX_CONNECTIONS=1)
+    CONFIG_WIREGUARD_MAX_SRC_IPS=4)
+idf_build_set_property(COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/../lib/mesh/src/mesh_tables.h" APPEND)
 # The kind of build (idf/build.sh): a release may only transmit 10% of the time, any other cap doesn't
 # compile (lib/lora/src/airtime_cap.h, M5, Q305); airtime-test, development only, caps it at 0.1% of the
 # hour (3.6 s) to see the cap reached in a few packets, into a dummy load, through attenuators or in a

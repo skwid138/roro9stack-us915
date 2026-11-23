@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mesh_tables.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -20,7 +21,7 @@ struct ChannelSpec {
     static constexpr const char* kPublicName = "Public";
 };
 
-constexpr size_t kMaxChannels = 8;  // Public and 7 more: MAX_GROUP_CHANNELS (platformio.ini)
+constexpr size_t kMaxChannels = MAX_GROUP_CHANNELS;  // Public and 7 more (mesh_tables.h)
 constexpr size_t kMaxChannelName = 31;
 
 ChannelSpec publicChannel();
