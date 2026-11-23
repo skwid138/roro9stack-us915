@@ -80,7 +80,7 @@ void FirmwarePage::openRelease(const release::Release& r) {
 bool FirmwarePage::installable(std::string& why) const {
     std::string running = update_.runningVersion();
     if (!shown_.usable()) why = "Nothing to install in it";
-    else if (!release::versionNewer(shown_.tag, running) && !versionOlder(shown_.tag, running)) why = "That's the version running";
+    else if (release::isRunning(shown_.tag, running)) why = "That's the version running";
     else if (wifi_.state() != WifiController::State::Connected) why = "Not connected to Wi-Fi";
     else return true;
     return false;
@@ -184,7 +184,7 @@ void FirmwarePage::drawRelease(Canvas& c) {
     const auto& area = theme::kContent;
     std::string running = update_.runningVersion();
     std::vector<std::string> lines;
-    lines.push_back(shown_.tag + (shown_.tag == running ? " (running)" : ""));
+    lines.push_back(shown_.tag + (release::isRunning(shown_.tag, running) ? " (running)" : ""));
     lines.push_back("Published " + shown_.date() + ", " + formatBytes(shown_.otaSize));
     if (versionOlder(shown_.tag, running)) lines.push_back("Older than what's running");
     auto measure = widgets::bodyMeasure(c);
@@ -226,7 +226,7 @@ void FirmwarePage::drawOlder(Canvas& c) {
         c, older_, {area.x, area.y, area.w, area.h - 11},
         [&](int i) {
             const auto& r = olderReleases_[i];
-            return r.tag + (r.tag == running ? "  (running)" : release::versionNewer(r.tag, running) ? "  (new)" : "");
+            return r.tag + (release::isRunning(r.tag, running) ? "  (running)" : release::versionNewer(r.tag, running) ? "  (new)" : "");
         },
         [&](int i) { return olderReleases_[i].date(); });
 }

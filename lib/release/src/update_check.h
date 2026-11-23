@@ -14,6 +14,11 @@ constexpr const char* kGiteaRepo = "twisla/roro9stack";
 
 inline bool versionNewer(const std::string& a, const std::string& b) { return versionOlder(b, a); }
 
+// Is `tag` the version running? Exactly: a build after a release (v0.30.0-12-gabc1234) isn't that release,
+// and going back to it from one is an install like any other (architecture review #3: the Firmware page
+// had two answers).
+inline bool isRunning(const std::string& tag, const std::string& running) { return tag == running; }
+
 // Is `release` a newer one than what runs?
 inline bool isNewer(const Release& release, const std::string& running) {
     return release.usable() && versionNewer(release.tag, running);
