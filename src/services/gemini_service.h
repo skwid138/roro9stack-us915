@@ -9,6 +9,7 @@
 #include "platform/console.h"
 #include "event_bus.h"
 #include "fetch_rules.h"
+#include "start_page.h"
 #include "gemini_response.h"
 #include "key_value_store.h"
 #include "services/clock_service.h"
