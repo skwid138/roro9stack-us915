@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "services/scp_service.h"
 #include "part_file.h"
 #include "platform/sd_card_port.h"
@@ -41,7 +42,8 @@ struct ScpService::Job {
 std::string ScpService::start(const term::ScpArgs& args, bool sshOpen) {
     if (busy_) return "A copy is running: `cancel` stops it";
     if (sshOpen) return "An SSH session is open: close it first, there isn't memory for both";
-    if (std::string why = net::roomBesideIrc(sys::freeHeap(), kNeedFree, ircConnected && ircConnected()); !why.empty()) return why;
+    if (std::string why = net::roomBesideIrc(sys::freeHeap(), kNeedFree, ircConnected && ircConnected(),
+                                                  memory::advice(memory::holders(), memory::Scp)); !why.empty()) return why;
     std::string key = settings_.getString(Setting::SshKey);
     if (!args.upload) {
         if (std::string why = files_.whyReadOnly(args.local, false); !why.empty()) return why;

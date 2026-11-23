@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "services/companion_service.h"
 
 
@@ -66,7 +67,8 @@ void CompanionService::start() {
     }
     uint32_t free = sys::freeHeap();
     if (free < kStartFloor) {
-        startError_ = "not enough memory (" + std::to_string(free / 1024) + " KB free)";
+        startError_ = memory::refusal(std::to_string(free / 1024) + " KB free, " + std::to_string(kStartFloor / 1024) + " needed",
+                                      memory::holders(), memory::Bluetooth);
         console.printf("bluetooth: not started, %s\n", startError_.c_str());
         return;
     }

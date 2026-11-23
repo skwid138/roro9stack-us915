@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "services/net_tools.h"
 
 
@@ -242,7 +243,7 @@ void NetTools::Job::runLookup() {
 void NetTools::Job::runTls() {
     if (net::tlsBlocked(port.host)) return (void)console.printf("tls: %s\n", net::tlsBlockedReason(port.host).c_str());
     std::string shortfall = tlsShortfallNow(kTlsNeedsFree);
-    if (!shortfall.empty()) return (void)console.printf("tls: not enough memory (%s): close IRC or a Gemini page\n", shortfall.c_str());
+    if (!shortfall.empty()) return (void)console.printf("tls: %s\n", memory::refusal(shortfall, memory::holders()).c_str());
     net::TlsClient tls;
     tls.setInsecure();
     uint32_t started = nowMs();

@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "app_keys.h"
 #include "storage_app.h"
 
@@ -530,8 +531,15 @@ void StorageApp::draw(Canvas& c) {
             c.drawString("Not enough memory", 4, area.y + 4);
             c.setFont(&fonts::body);
             c.setTextColor(theme::kMuted);
-            c.drawString("Close what's running (IRC, a page", 4, area.y + 22);
-            c.drawString("in Gemini) and open Storage again.", 4, area.y + 22 + theme::kLineHeight);
+            {
+        std::string why = memory::advice(memory::holders());
+        why = why.empty() ? "Try again in a moment." : std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])))) + why.substr(1) + ", then open Storage again.";
+        int y = area.y + 22;
+        for (const std::string& line : wrapText(why, area.w - 8, widgets::bodyMeasure(c))) {
+            c.drawString(line.c_str(), 4, y);
+            y += theme::kLineHeight;
+        }
+    }
             return;
         case View::Maintenance: maintenance_.draw(c); return;
         case View::Share: drawShare(c); return;

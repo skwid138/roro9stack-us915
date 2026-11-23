@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "irc_service.h"
 
 
@@ -273,7 +274,7 @@ void IrcService::loop() {
                 // A secure connection peaks at 52 KB. Under an open SSH session there isn't that much, and
                 // trying anyway takes the heap down to nothing (seen on the device, issue #2).
                 std::string shortfall = tlsShortfallNow(kNeedFree);
-                if (!shortfall.empty()) scheduleRetry("not enough memory (" + shortfall + "): close SSH, the Scanner or the mesh");
+                if (!shortfall.empty()) scheduleRetry(memory::refusal(shortfall, memory::holders(), memory::Irc));
                 else if (!open()) scheduleRetry("could not connect to " + draftConfig().host);
             }
         } else if (!conn_->connected()) {

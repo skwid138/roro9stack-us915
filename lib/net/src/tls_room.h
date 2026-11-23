@@ -20,7 +20,7 @@ std::string tlsShortfall(size_t freeBytes, size_t largestBlock, size_t needFree)
 constexpr size_t needBesideIrc(size_t need, bool ircConnected) { return need + (ircConnected ? kTlsRecordBlock : 0); }
 
 // "" when `freeBytes` reaches needBesideIrc(); otherwise why not, and what to close: IRC alone when it
-// would be enough without it.
-std::string roomBesideIrc(size_t freeBytes, size_t need, bool ircConnected);
+// would be enough without it, otherwise `advice` (memory::advice(): what holds the memory now).
+std::string roomBesideIrc(size_t freeBytes, size_t need, bool ircConnected, const std::string& advice);
 
 }  // namespace roro::net

@@ -63,6 +63,7 @@
 #include "services/power_service.h"
 #include "services/lora_capture_service.h"
 #include "services/noise_test.h"
+#include "platform/memory_holders.h"
 #include "services/radio_service.h"
 #include "services/mesh_service.h"
 #include "services/companion_service.h"
@@ -118,6 +119,7 @@ static uint32_t pinHidden = 0;  // the PIN whose dialog was put away
 static uint32_t pinShown = 0;   // the one the dialog shows
 static NoiseTest* noiseTest;
 static GeminiService* geminiService;
+static GeminiApp* geminiApp;
 static SavedNetworks* savedNetworks;
 static WifiService* wifi;
 static IrcService* irc;
@@ -205,6 +207,19 @@ static bool ircConnected() {
     auto s = irc->status();
     return s == IrcService::Status::Connecting || s == IrcService::Status::Registering || s == IrcService::Status::Online;
 }
+// What holds much memory now (memory::Holder), for what a refusal advises (memory::advice).
+static uint16_t memoryHolders() {
+    uint16_t h = 0;
+    if (companionService && companionService->on()) h |= memory::Bluetooth;
+    if (sshService && sshService->state() != SshService::State::Idle && sshService->state() != SshService::State::Ended)
+        h |= memory::Ssh;
+    if (scpService && scpService->busy()) h |= memory::Scp;
+    if (ircConnected()) h |= memory::Irc;
+    if ((geminiService && geminiService->busy()) || (geminiApp && geminiApp->pageBytes() >= 4096)) h |= memory::Gemini;
+    if (radioService && radioService->listening() && radioService->ringSize() == lora::kScannerRing) h |= memory::Scanner;
+    if (meshService && meshService->running()) h |= memory::Mesh;
+    return h;
+}
 static void shellRun(const std::string& line);
 static ShellApp::Target shellProbe(const std::string& path);
 static std::vector<std::string> shellList(const std::string& folder, const std::string& prefix, bool& more);
@@ -243,6 +258,7 @@ void setup() {
     update->enableDailyCheck();
     update->holdMemory = [](bool hold) { irc->holdForUpdate(hold); };  // see UpdateService::holdMemory
     update->ircConnected = ircConnected;  // see UpdateService::ircConnected
+    memory::holdersNow = memoryHolders;  // what refusals name (memory_room.h)
     irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
     files::inUse().addRule(ircLogsInUse);
     statusLed = new StatusLed(*power);
@@ -297,7 +313,8 @@ void setup() {
     apps->registerApp({"gnss", "GNSS", false, new GnssApp(*gnssService, settings, *storageService), icons::gnss, "radio"});
     apps->registerApp({"irc", "IRC", false, new IrcApp(*irc, *clockService, bus), icons::irc, "network"});
     apps->registerApp({"ssh", "SSH", false, sshApp, icons::ssh, "network"});
-    apps->registerApp({"gemini", "Gemini", false, new GeminiApp(*geminiService), icons::gemini, "network"});
+    geminiApp = new GeminiApp(*geminiService);
+    apps->registerApp({"gemini", "Gemini", false, geminiApp, icons::gemini, "network"});
     apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools, "network"});
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes, "local"});
     apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage, "local"});

@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "update_service.h"
 #include "platform/counted_client.h"
 
@@ -201,7 +202,7 @@ void UpdateService::tick(uint32_t nowMs) {
     if (request_ != Request::None && !spawn()) {
         Request r = request_;
         request_ = Request::None;
-        gitea_.fail("Not enough memory: close a Gemini page");
+        gitea_.fail(memory::refusal("", memory::holders()));
         if (r == Request::Install) notify("Update refused: not enough memory", NotificationLevel::Warning);
     }
     if (!probation_) return;
@@ -349,9 +350,8 @@ void UpdateService::serve() {
     if (r != Request::BackgroundCheck && r != Request::None) {
         size_t need = r == Request::Install ? HttpsGet::kNeedFree : HttpsGet::kNeedFreeForAnswer;
         if (!makeRoom(need)) {
-            // IRC has stepped aside by now, but its Buffers stay: what is left to free is a Gemini page, or IRC.
-            std::string shortfall = tlsShortfallNow(need);
-            gitea_.fail("Not enough memory" + (shortfall.empty() ? "" : " (" + shortfall + ")") + ": close a Gemini page or stop IRC");
+            // IRC has stepped aside by now, but its Buffers stay: what holds the rest is named (memory::advice).
+            gitea_.fail(memory::refusal(tlsShortfallNow(need), memory::holders()));
             if (r == Request::Install) notify("Update refused: not enough memory", NotificationLevel::Warning);
             r = Request::None;
         }

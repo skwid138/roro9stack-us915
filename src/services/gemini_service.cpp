@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "services/gemini_service.h"
 
 #include "platform/tls.h"
@@ -402,7 +403,7 @@ void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, b
         std::string shortfall = tlsShortfallNow(kStartFloor);
         if (!shortfall.empty()) {
             page.outcome = GeminiPage::Outcome::Failed;
-            page.error = "Not enough memory (" + shortfall + "): stop IRC or retry";
+            page.error = memory::refusal(shortfall, memory::holders(), memory::Gemini);
             break;
         }
         fetchOne(url, page, loadIntoRam, slot);
@@ -459,7 +460,8 @@ void GeminiService::openSaved(const std::string& path, GeminiPage& page) {
     loadFromCard(page, esp_get_free_heap_size(), path);
     // Not a blank page with no reason when memory is short (review #5): say so.
     if (page.totalLines > 0 && page.text.lineCount() == 0) {
-        page.error = "Not enough memory to open it: close IRC or Bluetooth, and try again";
+        std::string why = memory::advice(memory::holders(), memory::Gemini);
+        page.error = "Not enough memory to open it: " + (why.empty() ? std::string("try again in a moment") : why + ", and try again");
         return;
     }
     page.outcome = GeminiPage::Outcome::Ok;

@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "app_keys.h"
 #include "note_editor.h"
 
@@ -107,7 +108,10 @@ namespace {
 // One block the size of the window, and something left: without it, nothing is opened. Free
 // memory in total isn't the measure: with IRC connected the largest free block is about 31 KB.
 constexpr size_t kRoomWanted = NoteText::kMaxBytes + 8 * 1024;
-const char* const kNoRoom = "Not enough memory to edit: close IRC or a Gemini page";
+std::string noRoom() {
+    std::string why = memory::advice(memory::holders());
+    return "Not enough memory to edit" + (why.empty() ? std::string(": try again in a moment") : ": " + why);
+}
 
 // On the storage task. Reads a file of up to `limit` bytes into a string; false if it can't be
 // read whole.
@@ -133,7 +137,7 @@ void NoteEditor::say(const std::string& text) {
 
 std::string NoteEditor::open(const std::string& path) {
     close();
-    if (sys::largestBlock() < kRoomWanted) return kNoRoom;
+    if (sys::largestBlock() < kRoomWanted) return noRoom();
     card_ = std::make_shared<Card>(storage_);
     doc_.reset(new NoteDocument(*card_, kCols, kRows));
     std::string left, why, told;
@@ -181,7 +185,7 @@ std::string NoteEditor::open(const std::string& path) {
 
 std::string NoteEditor::openNew(const std::string& folder) {
     close();
-    if (sys::largestBlock() < kRoomWanted) return kNoRoom;
+    if (sys::largestBlock() < kRoomWanted) return noRoom();
     card_ = std::make_shared<Card>(storage_);
     doc_.reset(new NoteDocument(*card_, kCols, kRows));
     path_.clear();
