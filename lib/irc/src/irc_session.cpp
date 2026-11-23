@@ -99,8 +99,20 @@ void IrcSession::add(int b, IrcLine::Kind kind, const std::string& nick, const s
     IrcBuffer& buf = buffers_[b];
     revision_++;
     IrcLine line{utc, kind, nick, text};
-    buf.lines.push_back(line);
-    if (buf.lines.size() > kLinesPerBuffer) buf.lines.pop_front();
+    lineBytes_ += lineBytes(line);
+    buf.lines.push_back(line);  // and to the Log, below
+    if (buf.lines.size() > kLinesPerBuffer) {
+        lineBytes_ -= lineBytes(buf.lines.front());
+        buf.lines.pop_front();
+    }
+    while (lineBytes_ > kMaxLineBytes) {
+        IrcBuffer* most = nullptr;
+        for (IrcBuffer& candidate : buffers_)
+            if (!most || candidate.lines.size() > most->lines.size()) most = &candidate;
+        if (!most || most->lines.size() <= 1) break;  // one line each: they stay
+        lineBytes_ -= lineBytes(most->lines.front());
+        most->lines.pop_front();
+    }
     effects_.logs.push_back({buf.name, line});
 
     bool fromOthers = kind == IrcLine::Kind::Message || kind == IrcLine::Kind::Action || kind == IrcLine::Kind::Notice;

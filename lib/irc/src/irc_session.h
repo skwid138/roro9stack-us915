@@ -51,6 +51,12 @@ class IrcSession {
    public:
     static constexpr size_t kLinesPerBuffer = 50;
     static constexpr int kMaxBuffers = 12;
+    // All Buffers' lines together, at most (re-check item 7): 50 lines in each of 12 Buffers, of up to 512 bytes,
+    // could take far more than the 28 KB IRC holds online. Past it, the Buffer with the most lines loses its
+    // oldest, so a busy channel can't push a quiet one's out. The full history is in the Logs.
+    static constexpr size_t kMaxLineBytes = 12 * 1024;
+    static size_t lineBytes(const IrcLine& l) { return sizeof(IrcLine) + l.nick.size() + l.text.size(); }
+    size_t lineBytesHeld() const { return lineBytes_; }
 
     explicit IrcSession(const IrcConfig& config);
 
@@ -96,6 +102,7 @@ class IrcSession {
 
     const IrcConfig& config_;
     std::vector<IrcBuffer> buffers_;
+    size_t lineBytes_ = 0;  // lineBytes() of every Buffer's lines
     std::string nick_;
     bool registered_ = false;
     bool quit_ = false;
