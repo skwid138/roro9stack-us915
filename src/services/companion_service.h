@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "companion.h"
+#include "slot_map.h"
 #include "platform/ble_link.h"
 #include "service.h"
 #include "services/battery_service.h"
@@ -112,7 +113,9 @@ class CompanionService : public Service, private companion::Device, private comp
         companion::Companion companion;
         std::deque<std::vector<uint8_t>> out;
         std::deque<Pending> pending;
+        companion::SlotMap slots;  // the app's channel slots
     };
+    companion::SlotMap& slots();  // bound to the device's channels as they are now
     std::unique_ptr<Session> session_;
 };
 

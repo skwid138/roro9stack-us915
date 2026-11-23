@@ -127,4 +127,41 @@ std::string channelFileName(const ChannelSpec& channel) {
     return base + "-" + hash + ".log";
 }
 
+namespace {
+bool refuse(std::string* why, const std::string& text) {
+    if (why) *why = text;
+    return false;
+}
+bool nameTaken(const std::vector<ChannelSpec>& list, const std::string& name, size_t except, std::string* why) {
+    for (size_t i = 0; i < list.size(); ++i)
+        if (i != except && list[i].name == name) return !refuse(why, "there is already a channel " + name);
+    return false;
+}
+}  // namespace
+
+bool addChannel(std::vector<ChannelSpec>& list, const ChannelSpec& channel, std::string* why) {
+    if (nameTaken(list, channel.name, list.size(), why)) return false;
+    if (list.size() >= kMaxChannels) return refuse(why, "8 channels at most, Public included");
+    list.push_back(channel);
+    return true;
+}
+
+bool removeChannel(std::vector<ChannelSpec>& list, const std::string& name, std::string* why) {
+    if (name == ChannelSpec::kPublicName) return refuse(why, "Public stays");
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].name == name) {
+            list.erase(list.begin() + static_cast<long>(i));
+            return true;
+        }
+    return refuse(why, "there is no channel " + name);
+}
+
+bool replaceChannel(std::vector<ChannelSpec>& list, size_t index, const ChannelSpec& channel, std::string* why) {
+    if (index >= list.size()) return refuse(why, "there is no channel there");
+    if ((index == 0) != channel.isPublic()) return refuse(why, "Public stays first");
+    if (nameTaken(list, channel.name, index, why)) return false;
+    list[index] = channel;
+    return true;
+}
+
 }  // namespace roro::mesh

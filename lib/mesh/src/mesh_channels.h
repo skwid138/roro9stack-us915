@@ -38,6 +38,13 @@ uint8_t channelHash(const uint8_t secret[16]);
 bool parseChannelList(const std::string& text, std::vector<ChannelSpec>& out, std::string* why = nullptr);
 std::string formatChannelList(const std::vector<ChannelSpec>& channels);
 
+// Editing the list (re-check of 2026-11-19, item 10): the only place that knows Public stays first, names are
+// unique and kMaxChannels is the most. The Mesh App, the console and the companion app all edit through these.
+// False, with why, and the list as it was, when the edit can't be made.
+bool addChannel(std::vector<ChannelSpec>& list, const ChannelSpec& channel, std::string* why = nullptr);
+bool removeChannel(std::vector<ChannelSpec>& list, const std::string& name, std::string* why = nullptr);
+bool replaceChannel(std::vector<ChannelSpec>& list, size_t index, const ChannelSpec& channel, std::string* why = nullptr);
+
 // The file a channel's history goes in, under /mesh/: lower case letters, digits and '-' from its
 // name, then its hash, so two names that tidy the same don't share a file ("public-11.log").
 std::string channelFileName(const ChannelSpec& channel);
