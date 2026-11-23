@@ -19,6 +19,8 @@
 #include "version.h"
 #include "platform/clock.h"
 #include "platform/card.h"
+#include "platform/sd_card_port.h"
+#include "part_file.h"
 
 namespace roro {
 
@@ -288,24 +290,18 @@ void DebugConsole::get(net::TcpClient& client, const std::string& path) {
     if (!ran) client.print("get: error no SD card\n");
 }
 
-// The same checks as `sd put` over serial (FileReceiver), but TCP does the flow control, so the
-// file is written in one job with the file kept open.
+// The same transfer as `sd put` over serial (FileReceiver), but TCP does the flow control, so the
+// file is written in one job. The card's side is lib/files' PartFile, as for every file put on the card.
 void DebugConsole::put(net::TcpClient& client, const std::string& args) {
     FileReceiver r;
     std::string error = r.begin(args, nowMs());
-    StorageState card = storage_.state();
-    if (error.empty() && !card.present) error = "no SD card";
-    if (error.empty() && card.totalBytes - card.usedBytes < r.size() + 64 * 1024) error = "not enough space";
+    if (error.empty() && !storage_.state().present) error = "no SD card";
     if (!error.empty()) return (void)client.printf("put: error %s\n", error.c_str());
 
     bool ran = onStorage([&]() {
-        std::string part = r.partPath();
-        for (size_t slash = part.find('/', 1); slash != std::string::npos; slash = part.find('/', slash + 1)) {
-            std::string dir = part.substr(0, slash);
-            if (!card::exists(dir.c_str())) card::mkdir(dir.c_str());
-        }
-        File f = card::open(part.c_str(), "w");
-        if (!f) return (void)client.print("put: error card not writable\n");
+        SdCardPort port;
+        files::PartFile part(port, r.path(), r.size());
+        if (std::string why = part.begin(); !why.empty()) return (void)client.printf("put: error %s\n", why.c_str());
         client.printf("put: ready %u\n", (unsigned)r.size());
         uint8_t buf[1024];
         using S = FileReceiver::State;
@@ -313,35 +309,16 @@ void DebugConsole::put(net::TcpClient& client, const std::string& args) {
             if (r.state() == S::Writing) {
                 const auto& c = r.chunk();
                 uint32_t t0 = nowMs();
-                bool ok = f.write(c.data(), c.size()) == c.size();
-                uint32_t took = nowMs() - t0;
-                // Why (#21): the SD driver's error for the failed write, and how long it took, which tells
-                // a busy timeout from a refusal.
+                bool ok = part.append(c.data(), c.size());
                 if (!ok) {
+                    // Why (#21): the SD driver's error, and how long it took, which tells a busy timeout from a refusal.
                     card::Faults sd = card::faults();
-                    console.printf("put: write failed at %u after %u ms: SD driver error 0x%X (%u so far)\n",
-                                   (unsigned)r.received(), (unsigned)took, (unsigned)sd.lastError, (unsigned)sd.count);
+                    console.printf("put: write failed at %u after %u ms: SD driver error 0x%X (%u so far)%s\n", (unsigned)r.received(),
+                                   (unsigned)(nowMs() - t0), (unsigned)sd.lastError, (unsigned)sd.count,
+                                   part.lost() ? ", and the card lost bytes written before" : "");
+                    if (part.lost()) r.cardLost();
                 }
-                // A card can fail one write and take the next. FATFS keeps a failed file in error,
-                // so: close, cut back to the last good byte, reopen, try again. Earlier chunks may
-                // have been lost with the write buffer (M3: 3 KB came back as zeros): never extend
-                // the file to cover them; give up instead, as the sender can't resend them.
-                for (int retry = 1; !ok && retry <= 3; retry++) {
-                    console.printf("put: write failed at %u, retry %d\n", (unsigned)r.received(), retry);
-                    f.close();
-                    delayMs(50 * retry);
-                    f = card::open(part.c_str(), "r");
-                    size_t onCard = f ? f.size() : 0;
-                    if (f) f.close();
-                    if (onCard < r.received()) {
-                        console.printf("put: the card lost %u B written before\n", (unsigned)(r.received() - onCard));
-                        break;
-                    }
-                    truncate(("/sd" + part).c_str(), r.received());
-                    f = card::open(part.c_str(), "a");
-                    ok = f && f.size() == r.received() && f.write(c.data(), c.size()) == c.size();
-                }
-                r.chunkWritten(ok, nowMs());
+                if (r.state() == S::Writing) r.chunkWritten(ok, nowMs());
                 continue;
             }
             int n = client.read(buf, std::min(sizeof buf, r.wanted()));
@@ -352,25 +329,18 @@ void DebugConsole::put(net::TcpClient& client, const std::string& args) {
                 r.tick(nowMs());
             }
         }
-        f.close();
         if (r.state() == S::Verifying) {  // read it back: the received checksum doesn't cover the card
-            Sha256 sha;
-            uint32_t onCard = 0;
-            f = card::open(part.c_str(), "r");
-            bool opened = static_cast<bool>(f);
-            for (int n; f && (n = f.read(buf, sizeof buf)) > 0; onCard += n) sha.update(buf, n);
-            if (f) f.close();
-            uint8_t digest[32];
-            sha.finish(digest);
-            r.cardChecked(onCard, opened ? digest : nullptr, nowMs());
+            part.check(r.expectedSha());
+            r.cardChecked(part.readBack(), part.digest(), nowMs());
         }
         if (r.state() == S::Finishing) {
-            if (card::exists(r.path().c_str())) card::remove(r.path().c_str());
-            r.finished(card::rename(part.c_str(), r.path().c_str()));
+            std::string why = part.place();
+            if (!why.empty()) console.printf("put: %s\n", why.c_str());
+            r.finished(why.empty());
         }
         if (r.state() == S::Done) client.printf("put: done %s %u B\n", r.path().c_str(), (unsigned)r.size());
         else {
-            if (!r.partIsWhole()) card::remove(part.c_str());  // a checked copy whose rename failed is kept
+            part.abandon();  // a checked copy whose rename failed is kept
             client.printf("put: error %s\n", r.error().empty() ? "connection lost" : r.error().c_str());
             // The rest of the file is still on its way: never read it as commands.
             client.flush();

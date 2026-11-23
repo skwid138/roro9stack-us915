@@ -61,6 +61,7 @@ class FileReceiver {
     uint32_t size() const { return size_; }
     uint32_t received() const { return received_; }
     const std::string& error() const { return error_; }
+    const uint8_t* expectedSha() const { return expected_; }  // the sender's SHA-256
     // Failed once the card's copy was checked (the rename refused, or never answered): the old
     // file may be gone already, and partPath() holds the new one whole. It is kept, not removed.
     bool partIsWhole() const { return state_ == State::Failed && checked_; }

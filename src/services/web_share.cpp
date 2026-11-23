@@ -12,6 +12,8 @@
 #include "services/web_share_page.h"
 #include "platform/clock.h"
 #include "platform/card.h"
+#include "part_file.h"
+#include "platform/sd_card_port.h"
 
 namespace roro {
 
@@ -152,8 +154,16 @@ esp_err_t download(httpd_req_t* req) {
     return ESP_FAIL;  // closes the connection: the browser sees a download cut short, not a whole file
 }
 
+// The file arriving, on the card's side (lib/files' PartFile, as for every file put on the card). Used in
+// storage jobs only: its file is opened and closed on the storage task.
+struct Incoming {
+    SdCardPort port;
+    files::PartFile part;
+    Incoming(const std::string& path, uint32_t size) : part(port, path, size) {}
+};
+
 // The file arrives as the request's body and goes to the card a piece at a time, under a
-// temporary name: the real one only ever holds a whole file.
+// temporary name: the real one only ever holds a whole file, read back first.
 esp_err_t upload(httpd_req_t* req) {
     std::string path;
     if (!allowed(req) || !pathOf(req, path)) return ESP_OK;
@@ -162,12 +172,12 @@ esp_err_t upload(httpd_req_t* req) {
     bool mayReplace = files::queryParam(queryOf(req), "replace", replace) && replace == "1";
     std::string name = files::baseName(path), why = name.empty() ? "No name" : files::checkName(name);
     if (!why.empty()) return reply(req, "400 Bad Request", why);
-    std::string part = path + ".part";
-    auto file = std::make_shared<File>();
+    size_t total = req->content_len;
+    auto in = std::make_shared<Incoming>(path, static_cast<uint32_t>(total));
+    std::string part = in->part.partPath();
     std::unique_ptr<char[]> piece(new (std::nothrow) char[kPiece]);
     if (!piece) return reply(req, "503 Service Unavailable", "Not enough memory");
     const char* status = nullptr;
-    size_t total = req->content_len;
     bool ran = share.storage().runAndWait([&]() {
         File parent = card::open(files::parentOf(path).c_str());
         bool folder = parent && parent.isDirectory();
@@ -193,14 +203,11 @@ esp_err_t upload(httpd_req_t* req) {
                 return;
             }
         }
-        StorageState state = share.storage().state();
-        if (state.totalBytes - state.usedBytes < static_cast<uint64_t>(total) + 65536) {
+        std::string refused = in->part.begin();  // room for it, and an empty .part
+        if (refused == "not enough space") {
             status = "507 Insufficient Storage";
             why = "Not enough room on the card";
-            return;
-        }
-        *file = card::open(part.c_str(), "w");
-        if (!*file) {
+        } else if (!refused.empty()) {
             status = "500 Internal Server Error";
             why = "The card refused to make the file";
         }
@@ -216,27 +223,21 @@ esp_err_t upload(httpd_req_t* req) {
         if (n == HTTPD_SOCK_ERR_TIMEOUT && ++idle < 3) continue;
         if (n <= 0) break;
         idle = 0;
-        if (!share.storage().runAndWait([&]() { wrote = file->write(reinterpret_cast<const uint8_t*>(piece.get()), static_cast<size_t>(n)) == static_cast<size_t>(n); })) wrote = false;
+        if (!share.storage().runAndWait([&]() { wrote = in->part.append(reinterpret_cast<const uint8_t*>(piece.get()), static_cast<size_t>(n)); })) wrote = false;
         got += static_cast<size_t>(n);
         share.counted(static_cast<uint32_t>(n), 0);
     }
-    bool whole = wrote && got == total, placed = false;
+    bool whole = wrote && got == total, placed = false, closed = true;
     size_t onCard = 0;
-    bool closed = share.storage().runAndWait([&]() {
-        file->close();
-        // close() flushes the last piece and doesn't say whether the card took it: the size does.
+    // Read back a slice a wait: a whole large file at once would outlast the wait for the storage task.
+    for (bool done = !whole; closed && !done;) closed = share.storage().runAndWait([&]() { done = in->part.checkSome(32 * 1024); });
+    if (closed) closed = share.storage().runAndWait([&]() {
         if (whole) {
-            File check = card::open(part.c_str(), "r");
-            onCard = check ? check.size() : 0;
-            if (check) check.close();
-            whole = onCard == got;
+            whole = in->part.checkResult(nullptr).empty();
+            onCard = in->part.readBack();
         }
-        if (whole) {
-            if (card::exists(path.c_str())) card::remove(path.c_str());
-            placed = card::rename(part.c_str(), path.c_str());
-        }
-        // A whole copy whose rename failed is kept: the file it replaces may be gone already.
-        if (!whole) card::remove(part.c_str());
+        if (whole) placed = in->part.place().empty();
+        in->part.abandon();  // the .part goes, unless it was checked whole (its rename failed: the file it replaces may be gone)
     });
     if (placed) {
         share.note("received", path);
@@ -245,10 +246,7 @@ esp_err_t upload(httpd_req_t* req) {
     // Not run: nothing was closed, measured or renamed. The card's task closes it and removes the
     // .part when it can: a File is never closed on this task.
     if (!closed) {
-        share.storage().runJob([file, part]() {
-            file->close();
-            card::remove(part.c_str());
-        });
+        share.storage().runJob([in]() { in->part.abandon(); });
         if (got < total) return ESP_FAIL;
         return reply(req, "503 Service Unavailable", "The card isn't answering");
     }
