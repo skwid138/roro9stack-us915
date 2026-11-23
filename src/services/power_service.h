@@ -26,6 +26,11 @@ class PowerService : public Service {
 
     ScreenState screen() const { return applied_; }
 
+    // The Cardputer ADV's LED takes its power through the backlight's switch (G38): dimmed, the backlight
+    // is that switch turned on and off 256 times a second, and the LED loses what it was told at each
+    // cut. While held, the backlight is at 100% whenever the screen is lit (src/ui/status_led.h).
+    void holdFullBacklight(bool hold);
+
     // Run before the device powers off: the last chance to put on the card what's only in memory.
     std::function<void()> beforePowerOff;
     bool poweringOff() const { return poweringOff_; }  // from beforePowerOff on: no time for long work
@@ -38,7 +43,8 @@ class PowerService : public Service {
     PowerPolicy policy_;
     PowerButton button_{2000};
     ScreenState applied_ = ScreenState::On;
-    int appliedBrightness_ = -1;
+    int appliedLevel_ = -1;  // what the backlight was set to, 0-255
+    bool fullHold_ = false;
     bool poweringOff_ = false;
 };
 

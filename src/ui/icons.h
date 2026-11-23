@@ -20,6 +20,7 @@ extern const uint8_t games[32];  // games.png
 extern const uint8_t gemini[32];  // gemini.png
 extern const uint8_t gnss[32];  // gnss.png
 extern const uint8_t irc[32];  // irc.png
+extern const uint8_t led[32];  // led.png
 extern const uint8_t lora[32];  // lora.png
 extern const uint8_t mesh[32];  // mesh.png
 extern const uint8_t mines[32];  // mines.png

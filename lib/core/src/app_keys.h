@@ -637,6 +637,13 @@ inline constexpr KeyHelp kBluetooth[] = {
     {", /", "switch Bluetooth on or off"},
 };
 
+// led: The LED App
+inline constexpr KeyHelp kLed[] = {
+    {"; .", "up, down"},
+    {", /", "change the value: less, more"},
+    {"Enter", "switch, next colour, or try a Notification's flash"},
+};
+
 // demo: The widget demo
 inline constexpr KeyHelp kDemo[] = {
     {"; .", "up, down"},
