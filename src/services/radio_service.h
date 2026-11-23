@@ -98,6 +98,8 @@ class RadioService : public Service {
     uint32_t airtimeUsedMs() const;  // in the last hour
     uint32_t airtimeWaitMs(uint32_t airtime) const;  // until that much more fits
     bool meshPaused() const { return meshPaused_; }  // the mesh wants the radio and doesn't have it
+    // Listening on the mesh's settings: what transmit() asks before taking a packet for it.
+    bool onMesh() const;
     void setPreset(const lora::ScanPreset& preset);
     void setConfig(const Config& config);  // custom settings (Q95), named "Custom"
 
