@@ -53,10 +53,31 @@ size_t read(uint8_t* buf, size_t max) {
 // Nothing connected, nothing is taken; otherwise as much as the driver's buffer holds.
 size_t availableForWrite() { return installed && usb_serial_jtag_is_connected() ? SIZE_MAX : 0; }
 
+namespace {
+bool lastWasCr = false;  // the previous write ended in CR: a LF opening this one already has it
+
+bool put(const uint8_t* data, size_t len) {
+    if (len == 0) return true;  // the driver refuses an empty write (with an error log)
+    return usb_serial_jtag_write_bytes(data, len, 0) == static_cast<int>(len);
+}
+}  // namespace
+
+// Everything sent here is text, and a terminal wants CR LF: a LF on its own goes out as CR LF, as
+// ESP-IDF's console does it (CONFIG_ESP_CONSOLE_LINE_ENDING_TX_CRLF). What the driver's buffer can't
+// take is dropped, and the count says where it stopped.
 size_t write(const uint8_t* data, size_t len) {
-    if (!installed || len == 0) return 0;  // the driver refuses an empty write (with an error log)
-    int n = usb_serial_jtag_write_bytes(data, len, 0);
-    return n > 0 ? static_cast<size_t>(n) : 0;
+    if (!installed || len == 0) return 0;
+    static const uint8_t kCrLf[] = {'\r', '\n'};
+    size_t start = 0;
+    for (size_t i = 0; i < len; i++) {
+        bool afterCr = i ? data[i - 1] == '\r' : lastWasCr;
+        if (data[i] != '\n' || afterCr) continue;
+        if (!put(data + start, i - start) || !put(kCrLf, 2)) return start;
+        start = i + 1;
+    }
+    if (!put(data + start, len - start)) return start;
+    lastWasCr = data[len - 1] == '\r';
+    return len;
 }
 
 namespace {

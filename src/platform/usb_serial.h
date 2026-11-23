@@ -14,7 +14,7 @@ size_t available();           // bytes waiting to be read
 int read();                   // one byte, or -1
 size_t read(uint8_t* buf, size_t max);
 size_t availableForWrite();   // what write() takes without waiting
-size_t write(const uint8_t* data, size_t len);
+size_t write(const uint8_t* data, size_t len);  // text: a LF alone goes out as CR LF
 
 // The port alone, as an Out: for replies meant for the other end of the cable only (`sd put`).
 Out& out();
