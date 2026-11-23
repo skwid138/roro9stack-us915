@@ -36,15 +36,22 @@ void PowerService::applyScreen(ScreenState state) {
     auto& display = M5.Display;
     int percent = settings_.getInt(Setting::Brightness);
     int target = state == ScreenState::On ? percent : state == ScreenState::Dimmed ? percent / 4 : 0;
-    if (state == applied_ && target == appliedBrightness_) return;
+    int level = fullHold_ && state != ScreenState::Off ? 255 : target * 255 / 100;
+    if (state == applied_ && level == appliedLevel_) return;
 
     if (state == ScreenState::Off)
         display.sleep();
     else if (applied_ == ScreenState::Off)
         display.wakeup();
-    display.setBrightness(target * 255 / 100);
+    display.setBrightness(level);
     applied_ = state;
-    appliedBrightness_ = target;
+    appliedLevel_ = level;
+}
+
+void PowerService::holdFullBacklight(bool hold) {
+    if (hold == fullHold_) return;
+    fullHold_ = hold;
+    applyScreen(applied_);  // at once: the LED is told its colour right after
 }
 
 void PowerService::powerOff() {

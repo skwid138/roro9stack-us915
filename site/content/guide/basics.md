@@ -43,7 +43,7 @@ The home screen shows four folders, **Radio**, **Network**, **Local** and **Syst
 |---|---|
 | Radio | [Mesh](/guide/mesh/), [LoRa Scanner](/guide/lora-scanner/), [GNSS](/guide/gnss/) |
 | Network | [IRC](/guide/irc/), [SSH](/guide/ssh/), [Gemini](/guide/gemini/), [Wi-Fi Tools](/guide/wifi-tools/) |
-| Local | [Notes](/guide/notes/), [Storage](/guide/storage/), [Games](/guide/games/) |
+| Local | [Notes](/guide/notes/), [Storage](/guide/storage/), [Games](/guide/games/), [LED](/guide/led/) |
 | System | [Settings](/guide/settings/), [System](/guide/system/), [Shell](/guide/shell/) |
 
 An open folder has its name in the Status Bar. **Back** goes up one level: from an App to its folder, with that App still selected, and from a folder to the four folders. **Home** (<kbd>Fn</kbd> + <kbd>`</kbd>) always goes to the four folders. Each folder remembers the App you chose last until the device restarts.
@@ -76,7 +76,7 @@ A strip at the top of every screen: the name of the App on the left, and on the 
 
 ## Toasts
 
-News from a background service (an IRC mention, a Storage warning, an update that is out) shows as a short message over whatever App is open, and can beep and flash the LED. **Sound & LED** in Settings turns that off.
+News from a background service (an IRC mention, a Storage warning, an update that is out) shows as a short message over whatever App is open, and can beep and flash the LED; the screen is at full brightness for the flash, which the LED needs ([LED](/guide/led/)). **Sound & LED** in Settings turns that off.
 
 ## The first start
 

@@ -770,6 +770,15 @@ rows = [
 ]
 
 [[scope]]
+id = "led"
+title = "The LED App"
+rows = [
+    ["; .", "up, down"],
+    [", /", "change the value: less, more"],
+    ["Enter", "switch, next colour, or try a Notification's flash"],
+]
+
+[[scope]]
 id = "demo"
 title = "The widget demo"
 rows = [

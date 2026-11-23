@@ -18,6 +18,7 @@
 #include "services/vpn_service.h"
 #include "services/web_share.h"
 #include "apps/games_app.h"
+#include "apps/led_app.h"
 #include "apps/gemini_app.h"
 #include "apps/gnss_app.h"
 #include "auto_update.h"
@@ -123,6 +124,7 @@ static SshApp* sshApp;
 static ShellApp* shellApp;
 static ScpService* scpService;  // not in Safe Mode
 static Notifier* notifier;
+static StatusLed* statusLed;
 static LauncherApp launcher;
 static AppManager* apps;
 static bool safeMode = false;  // see SafeMode: only what it takes to be fixed over the air
@@ -233,7 +235,8 @@ void setup() {
         return s == IrcService::Status::Connecting || s == IrcService::Status::Registering || s == IrcService::Status::Online;
     };
     irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
-    notifier = new Notifier(bus, settings);
+    statusLed = new StatusLed(*power);
+    notifier = new Notifier(bus, settings, *statusLed);
     notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };
     services.add(*power);
     services.add(*clockService);
@@ -287,6 +290,7 @@ void setup() {
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes, "local"});
     apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage, "local"});
     apps->registerApp({"games", "Games", false, new GamesApp(keyMapper, settings, nvs), icons::games, "local"});
+    apps->registerApp({"led", "LED", false, new LedApp(*statusLed, nvs, bus), icons::led, "local"});
     apps->registerApp({"settings", "Settings", false,
                        new SettingsApp({settings, bus, *apps, *battery, *storageService, *clockService, *wifi, *savedNetworks, *update, *vpnService, *companionService}), icons::settings, "system"});
     apps->registerApp({"system", "System", false,
@@ -792,6 +796,7 @@ static const char* const kHelp =
     "lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)\n"
     "gnss quiet on|off   pause the GNSS receiver while the LoRa radio listens (it costs the radio 8 dB)\n"
     "imu                 what the motion sensor reads: g on its three axes, then degrees a second\n"
+    "led <r> <g> <b> | led off   light the LED in a colour (0-255 each), the backlight at 100% while it is lit\n"
     "gnss status | gnss restart | gnss track start|stop | gnss nmea on|off | gnss send <sentence without $ and checksum>\n"
     "crash             the last crash: firmware, reason, task, backtrace\n"
     "coredump erase    forget the core dump in flash\n"
@@ -1478,6 +1483,18 @@ static void runCommand(std::string line, bool fromSerial = false) {
     if (line == "crash abort") abort();
     if (line == "crash wdt")
         for (;;) {}  // the main loop never yields: the task watchdog fires
+    if (line.starts_with("led ") && statusLed) {  // led <r> <g> <b> | led off: held until changed (the LED's test)
+        int r = 0, g = 0, b = 0;
+        if (line == "led off") {
+            statusLed->release();
+            console.println("led: off");
+        } else if (std::sscanf(line.c_str() + 4, "%d %d %d", &r, &g, &b) == 3) {
+            statusLed->hold(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), 100);
+            console.printf("led: %s %d %d %d, the backlight at 100%% while lit\n", M5.Led.isEnabled() ? "lit" : "none on this board", r, g, b);
+        } else {
+            console.println("led <red> <green> <blue> (0-255) | led off");
+        }
+    }
     if (line == "burst")
         for (int i = 1; i <= 5; i++)
             bus.publish(Event::withText(EventType::Notification, ("Burst " + std::to_string(i)).c_str(), 0));
@@ -1868,6 +1885,7 @@ static void loopPass() {
     services.tick(now);
     bus.dispatch();
     notifier->update(now);
+    statusLed->update(now);
     apps->update(now);
     // An App in use with no key pressed (a Game being played): the screen stays lit, and it is
     // not the quiet moment an update waits for.
