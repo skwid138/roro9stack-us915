@@ -174,28 +174,42 @@ companion::About CompanionService::about() {
     return {versionString(), buildDate(), "M5Stack Cardputer ADV (roro9stack)"};
 }
 
-std::vector<companion::Contact> CompanionService::contacts() {
-    std::vector<companion::Contact> out;
-    for (const mesh::NodeRecord& n : mesh_.nodes()) {
-        companion::Contact c;
-        std::memcpy(c.key, n.key, 32);
-        c.name = n.name;
-        c.type = n.type;
-        c.advertTimestamp = n.advertTimestamp;
-        if (n.hasLocation) {
-            c.lat = n.lat;
-            c.lon = n.lon;
-        }
-        c.lastmod = n.heardUtc ? n.heardUtc : n.advertTimestamp;
-        c.flags = n.favourite ? 0x01 : 0;
-        mesh::Route r;
-        if (mesh_.route(n.key, r)) {
-            c.pathLen = r.len;
-            std::memcpy(c.path, r.path, sizeof c.path);
-        }
-        out.push_back(c);
+// A node as the app's contact record.
+companion::Contact CompanionService::contactOf(const mesh::NodeRecord& n) const {
+    companion::Contact c;
+    std::memcpy(c.key, n.key, 32);
+    c.name = n.name;
+    c.type = n.type;
+    c.advertTimestamp = n.advertTimestamp;
+    if (n.hasLocation) {
+        c.lat = n.lat;
+        c.lon = n.lon;
     }
-    return out;
+    c.lastmod = n.heardUtc ? n.heardUtc : n.advertTimestamp;
+    c.flags = n.favourite ? 0x01 : 0;
+    mesh::Route r;
+    if (mesh_.route(n.key, r)) {
+        c.pathLen = r.len;
+        std::memcpy(c.path, r.path, sizeof c.path);
+    }
+    return c;
+}
+
+size_t CompanionService::contactCount() { return mesh_.nodeCount(); }
+size_t CompanionService::contactSlots() { return mesh_.nodeSlots(); }
+
+bool CompanionService::contactAt(size_t slot, companion::Contact& out) {
+    mesh::NodeRecord n;
+    if (!mesh_.nodeAt(slot, n)) return false;
+    out = contactOf(n);
+    return true;
+}
+
+bool CompanionService::contactByKey(const uint8_t key[32], companion::Contact& out) {
+    mesh::NodeRecord n;
+    if (!mesh_.node(key, 32, n)) return false;
+    out = contactOf(n);
+    return true;
 }
 
 Err CompanionService::setFavourite(const uint8_t key[32], bool on) {
@@ -260,15 +274,6 @@ Err CompanionService::setChannel(size_t slot, const companion::ChannelSlot& in) 
     return Err::None;
 }
 
-bool CompanionService::findNode(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const {
-    for (const mesh::NodeRecord& n : mesh_.nodes())
-        if (std::memcmp(n.key, prefix, len) == 0) {
-            out = n;
-            return true;
-        }
-    return false;
-}
-
 // What the app waits for SEND_CONFIRMED: the node's three attempts, each as long as MeshNode waits for its ACK.
 uint32_t CompanionService::sendTimeoutMs(bool flood, uint8_t hops) const {
     lora::RadioSettings m = lora::meshSettings();
@@ -279,7 +284,7 @@ uint32_t CompanionService::sendTimeoutMs(bool flood, uint8_t hops) const {
 
 Err CompanionService::sendDirect(const uint8_t prefix[6], uint32_t, const std::string& text, companion::Sending& out) {
     mesh::NodeRecord node;
-    if (!findNode(prefix, 6, node)) return Err::NotFound;
+    if (!mesh_.node(prefix, 6, node)) return Err::NotFound;
     uint32_t id = 0;
     std::string why = mesh_.sendDirect(node.key, text, &id);
     if (!why.empty()) {
@@ -352,10 +357,7 @@ void CompanionService::meshLogin(const mesh::LoginResult& result) {
 // the Mesh Service's, since the mesh started; logging out only forgets that (the room keeps its list).
 Err CompanionService::login(const uint8_t key[32], const std::string& password, companion::Sending& out) {
     mesh::NodeRecord room;
-    bool found = false;
-    for (const mesh::NodeRecord& n : mesh_.nodes())
-        if (std::memcmp(n.key, key, 32) == 0) room = n, found = true;
-    if (!found) return Err::NotFound;
+    if (!mesh_.node(key, 32, room)) return Err::NotFound;
     std::string why = mesh_.login(key, password);
     if (!why.empty()) {
         console.printf("bluetooth: the app's login not sent: %s\n", why.c_str());

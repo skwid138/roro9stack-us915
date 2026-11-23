@@ -2,6 +2,8 @@
 // makes and reads them at our pin (lib/companion/PROTOCOL.md), on the device's own node (Q320-Q327).
 #include <unity.h>
 
+#include <cstdint>
+
 #include <Utils.h>
 
 #include <algorithm>
@@ -58,7 +60,22 @@ struct FakeDevice : Device {
     }
     Self self() override { return me; }
     About about() override { return {"v0.28.0", "13 Nov 2026", "M5Stack Cardputer ADV"}; }
-    std::vector<Contact> contacts() override { return nodes; }
+    // Its table: the nodes in order, with an empty place where `gap` says (as upstream's can have one).
+    size_t gap = SIZE_MAX;
+    size_t contactCount() override { return nodes.size(); }
+    size_t contactSlots() override { return nodes.size() + (gap <= nodes.size() ? 1 : 0); }
+    bool contactAt(size_t slot, Contact& out) override {
+        if (slot == gap) return false;
+        size_t i = gap < slot ? slot - 1 : slot;
+        if (i >= nodes.size()) return false;
+        out = nodes[i];
+        return true;
+    }
+    bool contactByKey(const uint8_t key[32], Contact& out) override {
+        for (auto& n : nodes)
+            if (memcmp(n.key, key, 32) == 0) return out = n, true;
+        return false;
+    }
     Err setFavourite(const uint8_t key[32], bool on) override {
         for (auto& n : nodes)
             if (memcmp(n.key, key, 32) == 0) return n.flags = on ? 1 : 0, Err::None;
@@ -366,6 +383,30 @@ void test_contacts_since_sends_only_newer_ones_and_counts_all() {
     r.sink.out.clear();
     TEST_ASSERT_TRUE(r.c.poll());
     assertFrame(hex("04 00 00 00 00"), r.sink.last());
+}
+
+// The list is read a place at a time (re-check of 2026-11-19, item 10), not copied: an empty place is passed
+// over, and a node heard meanwhile in a place still ahead is sent, the end carrying the newest sent.
+void test_contacts_are_read_a_place_at_a_time() {
+    Rig r;
+    Contact a = alice();
+    a.lastmod = 200;
+    r.dev.nodes.push_back(a);
+    r.dev.gap = 0;  // an empty place first
+    assertFrame(hex("02 01 00 00 00"), r.ask(hex("04")));
+    r.sink.out.clear();
+    TEST_ASSERT_TRUE(r.c.poll());
+    TEST_ASSERT_EQUAL_HEX8(kContact, r.sink.last()[0]);
+    Contact b = alice();
+    b.key[0] = 0x55;
+    b.lastmod = 300;
+    r.dev.nodes.push_back(b);  // heard now, in a place not yet read
+    TEST_ASSERT_TRUE(r.c.poll());
+    TEST_ASSERT_EQUAL_HEX8(0x55, r.sink.last()[1]);
+    TEST_ASSERT_TRUE(r.c.poll());
+    assertFrame(hex("04 2c 01 00 00"), r.sink.last());  // 300
+    TEST_ASSERT_FALSE(r.c.streaming());
+    TEST_ASSERT_FALSE(r.c.poll());
 }
 
 void test_a_second_contact_list_waits_for_the_first_and_app_start_cancels() {
@@ -681,6 +722,7 @@ int main(int, char**) {
     RUN_TEST(test_self_info_hides_a_position_not_shared);
     RUN_TEST(test_contacts_are_the_node_list_record_by_record);
     RUN_TEST(test_contacts_since_sends_only_newer_ones_and_counts_all);
+    RUN_TEST(test_contacts_are_read_a_place_at_a_time);
     RUN_TEST(test_a_second_contact_list_waits_for_the_first_and_app_start_cancels);
     RUN_TEST(test_a_disconnect_ends_the_list);
     RUN_TEST(test_remove_contact_and_reset_path);

@@ -137,7 +137,13 @@ class Device {
     virtual ~Device() = default;
     virtual Self self() = 0;
     virtual About about() = 0;
-    virtual std::vector<Contact> contacts() = 0;  // the node list, most recently heard first
+    // The node list, one record at a time (re-check of 2026-11-19, item 10): copied whole, three times over, it
+    // was the largest allocation made when the app connects, when the heap is lowest (ADR 0012). Its places
+    // are walked 0 to contactSlots() - 1; contactAt() is false for an empty one.
+    virtual size_t contactCount() = 0;
+    virtual size_t contactSlots() = 0;
+    virtual bool contactAt(size_t slot, Contact& out) = 0;
+    virtual bool contactByKey(const uint8_t key[32], Contact& out) = 0;
     virtual Err removeContact(const uint8_t key[32]) = 0;  // until its next advert (Q326)
     // The last advert's path of the node whose key starts with these 7 bytes; false if none was heard.
     virtual bool advertPath(const uint8_t prefix[7], AdvertPath& out) = 0;
@@ -191,7 +197,7 @@ class Companion {
     // One frame of a contact list being sent, if one is; false when there was nothing to send. The link
     // calls it when it can take another notification.
     bool poll();
-    bool streaming() const { return streamPos_ < stream_.size() || streamEndDue_; }
+    bool streaming() const { return streaming_; }
 
     // A phone connected, or went away (Q328). Messages keep queuing while it is away (Q327).
     void connected(bool on);
@@ -240,10 +246,10 @@ class Companion {
     bool connected_ = false;
     uint8_t appVersion_ = 0;  // DEVICE_QUERY's: 3 and up reads the _V3 message frames
     std::deque<Received> queue_;
-    std::vector<Contact> stream_;
-    size_t streamPos_ = 0;
-    bool streamEndDue_ = false;
-    uint32_t streamNewest_ = 0;
+    // The contact list being sent: the next place in the node list, and what the app already has.
+    bool streaming_ = false;
+    size_t streamSlot_ = 0;
+    uint32_t streamSince_ = 0, streamNewest_ = 0;
     // Private messages the app sent lately: a retry of one (same contact, same timestamp) is answered
     // as the first was, and not sent again (our node retries by itself, M5, Q311).
     struct AppSend {

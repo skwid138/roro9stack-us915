@@ -55,7 +55,11 @@ class CompanionService : public Service, private companion::Device, private comp
     // companion::Device
     companion::Self self() override;
     companion::About about() override;
-    std::vector<companion::Contact> contacts() override;
+    size_t contactCount() override;
+    size_t contactSlots() override;
+    bool contactAt(size_t slot, companion::Contact& out) override;
+    bool contactByKey(const uint8_t key[32], companion::Contact& out) override;
+    companion::Contact contactOf(const mesh::NodeRecord& n) const;
     companion::Err removeContact(const uint8_t key[32]) override;
     bool advertPath(const uint8_t prefix[7], companion::AdvertPath& out) override;
     companion::Err setFavourite(const uint8_t key[32], bool on) override;
@@ -83,7 +87,6 @@ class CompanionService : public Service, private companion::Device, private comp
     void meshSendUpdate(const mesh::SendUpdate& update) override;
     void meshLogin(const mesh::LoginResult& result) override;
 
-    bool findNode(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const;
     uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;
     void logLink();
 

@@ -500,6 +500,36 @@ bool MeshNode::forgetRoute(const uint8_t key[32]) {
     return true;
 }
 
+bool MeshNode::nodeByPrefix(const uint8_t* prefix, size_t len, NodeRecord& out) const {
+    if (len == 0 || len > PUB_KEY_SIZE) return false;
+    ContactInfo* c = const_cast<MeshNode*>(this)->lookupContactByPubKey(prefix, static_cast<int>(len));  // not const upstream
+    if (!c || c->type == ADV_TYPE_NONE) return false;
+    out = recordOf(*c);
+    return true;
+}
+
+size_t MeshNode::nodeSlots() const {
+    int total = const_cast<MeshNode*>(this)->getTotalContactSlots();
+    return total > MAX_ANON_CONTACTS ? static_cast<size_t>(total - MAX_ANON_CONTACTS) : 0;
+}
+
+bool MeshNode::nodeAt(size_t slot, NodeRecord& out) const {
+    ContactInfo c;
+    if (slot >= nodeSlots() || !const_cast<MeshNode*>(this)->getContactByIdx(MAX_ANON_CONTACTS + slot, c) ||
+        c.type == ADV_TYPE_NONE)
+        return false;
+    out = recordOf(c);
+    return true;
+}
+
+size_t MeshNode::nodeCount() const {
+    size_t n = 0;
+    ContactInfo c;
+    for (size_t i = 0; i < nodeSlots(); ++i)
+        if (const_cast<MeshNode*>(this)->getContactByIdx(MAX_ANON_CONTACTS + i, c) && c.type != ADV_TYPE_NONE) ++n;
+    return n;
+}
+
 std::vector<NodeRecord> MeshNode::nodes() const {
     // By upstream's own clock for them (the real time, or seconds since start before it is known).
     std::vector<std::pair<uint32_t, NodeRecord>> found;

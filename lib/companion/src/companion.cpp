@@ -76,11 +76,7 @@ void Companion::error(Err code) {
 
 void Companion::connected(bool on) {
     connected_ = on;
-    if (!on) {  // a list being sent goes with the phone; messages stay for its return
-        stream_.clear();
-        streamPos_ = 0;
-        streamEndDue_ = false;
-    }
+    if (!on) streaming_ = false;  // a list being sent goes with the phone; messages stay for its return
 }
 
 void Companion::handle(const uint8_t* f, size_t len) {
@@ -98,9 +94,7 @@ void Companion::handle(const uint8_t* f, size_t len) {
             return deviceInfo();
         case kAppStart:
             if (len < 8) break;
-            stream_.clear();  // as upstream: a list being sent is abandoned
-            streamPos_ = 0;
-            streamEndDue_ = false;
+            streaming_ = false;  // as upstream: a list being sent is abandoned
             return selfInfo();
         case kGetContacts:
             if (streaming()) return error(Err::BadState);
@@ -128,14 +122,12 @@ void Companion::handle(const uint8_t* f, size_t len) {
         }
         case kAddUpdateContact: {  // only a known node's favourite flag is taken (Q336): the rest is the device's
             if (len < 36) break;
-            for (const Contact& c : device_.contacts())
-                if (memcmp(c.key, f + 1, 32) == 0) {
-                    bool favourite = (f[34] & 0x01) != 0;
-                    if (favourite == ((c.flags & 0x01) != 0)) return error(Err::Unsupported);  // another change
-                    if (Err e = device_.setFavourite(f + 1, favourite); e != Err::None) return error(e);
-                    return ok();
-                }
-            return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
+            Contact c;
+            if (!device_.contactByKey(f + 1, c)) return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
+            bool favourite = (f[34] & 0x01) != 0;
+            if (favourite == ((c.flags & 0x01) != 0)) return error(Err::Unsupported);  // another change
+            if (Err e = device_.setFavourite(f + 1, favourite); e != Err::None) return error(e);
+            return ok();
         }
         case kSendLogin: {  // 1A <key 32> <password>: SENT, its tag the key's first 4 bytes, as upstream
             if (len < 33) break;
@@ -156,10 +148,9 @@ void Companion::handle(const uint8_t* f, size_t len) {
             device_.logout(f + 1);
             return ok();
         case kGetContactByKey: {  // upstream reads the key unguarded; a short frame finds nothing here
-            if (len < 33) return error(Err::NotFound);
-            for (const Contact& c : device_.contacts())
-                if (memcmp(c.key, f + 1, 32) == 0) return contactFrame(c);
-            return error(Err::NotFound);
+            Contact c;
+            if (len < 33 || !device_.contactByKey(f + 1, c)) return error(Err::NotFound);
+            return contactFrame(c);
         }
         case kGetAdvertPath: {  // 2A <reserved> <key>: matched on its first 7 bytes, as upstream
             if (len < 34) break;
@@ -267,16 +258,13 @@ void Companion::selfInfo() {
 }
 
 void Companion::startContacts(uint32_t since) {
-    std::vector<Contact> all = device_.contacts();
     uint8_t r[5] = {kContactsStart};
-    put32(r + 1, static_cast<uint32_t>(all.size()));  // as upstream: all of them, not those that pass `since`
+    put32(r + 1, static_cast<uint32_t>(device_.contactCount()));  // as upstream: all of them, not those that pass `since`
     reply(r, sizeof r);
-    stream_.clear();
-    streamPos_ = 0;
+    streaming_ = true;
+    streamSlot_ = 0;
+    streamSince_ = since;
     streamNewest_ = 0;
-    for (auto& c : all)
-        if (c.lastmod > since) stream_.push_back(c);
-    streamEndDue_ = true;
 }
 
 void Companion::contactFrame(const Contact& c) {
@@ -294,23 +282,22 @@ void Companion::contactFrame(const Contact& c) {
     reply(r, sizeof r);
 }
 
+// Upstream's order, its table's (PROTOCOL.md 3.3). A node heard meanwhile in a place already passed comes by its
+// own PUSH_ADVERT, as upstream's.
 bool Companion::poll() {
-    if (streamPos_ < stream_.size()) {
-        const Contact& c = stream_[streamPos_++];
-        streamNewest_ = std::max(streamNewest_, c.lastmod);
-        contactFrame(c);
-        return true;
-    }
-    if (streamEndDue_) {
-        streamEndDue_ = false;
-        stream_.clear();
-        streamPos_ = 0;
-        uint8_t r[5] = {kEndOfContacts};
-        put32(r + 1, streamNewest_);
-        reply(r, sizeof r);
-        return true;
-    }
-    return false;
+    if (!streaming_) return false;
+    Contact c;
+    while (streamSlot_ < device_.contactSlots())
+        if (device_.contactAt(streamSlot_++, c) && c.lastmod > streamSince_) {
+            streamNewest_ = std::max(streamNewest_, c.lastmod);
+            contactFrame(c);
+            return true;
+        }
+    streaming_ = false;
+    uint8_t r[5] = {kEndOfContacts};
+    put32(r + 1, streamNewest_);
+    reply(r, sizeof r);
+    return true;
 }
 
 void Companion::sendTxt(const uint8_t* f, size_t len) {

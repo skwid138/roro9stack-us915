@@ -69,7 +69,14 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     std::string importKey(const std::string& hex);  // "" when taken; the mesh starts again with it
     const mesh::MessageHistory& history() const { return conversations_.history(); }
     std::vector<mesh::ChannelSpec> channels() const;
-    std::vector<mesh::NodeRecord> nodes() const;
+    std::vector<mesh::NodeRecord> nodes() const;  // most recently heard first: a copy, for the App and the console
+    // One node, without copying the list: by key prefix (`len` bytes), or by its place (MeshNode::nodeAt).
+    bool node(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const {
+        return node_ && node_->nodeByPrefix(prefix, len, out);
+    }
+    size_t nodeSlots() const { return node_ ? node_->nodeSlots() : 0; }
+    bool nodeAt(size_t slot, mesh::NodeRecord& out) const { return node_ && node_->nodeAt(slot, out); }
+    size_t nodeCount() const { return node_ ? node_->nodeCount() : 0; }
     bool paused() const { return node_ && radio_.meshPaused(); }  // the Scanner has the radio
     bool saving() const;  // the history goes to the card
 
