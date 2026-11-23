@@ -5,12 +5,12 @@ weight = 30
 
 [extra]
 docs = true
-source = "src/main.cpp and README.md"
+source = "lib/debug/src/command_table.cpp and README.md"
 tag = "Reference"
 +++
 ## What `help` prints
 
-The firmware's own list, read from `src/main.cpp`. Every firmware has all of them, over USB serial and over the Debug Console. The ones marked *Debug Console only* exist only over Wi-Fi, where [`rdbg.py`](/dev/debug/files-and-screens/) speaks them, and the ones marked *USB serial only* only over the cable:
+The firmware's own list, read from `lib/debug/src/command_table.cpp`. Every firmware has all of them, over USB serial and over the Debug Console. The ones marked *Debug Console only* exist only over Wi-Fi, where [`rdbg.py`](/dev/debug/files-and-screens/) speaks them, and the ones marked *USB serial only* only over the cable:
 
 ```
 info              firmware, uptime, memory, Wi-Fi, app slots
@@ -44,9 +44,11 @@ wifi status | wifi add <ssid><TAB><password>
 wifi ip <ssid> dhcp | wifi ip <ssid> <address>/<prefix> [gateway]   a Saved Network's IP setting
 wifi dns <a> [b] | wifi dns always on|off | wifi ntp <a> [b]   DNS and NTP servers
 gemini get <url>  fetch a Gemini page and report header, size, certificate, heap
+gemini trust <host> <port> <sha256>   accept a capsule's changed certificate
 irc start | irc stop | irc dump | irc say <buffer> <text>
 install <path.ota>   Update from SD
 update check | update list | update status | update install <tag>   the project's releases on Gitea
+sd put <card path> <size> <sha256>   (USB serial) a file onto the card, its bytes following: scripts/sd_put.sh speaks it
 sd card | sd list | cat <path> | log <text> | burst | sound on|off | theme [0-6] [light|dark] | short | normal
 Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command
 ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time
@@ -58,7 +60,7 @@ ssh user@host[:port] | ssh status | ssh stop   a terminal on another machine, in
 vpn status | vpn up [seconds] | vpn down | vpn import [path] | vpn forget | vpn auto on|off   the WireGuard tunnel (Settings > Network > VPN); import reads /vpn/wg0.conf; with seconds, it goes down by itself
 debug status | debug off [seconds]   the Debug Console over Wi-Fi (Settings > System > Debug Console); with seconds, it comes back
 debug on | debug token <16 to 64 characters> | debug token new   (USB serial only) switch it on, set its token
-crash abort|wdt   crash on purpose (to test crash reports and Safe Mode)
+crash abort | crash wdt   crash on purpose: abort(), or a main loop that never yields (to test crash reports and Safe Mode)
 wifi ip ... try <seconds> | wifi ip keep   a trial IP setting: back to the previous one unless kept
 loop spin on|off  make the main loop spin without resting, to compare load and radio noise
 lora noise test [gnss|quiet] | lora noise report   Sweep under one changed condition at a time (Wi-Fi goes off for a moment)
@@ -71,11 +73,13 @@ get <path> | put <path> <size> <sha256> | screenshot   (Debug Console only) bina
 quit              close the Debug Console connection
 ```
 
-In **Safe Mode** (see [Crashes and Safe Mode](/dev/debug/crashes/)) only a few run: `help`, `uname`, `info`, `tasks`, `net`, `reboot`, `boot other`, `wifi status`, and anything starting with `log level`, `crash`, `coredump`, `wifi add`, `debug`. Anything else answers `not available in Safe Mode`.
+In **Safe Mode** (see [Crashes and Safe Mode](/dev/debug/crashes/)) only a few run: `help`, `uname`, `coredump get`, `info`, `tasks`, `net`, `reboot`, `boot other`, `crash`, `crash abort`, `crash wdt`, `coredump erase`, `wifi status`, and anything starting with `debug`, `log level`, `wifi add`. Anything else answers `not available in Safe Mode`.
 
 ## What they do
 
 `scripts/serial_log.sh [seconds] [command…]` records the serial output, and can send commands to the firmware first. For example, `scripts/serial_log.sh 30 short sleep:12 burst` sets short screen timeouts, waits 12 s, then sends a burst of Toasts.
+
+The commands are one table, `lib/debug/src/command_table.cpp`: their names, what follows them, whether they run in Safe Mode, and what `help` prints (a host test checks it names every one). A line that isn't a command says so (`unknown command \`x\`: \`help\` lists them`), as does one with words where none go or none where some must.
 
 | Command | Effect |
 |---|---|

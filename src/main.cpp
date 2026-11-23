@@ -31,6 +31,7 @@
 #include "apps/system_app.h"
 #include "apps/wifi_tools_app.h"
 #include "apps/setup_app.h"
+#include "command_table.h"
 #include "console_lines.h"
 #include "event_bus.h"
 #include "file_receiver.h"
@@ -199,7 +200,6 @@ static bool ircConnected() {
     auto s = irc->status();
     return s == IrcService::Status::Connecting || s == IrcService::Status::Registering || s == IrcService::Status::Online;
 }
-static const char* helpText();
 static void shellRun(const std::string& line);
 static ShellApp::Target shellProbe(const std::string& path);
 static std::vector<std::string> shellList(const std::string& folder, const std::string& prefix, bool& more);
@@ -272,7 +272,7 @@ void setup() {
     sshApp = new SshApp(*sshService, settings, *storageService);
     scpService = new ScpService(settings, *storageService, *fileOps);
     scpService->ircConnected = ircConnected;
-    shellApp = new ShellApp(shellRun, shellProbe, shellList, shellCount, helpText(), *apps);
+    shellApp = new ShellApp(shellRun, shellProbe, shellList, shellCount, debug::kCommandHelp, *apps);
     shellApp->asking = [] { return scpService->asking(); };
     shellApp->answer = [](const std::string& password) { scpService->answer(password); };
     shellApp->abort = [] { scpService->cancel(); };
@@ -358,7 +358,7 @@ static void setupSafeMode(int crashes) {
 // Dev aid: commands to drive the UI without the keyboard, from the serial port or the Debug Console.
 static bool listingWanted = false;
 // Who asked for each reply that is printed later (Console::Origin): the Shell sees its own, only.
-static Console::Origin listingFrom, fileOpFrom, updateFrom, tasksFrom;
+static Console::Origin listingFrom, fileOpFrom, updateFrom, tasksFrom, helpFrom;
 
 static void printListingWhenReady() {
     if (!listingWanted || !storageService->listingReady()) return;
@@ -771,6 +771,20 @@ static uint32_t loopPasses = 0;  // counted in loop(), for `tasks` (issue #40)
 static bool loopSpin = false;  // `loop spin on`: no rest between passes, to compare load and radio noise
 static uint32_t tasksPasses = 0;
 
+// `help` is about 6 KB, more than the console's ring (4 KB) the Debug Console reads from: printed at once,
+// it overwrote its own command's echo before the console's task sent it, and rdbg.py never saw it run. So
+// a whole line at a time, up to 1 KB, each main-loop pass.
+static size_t helpAt = std::string::npos;
+static void helpStep() {
+    if (helpAt == std::string::npos) return;
+    Console::As as(helpFrom);
+    const std::string_view all(debug::kCommandHelp);
+    size_t end = helpAt + 1024 >= all.size() ? all.size() : all.rfind('\n', helpAt + 1024) + 1;
+    if (end <= helpAt) end = std::min(all.size(), helpAt + 1024);
+    console.print(std::string(all.substr(helpAt, end - helpAt)).c_str());
+    helpAt = end >= all.size() ? std::string::npos : end;
+}
+
 static void tasksStep() {
     if (!tasksPending || static_cast<int32_t>(nowMs() - tasksDueMs) < 0) return;
     tasksPending = false;
@@ -780,65 +794,6 @@ static void tasksStep() {
     std::vector<TaskSample>().swap(tasksBefore);
 }
 
-static const char* const kHelp =
-    "info              firmware, uptime, memory, Wi-Fi, app slots\n"
-    "tasks             FreeRTOS tasks over the next second: state, priority, free stack, CPU share\n"    "net               bytes each network service has read and written since boot\n"
-    "reboot            restart\n"
-    "boot other        restart into the other app slot (manual Rollback)\n"
-    "log level <0-5>   ESP-IDF log level (0 none ... 5 verbose)\n"
-    "ls [folder] | du <path> | mkdir <path> | rm [-r] [-f] <path> | cp [-f] <from> <to> | mv [-f] <from> <to> | cancel   the SD card, with the Storage App's rules (rm -r for a folder; -f: the Shell doesn't ask; * and ? in a name: /notes/*.txt)\n"
-    "screenshot [seconds]   the screen as a PNG in /screenshots on the card, now or after a pause\n"
-    "lora probe | lora status | lora rx on|off | lora preset <name>   the LoRa radio, receive only; a Meshtastic preset (LongFast...) or MeshCore\n"
-    "mesh status | mesh nodes | mesh channels | mesh rx on|off | mesh on|off   the MeshCore mesh, receive only\n"
-    "mesh channel add #name | mesh channel add <name><TAB><32 hex digits> | mesh channel remove <name>\n"
-    "mesh send on|off    Settings > Mesh: Sending (the region confirmed), or Listening\n"
-    "mesh advert [flood]   this device's advert: zero-hop (direct neighbours), or flood (every repeater passes it on)\n"
-    "mesh send <channel number> <text> | mesh dm <key's start or name> <text> | mesh dms   messages, sent and kept\n"
-    "mesh login <key's start or name> [password]   a room (the password kept when none is given)\n"
-    "mesh key | mesh key export | mesh key import <hex>   the device's MeshCore key (export and import: USB only)\n"
-    "ble status | ble on|off | ble forget   Bluetooth and the MeshCore app: the link, the phone, the frames; forget the bonded phone\n"
-    "lora capture start|stop   a LoRa Capture to /captures/lora (pcap, LoRaTap)\n"
-    "lora sweep on [from MHz] [to MHz] [step kHz] | lora sweep off | lora sweep dump   RSSI across a band (863 870 100)\n"
-    "lora custom <MHz> <BW kHz> <SF> <CR 5-8> <sync hex> [preamble]   e.g. 868.1 125 7 5 34 8 (LoRaWAN)\n"
-    "gnss quiet on|off   pause the GNSS receiver while the LoRa radio listens (it costs the radio 8 dB)\n"
-    "imu                 what the motion sensor reads: g on its three axes, then degrees a second\n"
-    "led <r> <g> <b> | led off   light the LED in a colour (0-255 each), the backlight at 100% while it is lit\n"
-    "gnss status | gnss restart | gnss track start|stop | gnss nmea on|off | gnss send <sentence without $ and checksum>\n"
-    "crash             the last crash: firmware, reason, task, backtrace\n"
-    "coredump erase    forget the core dump in flash\n"
-    "key <name|char>   press a key: up down left right select back home del tab space help shot, or one character; ctrl- alt- shift- before it (key ctrl-down)\n"
-    "wifi status | wifi add <ssid><TAB><password>\n"
-    "wifi ip <ssid> dhcp | wifi ip <ssid> <address>/<prefix> [gateway]   a Saved Network's IP setting\n"
-    "wifi dns <a> [b] | wifi dns always on|off | wifi ntp <a> [b]   DNS and NTP servers\n"
-    "gemini get <url>  fetch a Gemini page and report header, size, certificate, heap\n"
-    "irc start | irc stop | irc dump | irc say <buffer> <text>\n"
-    "install <path.ota>   Update from SD\n"
-    "update check | update list | update status | update install <tag>   the project's releases on Gitea\n"
-    "sd card | sd list | cat <path> | log <text> | burst | sound on|off | theme [0-6] [light|dark] | short | normal\n"
-    "Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command\n"
-    "ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time\n"
-    "tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one\n"
-    "ifconfig | arp | netstat   the interfaces (Wi-Fi and the VPN), their addresses, the default route and the DNS servers; the neighbours heard; what listens and what is connected\n"
-    "uname   the firmware, its version and the chip it is built for\n"
-    "scp [-f] [-P port] <file on the card> user@host:path | scp [-f] [-P port] user@host:path <file on the card>   one file over SSH, with this device's key or, in the Shell, a password, to a server the SSH App already trusts; -f replaces a file on the card; `cancel` stops it\n"
-    "ssh user@host[:port] | ssh status | ssh stop   a terminal on another machine, in the SSH App; the password is asked there, never here\n"
-    "vpn status | vpn up [seconds] | vpn down | vpn import [path] | vpn forget | vpn auto on|off   the WireGuard tunnel (Settings > Network > VPN); import reads /vpn/wg0.conf; with seconds, it goes down by itself\n"
-    "debug status | debug off [seconds]   the Debug Console over Wi-Fi (Settings > System > Debug Console); with seconds, it comes back\n"
-    "debug on | debug token <16 to 64 characters> | debug token new   (USB serial only) switch it on, set its token\n"
-    "crash abort|wdt   crash on purpose (to test crash reports and Safe Mode)\n"
-    "wifi ip ... try <seconds> | wifi ip keep   a trial IP setting: back to the previous one unless kept\n"
-    "loop spin on|off  make the main loop spin without resting, to compare load and radio noise\n"
-    "lora noise test [gnss|quiet] | lora noise report   Sweep under one changed condition at a time (Wi-Fi goes off for a moment)\n"
-    "lora inject <hex> [rssi] [snr]   a packet into the LoRa Scanner as if received (nothing is sent)\n"
-    "lora tx <hex>       sends a packet on the mesh, as it is: Mesh Sending, MeshCore's setting, within the hour's airtime\n"
-    "sd fill <folder> <count>   makes that many small files there, to test a crowded folder\n"
-    "coredump get      (Debug Console only) send the raw core dump: use scripts/rdbg.py coredump\n"
-    "reset             (Debug Console only) restart at once, even if the main loop is stuck\n"
-    "get <path> | put <path> <size> <sha256> | screenshot   (Debug Console only) binary, see rdbg.py: there, a bare `screenshot` sends the screen instead of saving it\n"
-    "quit              close the Debug Console connection\n"
-    ;
-
-static const char* helpText() { return kHelp; }
 
 // `screenshot [seconds]` (issue #67, Q209): the frame as it is composed, as a PNG on the card. The
 // pause is for getting to the screen you want: from the Shell, "now" is always the Shell.
@@ -1056,12 +1011,6 @@ static void screenshotStep() {
 }
 
 // Commands that only touch what Safe Mode starts.
-static bool safeModeCommand(const std::string& line) {
-    return line == "help" || line == "uname" || line == "info" || line == "tasks" || line == "net" || line == "reboot" || line == "boot other" ||
-           line.starts_with("log level ") || line.starts_with("crash") || line.starts_with("coredump") ||
-           line == "wifi status" || line.starts_with("wifi add ") || line.starts_with("debug ");
-}
-
 // `debug off <seconds>`: the console closes and comes back by itself. It can't open itself wider
 // that way (it was on, with the same token), and it's how its closing and reopening is tested from afar.
 static bool debugResumes = false;
@@ -1105,241 +1054,12 @@ static void debugCommand(const std::string& args, bool fromSerial) {
 }
 
 
-static void runCommand(std::string line, bool fromSerial = false) {
-    text::trim(line);
-    if (line.empty()) return;
-    if (safeMode && !safeModeCommand(line)) return (void)console.println("not available in Safe Mode");
-    if (line == "help") console.print(kHelp);
-    if (line[0] >= 'A' && line[0] <= 'Z') {  // an App, by its name with a capital
-        const AppInfo* app = apps ? apps->byCommand(line.c_str()) : nullptr;
-        if (!app) {
-            console.printf("No App called %s:", line.c_str());
-            if (apps)
-                for (auto* a : apps->visibleApps()) console.printf(" %s", AppManager::commandFor(a->id).c_str());
-            console.println();
-        } else if (apps->open(app->id)) console.printf("%s\n", app->title);
-        else console.println("Not now: Setup is running");
-        return;
-    }
-    if (netTools.command(line.c_str())) return;
-    if (line == "cancel") netTools.cancel();  // and a copy or a delete, below
-    if (line == "uname" || line == "uname -a") return (void)console.println(unameString().c_str());
-    if (line.starts_with("scp ")) return scpCommand(text::sub(line, 4));
-    if (line == "cancel" && scpService) scpService->cancel();
-    if (line == "ssh" || line.starts_with("ssh ")) return sshCommand(line.length() > 4 ? text::sub(line, 4) : std::string("status"));
-    if (line == "vpn" || line.starts_with("vpn ")) return vpnCommand(line.length() > 4 ? text::sub(line, 4) : std::string("status"));
-    if (line.starts_with("debug ")) return debugCommand(text::sub(line, 6), fromSerial);
-    if (line == "screenshot" || line.starts_with("screenshot ")) {
-        uint32_t seconds = text::clamp(text::toInt(text::sub(line, 10)), 0, 60);
-        shotPending = true;
-        shotFrom = console.origin();
-        shotDueMs = nowMs() + seconds * 1000;
-        if (seconds) console.printf("screenshot: in %lu s\n", (unsigned long)seconds);
-        return;
-    }
-    // Over the Debug Console these never get here: its own task answers them.
-    if (line == "coredump get" || line == "reset" || line.starts_with("get ") || line.starts_with("put "))
-        return (void)console.println("Debug Console only: scripts/rdbg.py speaks it");
-    if (line == "info") {
-        system_info::printSystem(console);
-        console.printf("wifi: %s, ip %s, rssi %d | sd: %s, %u write faults\n", wifi->ssid().c_str(), wifi->ip().c_str(),
-                       wifi->rssi(), storageService->state().present ? "present" : "none", (unsigned)card::faults().count);
-        if (apps) console.printf("app: %s%s\n", apps->foregroundTitle() ? apps->foregroundTitle() : "Launcher", apps->help().isOpen() ? " (the help panel is open)" : "");
-        console.printf("update: %s | debug console: %s\n", update->onProbation() ? "on probation" : "confirmed",
-                       !debugConsole->on() ? "off" : debugConsole->clientConnected() ? "on, a client connected" : "on");
-        system_info::printSlots(console, nvs);
-    }
-    if (line == "loop spin on" || line == "loop spin off") {
-        loopSpin = line.ends_with("on");
-        console.printf("loop: %s\n", loopSpin ? "spinning, no rest" : "resting between passes");
-    }
-    if (line == "tasks") {  // sampled now, printed a second later by tasksStep(): the loop must run in between
-        tasksTotal = system_info::sampleTasks(tasksBefore);
-        tasksDueMs = nowMs() + 1000;
-        tasksPasses = loopPasses;
-        tasksPending = true;
-        tasksFrom = console.origin();
-    }
-    if (line == "net") {  // bytes each service has read and written since boot (S1, Q121)
-        for (int i = 0; i < static_cast<int>(net::User::Count); i++) {
-            net::Traffic t = net::traffic(static_cast<net::User>(i));
-            console.printf("net: %-14s in %10lu  out %10lu\n", net::userName(static_cast<net::User>(i)), (unsigned long)t.in,
-                           (unsigned long)t.out);
-        }
-    }
-    if (line == "reboot") {
-        console.println("restarting");
-        delayMs(300);
-        sys::restart();
-    }
-    if (line == "boot other") console.printf("boot other: %s\n", system_info::bootOtherSlot());
-    if (line.starts_with("log level ")) {
-        int level = text::toInt(text::sub(line, 10));
-        esp_log_level_set("*", static_cast<esp_log_level_t>(text::clamp(level, 0, 5)));
-        console.printf("log level: %d\n", text::clamp(level, 0, 5));
-    }
-    if (line.starts_with("update ")) updateCommand(text::sub(line, 7));
-    if (line.starts_with("cp ") || line.starts_with("mv ") || line.starts_with("rm ") || line.starts_with("mkdir ") ||
-        line.starts_with("du ") || line == "cancel")
-        fileCommand(line);
-    if (line == "ls" || line.starts_with("ls ")) {
-        if (!storageService->state().present) return (void)console.println("sd: no card");
-        std::string path = line.length() > 3 ? text::sub(line, 3).c_str() : "/", pattern;
-        const std::string asked = path;
-        if (files::hasGlob(path) && !files::splitGlob(asked, path, pattern))  // /notes/*.txt: the folder, and what to show of it
-            return (void)console.println("ls: error a pattern goes in the last part of a path: /notes/*.txt");
-        Console::Origin from = console.origin();
-        storageService->runJob([path, pattern, asked, from]() {  // card access stays on the storage task
-            Console::As as(from);
-            card::File dir = card::open(path.c_str());
-            if (!dir || !dir.isDirectory()) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
-            for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-                if (!pattern.empty() && !files::globMatch(pattern, f.name())) continue;
-                console.printf("%10u  %-16s  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(),
-                               files::formatStamp(static_cast<uint32_t>(f.getLastWrite())).c_str(), f.name(), f.isDirectory() ? "/" : "");
-            }
-            console.printf("ls: end of %s\n", asked.c_str());
-        });
-    }
-    if (line.starts_with("install ")) update->installFromSd(text::sub(line, 8).c_str());  // Update from SD
-    if (line.starts_with("sd fill ")) {  // sd fill <folder> <count>: small files, to test a crowded folder
-        int space = text::lastIndexOf(line, ' ');
-        std::string folder = text::sub(line, 8, space).c_str();
-        int count = text::clamp(text::toInt(text::sub(line, space + 1)), 0, 1000);
-        Console::Origin from = console.origin();
-        storageService->runJob([folder, count, from]() {
-            Console::As as(from);
-            int made = 0;
-            for (int i = 1; i <= count; i++) {
-                char name[24];
-                snprintf(name, sizeof name, "file-%04d.txt", i);
-                card::File f = card::open(files::joinPath(folder, name).c_str(), "w");
-                if (!f) break;
-                f.printf("file %d\n", i);
-                f.close();
-                made++;
-            }
-            console.printf("sd fill: %d files in %s\n", made, folder.c_str());
-        });
-    }
-    if (line == "lora probe" && radioService) radioService->probe(console);
-    if (line == "lora status" && radioService) radioService->printStatus(console);
-    if ((line == "lora rx on" || line == "lora rx off") && radioService) radioService->setEcho(line.ends_with("on"));
-    // Bluetooth (M6, Q328): on and off is Settings > Bluetooth, which takes a restart to switch on.
-    if (companionService && line == "ble status") companionService->printStatus(console);
-    if (line == "ble on" && companionService && !companionService->on()) {  // as Settings does: on from a restart
-        settings.setBool(Setting::Bluetooth, true);
-        console.println("ble: on; restarting");
-        delayMs(300);
-        sys::restart();
-    }
-    if (line == "ble off") {
-        settings.setBool(Setting::Bluetooth, false);
-        console.println("ble: off");
-    }
-    if (companionService && line == "ble forget") console.println(companionService->forgetPhone() ? "ble: the phone is forgotten: it must pair again" : "ble: it couldn't be forgotten");
-    // The mesh (M4, Q302): on and off is Settings > Mesh.
-    if (meshService) {
-        if (line == "mesh status") meshService->printStatus(console);
-        if (line == "mesh nodes") meshService->printNodes(console);
-        if (line == "mesh channels") meshService->printChannels(console);
-        if (line == "mesh rx on" || line == "mesh rx off") meshService->setEcho(line.ends_with("on"));
-        if (line == "mesh on" || line == "mesh off") settings.setBool(Setting::MeshEnabled, line.ends_with("on"));
-        if (line == "mesh send on" || line == "mesh send off") {  // Settings > Mesh: Sending, or back to Listening (Q316)
-            bool on = line.ends_with("on");
-            if (on && !settings.canTransmit()) console.println("mesh: confirm the Region in Settings first: nothing transmits before");
-            else {
-                if (on) settings.setBool(Setting::MeshEnabled, true);
-                settings.setBool(Setting::MeshSend, on);
-                console.printf("mesh: %s\n", on ? "Sending" : "Listening");
-            }
-        }
-        // Q312: `mesh send <channel number> <text>`, `mesh dm <key's start or name> <text>`.
-        if (line.starts_with("mesh send ") && line != "mesh send on" && line != "mesh send off") {
-            std::string rest = text::sub(line, 10);
-            int space = text::indexOf(rest, ' ');
-            std::string why = space < 1 ? "usage: mesh send <channel number> <text>"
-                                        : meshService->sendChannel(text::toInt(text::sub(rest, 0, space)), text::sub(rest, space + 1).c_str());
-            console.printf("mesh: %s\n", why.empty() ? "sent" : why.c_str());
-        }
-        if (line.starts_with("mesh dm ")) {
-            std::string rest = text::sub(line, 8);
-            int space = text::indexOf(rest, ' ');
-            std::string who = space < 1 ? "" : text::sub(rest, 0, space).c_str(), why = "usage: mesh dm <key's start or name> <text>";
-            for (const roro::mesh::NodeRecord& n : meshService->nodes())
-                if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
-                    why = meshService->sendDirect(n.key, text::sub(rest, space + 1).c_str());
-                    if (why.empty()) why = "on its way to " + n.name;
-                    break;
-                }
-            console.printf("mesh: %s\n", why.c_str());
-        }
-        // Rooms (M6, Q339): `mesh login <key's start or name> [password]`: without one, the password kept.
-        if (line.starts_with("mesh login ")) {
-            std::string rest = text::sub(line, 11);
-            int space = text::indexOf(rest, ' ');
-            std::string who = (space < 0 ? rest : text::sub(rest, 0, space)).c_str();
-            std::string password = space < 0 ? "" : text::sub(rest, space + 1).c_str();
-            std::string why = "no node " + who;
-            for (const roro::mesh::NodeRecord& n : meshService->nodes())
-                if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
-                    why = meshService->login(n.key, password);
-                    if (why.empty()) why = "logging in to " + n.name;
-                    break;
-                }
-            console.printf("mesh: %s\n", why.c_str());
-        }
-        if (line == "mesh dms") {
-            for (const auto& t : meshService->direct().threads()) {
-                console.printf("%02x%02x%02x%02x %s, %u messages, %d unread\n", t.peer[0], t.peer[1], t.peer[2], t.peer[3],
-                               t.name.c_str(), (unsigned)t.messages.size(), t.unread);
-                for (const auto& m : t.messages)
-                    console.printf("  %s %s%s%s\n", m.own ? ">" : "<", m.text.c_str(), m.own ? "  " : "", m.own ? roro::mesh::messageStateText(m.state) : "");
-            }
-        }
-        if (line == "mesh advert" || line == "mesh advert flood") {  // Q312
-            std::string why = meshService->advertise(line.ends_with("flood"));
-            if (!why.empty()) console.printf("mesh: no advert: %s\n", why.c_str());
-        }
-        if (line == "mesh key") {
-            std::string key = meshService->publicKey();
-            console.printf("mesh: %s\n", key.empty() ? "no key yet: it is made when Mesh is first Sending" : ("this device's public key " + key).c_str());
-        }
-        // The private key: USB serial (or the device's own Shell) only, as `debug token` (Q306, ADR 0010).
-        if (line == "mesh key export" || line.starts_with("mesh key import ")) {
-            if (!fromSerial) console.println("mesh: the key goes in and out over USB only");
-            // While the Debug Console is on, its client can drive the Shell with `key` and read the
-            // screen with `screenshot`: the key would leave over Wi-Fi after all.
-            else if (debugConsole && debugConsole->on()) console.println("mesh: the key goes in and out over USB only: `debug off` first");
-            else if (line == "mesh key export") {
-                std::string key = meshService->exportKey();
-                if (key.empty()) console.println("mesh: no key yet");
-                else  // never into the Debug Console's ring, even while it is on (Q306, ADR 0004)
-                    console.printPrivate(("mesh: this device's key, private then public; whoever has it can be this device:\n" + key + "\n").c_str());
-            } else {
-                std::string why = meshService->importKey(text::sub(line, 16).c_str());
-                console.printf("mesh: %s\n", why.empty() ? "key taken" : why.c_str());
-            }
-        }
-        if (line.starts_with("mesh channel add ")) {  // #name, or <name><TAB><32 hex digits>
-            std::string arg = text::sub(line, 17);
-            int tab = text::indexOf(arg, '\t');
-            std::string name = (tab < 0 ? arg : text::sub(arg, 0, tab)).c_str();
-            std::string secret = tab < 0 ? "" : text::sub(arg, tab + 1).c_str();
-            std::string why = meshService->addChannel(name, secret);
-            console.printf("mesh: %s\n", why.empty() ? ("channel " + name + " added").c_str() : why.c_str());
-        }
-        if (line.starts_with("mesh channel remove ")) {
-            std::string name = text::sub(line, 20).c_str();
-            std::string why = meshService->removeChannel(name);
-            console.printf("mesh: %s\n", why.empty() ? ("channel " + name + " removed").c_str() : why.c_str());
-        }
-    }
-    if (line == "lora noise report" && noiseTest) noiseTest->printReport(console);
-    if (line == "lora noise test" && noiseTest && !noiseTest->running()) {
+// `lora noise test [gnss|quiet]` (issue #20): the Sweep under one changed condition at a time.
+static void startNoiseTest(const std::string& which) {
+    using C = NoiseTest::Condition;
+    if (which.empty()) {
         // One thing changed at a time, each put back before the next (issue #20). Wi-Fi off cuts the
         // Debug Console: the report prints when it's over, and `lora noise report` shows it again.
-        using C = NoiseTest::Condition;
         auto radioOptions = [](bool ldo, bool boosted) { return [=]() { radioService->debugOptions(ldo, boosted); }; };
         std::vector<C> conditions = {
             {"as it is", nullptr, nullptr},
@@ -1355,11 +1075,9 @@ static void runCommand(std::string line, bool fromSerial = false) {
             {"as it is, at the end", nullptr, nullptr, 8000},
         };
         noiseTest->start(std::move(conditions));
-    }
-    if (line == "lora noise test quiet" && noiseTest && !noiseTest->running()) {
+    } else if (which == "quiet") {
         // The same conditions as the first test, with the GNSS receiver in standby throughout: with
         // the loudest source out of the way, what else shows?
-        using C = NoiseTest::Condition;
         auto radioOptions = [](bool ldo, bool boosted) { return [=]() { radioService->debugOptions(ldo, boosted); }; };
         std::vector<C> conditions = {
             {"GNSS on (reference)", nullptr, nullptr},
@@ -1378,13 +1096,11 @@ static void runCommand(std::string line, bool fromSerial = false) {
             {"GNSS in standby, at the end", nullptr, []() { gnssService->restart(nowMs()); }, 8000},
         };
         noiseTest->start(std::move(conditions));
-    }
-    if (line == "lora noise test gnss" && noiseTest && !noiseTest->running()) {
+    } else {
         // The first test pointed at the GNSS receiver. Is it the receiver working, or its serial
         // line (about 20 sentences a second, next to the antenna)? Standby stops both; one sentence
         // a second quietens the line and leaves the receiver tracking. PCAS03 picks the sentences:
         // GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ANT; all eight are on by default.
-        using C = NoiseTest::Condition;
         auto standby = []() { gnssService->send("PCAS12,30"); };
         auto wake = []() { gnssService->restart(nowMs()); };
         std::vector<C> conditions = {
@@ -1399,297 +1115,576 @@ static void runCommand(std::string line, bool fromSerial = false) {
         };
         noiseTest->start(std::move(conditions));
     }
-    if (line.starts_with("lora sweep") && radioService) {  // on [from MHz] [to MHz] [step kHz] | off | dump
-        if (line == "lora sweep dump") radioService->printSweep(console);
-        else if (line == "lora sweep off") {
-            radioService->setSweepEcho(false);
-            radioService->sweep(false);
-        } else if (line.starts_with("lora sweep on")) {
-            double from = 863, to = 870, step = 100;
-            sscanf(line.c_str() + 13, "%lf %lf %lf", &from, &to, &step);
-            radioService->setSweepEcho(true);
-            radioService->sweep(true, from * 1e6 + 0.5, to * 1e6 + 0.5, step * 1e3 + 0.5);
-        }
+}
+
+// `key <name|char>`: a key as if pressed (key up|down|left|right|select|back|home|del|tab|space|help|shot).
+static void keyCommand(std::string k) {
+    // ctrl- alt- shift- before the name, in any order: `key ctrl-down`, `key alt-up`, `key ctrl-b`.
+    bool ctrl = false, alt = false, shift = false;
+    for (bool more = true; more;) {
+        more = false;
+        if (k.starts_with("ctrl-") && k.length() > 5) ctrl = more = true, k = text::sub(k, 5);
+        if (k.starts_with("alt-") && k.length() > 4) alt = more = true, k = text::sub(k, 4);
+        if (k.starts_with("shift-") && k.length() > 6) shift = more = true, k = text::sub(k, 6);
     }
-    if (line == "lora capture start" && loraCapture) {
-        std::string why = loraCapture->start(nowMs());
-        console.printf("lora capture: %s\n", why.empty() ? loraCapture->path().c_str() : why.c_str());
-    }
-    if (line == "lora capture stop" && loraCapture) loraCapture->stop();
-    if (line.starts_with("lora inject ") && radioService) {  // <hex> [rssi] [snr]: as if received
-        std::string hex = text::sub(line, 12);
-        int space = text::indexOf(hex, ' ');
-        float rssi = -100, snr = 5;
-        if (space > 0) sscanf(hex.c_str() + space + 1, "%f %f", &rssi, &snr), hex = text::sub(hex, 0, space);
-        uint8_t data[255];
-        size_t n = 0;
-        if (!roro::debug::parseHexBytes(hex.c_str(), data, sizeof data, n))
-            return (void)console.println("lora inject: usage: lora inject <hex> [rssi] [snr], two digits a byte, 255 bytes at most");
-        radioService->inject(data, n, rssi, snr);
-    }
-    if (line.starts_with("lora tx ") && radioService) {  // <hex>: a packet on the mesh, as it is (M5 step 1)
-        uint8_t data[255];
-        size_t n = 0;
-        // Nothing goes out unless Mesh is Sending (Q316), and a typo is not a packet: `lora tx hello`
-        // once sent two zero bytes on the public setting.
-        if (!meshService || !meshService->sending())
-            return (void)console.println("lora tx: Mesh is not Sending (Settings > GNSS and radio > Mesh)");
-        if (!roro::debug::parseHexBytes(text::sub(line, 8).c_str(), data, sizeof data, n))
-            return (void)console.println("lora tx: usage: lora tx <hex>, two digits a byte, 255 bytes at most");
-        uint32_t wait = 0;
-        RadioService::TxResult r = radioService->transmit(data, n, &wait);
-        console.printf("lora tx: %u B, %s", (unsigned)n, RadioService::txResultText(r));
-        if (r == RadioService::TxResult::OverBudget)
-            wait == 0xFFFFFFFFu ? console.print(": longer than the whole hour allows") : console.printf(", %lu s to wait", (unsigned long)(wait / 1000));
-        console.println();
-    }
-    if (line.starts_with("lora custom ") && radioService) {
-        double mhz = 0, bw = 0;
-        unsigned sf = 0, cr = 0, sync = 0, preamble = 8;
-        int n = sscanf(line.c_str() + 12, "%lf %lf %u %u %x %u", &mhz, &bw, &sf, &cr, &sync, &preamble);
-        // Inside what the Cap's SX1262 tunes (868 to 923 MHz) and LoRa's own limits.
-        if (n < 5 || mhz < 863 || mhz > 928 || bw < 7 || bw > 500 || sf < 5 || sf > 12 || cr < 5 || cr > 8 || sync > 0xFF)
-            console.println("lora custom: usage: lora custom <MHz> <BW kHz> <SF 5-12> <CR 5-8> <sync hex> [preamble]");
-        else {
-            radioService->setConfig({static_cast<uint32_t>(mhz * 1e6 + 0.5), static_cast<float>(bw), static_cast<uint8_t>(sf),
-                                     static_cast<uint8_t>(cr), static_cast<uint8_t>(sync), static_cast<uint16_t>(preamble), "Custom"});
-            console.printf("lora custom: %.3f MHz, BW %.1f kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n", mhz, bw, sf, cr, sync, preamble);
-        }
-    }
-    if (line.starts_with("lora preset ") && radioService) {
-        lora::ScanPreset p;
-        bool found = lora::findScanPreset(text::sub(line, 12).c_str(), p);
-        if (found) radioService->setPreset(p);
-        console.printf("lora preset: %s\n", found ? p.name : "unknown (LongFast LongSlow MediumSlow MediumFast ShortSlow ShortFast LongMod MeshCore)");
-    }
-    if (line == "gnss quiet on" || line == "gnss quiet off") {  // Settings > GNSS and radio > Pause GNSS for LoRa (issue #20)
-        settings.setBool(Setting::GnssQuietForLora, line.ends_with("on"));
-        console.printf("gnss quiet: %s\n", line.ends_with("on") ? "GNSS pauses while the LoRa radio listens" : "GNSS stays on");
-    }
-    if (line == "imu") {  // the Compass's sensor (issue #16), as it reads now
-        if (!M5.Imu.update()) console.println("imu: no reading");
-        else {
-            auto d = M5.Imu.getImuData();
-            console.printf("imu: type %d, accel %.2f %.2f %.2f g, gyro %.1f %.1f %.1f deg/s\n", static_cast<int>(M5.Imu.getType()),
-                           d.accel.x, d.accel.y, d.accel.z, d.gyro.x, d.gyro.y, d.gyro.z);
-        }
-    }
-    if (line == "gnss status" && gnssService) gnssService->printStatus(console, nowMs());
-    if ((line == "gnss nmea on" || line == "gnss nmea off") && gnssService) gnssService->setEcho(line.ends_with("on"));
-    if (line == "gnss restart" && gnssService) gnssService->restart(nowMs());
-    if (line == "gnss track start" && gnssService) {
-        std::string why = gnssService->startTrack(nowMs());
-        console.printf("gnss track: %s\n", why.empty() ? "recording" : why.c_str());
-    }
-    if (line == "gnss track stop" && gnssService) gnssService->stopTrack();
-    if (line.starts_with("gnss send ") && gnssService)  // the checksum is added
-        console.println(gnssService->send(text::sub(line, 10).c_str()) ? "gnss: sent" : "gnss: off");
-    if (line == "crash") crash_report::print(console, nvs);
-    if (line == "coredump erase") console.println(crash_report::erase() ? "coredump: erased" : "coredump: nothing to erase");
-    if (line == "crash abort") abort();
-    if (line == "crash wdt")
-        for (;;) {}  // the main loop never yields: the task watchdog fires
-    if (line.starts_with("led ") && statusLed) {  // led <r> <g> <b> | led off: held until changed (the LED's test)
-        int r = 0, g = 0, b = 0;
-        if (line == "led off") {
-            statusLed->release();
-            console.println("led: off");
-        } else if (std::sscanf(line.c_str() + 4, "%d %d %d", &r, &g, &b) == 3) {
-            statusLed->hold(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), 100);
-            console.printf("led: %s %d %d %d, the backlight at 100%% while lit\n", M5.Led.isEnabled() ? "lit" : "none on this board", r, g, b);
-        } else {
-            console.println("led <red> <green> <blue> (0-255) | led off");
-        }
-    }
-    if (line == "burst")
-        for (int i = 1; i <= 5; i++)
-            bus.publish(Event::withText(EventType::Notification, ("Burst " + std::to_string(i)).c_str(), 0));
-    if (line.starts_with("key ")) {  // key up|down|left|right|select|back|home|del|tab
-        std::string k = text::sub(line, 4);
-        // ctrl- alt- shift- before the name, in any order: `key ctrl-down`, `key alt-up`, `key ctrl-b`.
-        bool ctrl = false, alt = false, shift = false;
-        for (bool more = true; more;) {
-            more = false;
-            if (k.starts_with("ctrl-") && k.length() > 5) ctrl = more = true, k = text::sub(k, 5);
-            if (k.starts_with("alt-") && k.length() > 4) alt = more = true, k = text::sub(k, 4);
-            if (k.starts_with("shift-") && k.length() > 6) shift = more = true, k = text::sub(k, 6);
-        }
-        Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
-                : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
-                : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot : Key::Select;
-        KeyEvent ev = k == "space"                       ? KeyEvent::character(' ')
-                      : k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0])
-                                                      : KeyEvent::of(key);
-        ev.ctrl = ctrl;
-        ev.alt = alt;
-        ev.shift = shift;
-        if (!power->onKey(nowMs())) handleKey(ev);
-    }
-    if (line.starts_with("wifi add ")) {  // wifi add <ssid>\t<password>: credentials never touch the repo
-        int tab = text::indexOf(line, '\t');
-        std::string ssid = (tab > 0 ? text::sub(line, 9, tab) : text::sub(line, 9)).c_str();
-        std::string pass = tab > 0 ? text::sub(line, tab + 1).c_str() : "";
-        std::string error = savedNetworks->add(ssid, pass);
-        console.printf("wifi add: %s\n", error.empty() ? "ok" : error.c_str());
-        wifi->savedNetworksChanged();
-    }
-    if (line.starts_with("log ") && !line.starts_with("log level ")) {  // appends to a test IRC Log
-        std::string path = storage::dailyLogPath({"irc", "dev", "#test"}, clockService->localDate());
-        storageService->appendLine(path, clockService->displayTime() + " " + text::sub(line, 4).c_str());
-        console.printf("log: queued to %s\n", path.c_str());
-    }
-    if (line.starts_with("cat ")) {
-        std::string path = text::sub(line, 4).c_str();
-        card::File f = card::open(path.c_str());
-        if (!f) console.printf("cat: cannot open %s\n", path.c_str());
-        else {
-            console.printf("--- %s (%u B) ---\n", path.c_str(), (unsigned)f.size());
-            int shown = 0;
-            while (f.available() && shown < 1200) { console.write(f.read()); shown++; }
-            console.println("\n--- end ---");
-            f.close();
-        }
-    }
-    if (line.starts_with("sd put ")) startUpload(text::sub(line, 7));  // then raw bytes: see uploadStep()
-    if (line == "sd card") {  // what the card says it is, from its CID register
-        if (!storageService->state().present) return (void)console.println("sd card: no card");
-        Console::Origin from = console.origin();
-        storageService->runJob([from]() {
-            Console::As as(from);
-            uint8_t cid[16];
-            const char* type = card::isSdhc() ? "SDHC/SDXC" : "SDSC";
-            if (!card::cid(cid)) return (void)console.println("sd card: no SD card mounted");
-            console.printf("sd card: %s, %.1f GB, %s\n", type, card::cardBytes() / 1e9, sdCardSummary(parseSdCid(cid)).c_str());
-            console.printf("sd card: CID");
-            for (uint8_t b : cid) console.printf(" %02x", b);
-            console.println();
-        });
-    }
-    if (line == "sd list") {
-        storageService->requestListing();
-        listingWanted = true;
-        listingFrom = console.origin();
-    }
-    if (line.starts_with("gemini trust ")) {  // gemini trust <host> <port> <sha256>: accept a changed certificate
-        char host[96] = "", fp[80] = "";
-        int port = 1965;
-        if (geminiService && sscanf(text::sub(line, 13).c_str(), "%95s %d %79s", host, &port, fp) == 3) geminiService->trust(host, port, fp);
-    }
-    if (line.starts_with("gemini get "))
-        if (!geminiService || !geminiService->fetchToConsole(text::sub(line, 11).c_str())) console.println("gemini: busy, or unavailable in Safe Mode");
-    if (line == "irc start") irc->connect();
-    if (line == "irc stop") irc->disconnect();
-    if (line.starts_with("irc say ")) {  // irc say <buffer index> <text>
-        std::string rest = text::sub(line, 8);
-        int space = text::indexOf(rest, ' ');
-        int b = text::toInt(text::sub(rest, 0, space));
-        std::string text = text::sub(rest, space + 1).c_str();
-        irc->withSession([&](IrcSession& s) { s.input(b, text, clockService->utcNow()); });
-    }
-    if (line == "irc dump") {
-        console.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
-                       sys::freeHeap(), sys::minFreeHeap());
-        IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
-        console.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
-                       c.saslUser.empty() || c.saslPassword.empty() ? "off" : "on",
-                       c.nickservPassword.empty() ? "off" : "on", (unsigned)c.autojoin.size());
-        irc->withSession([](IrcSession& s) {
-            for (int i = 0; i < s.bufferCount(); i++) {
-                const auto& b = s.buffer(i);
-                console.printf("irc buffer %d %s unread %d%s\n", i, b.name.c_str(), b.unread, b.joined ? " joined" : "");
-                size_t from = 0;
-                for (size_t j = from; j < b.lines.size(); j++)
-                    console.printf("   <%s> %s\n", b.lines[j].nick.c_str(), b.lines[j].text.c_str());
-            }
-        });
-    }
-    if (line == "wifi status") {
-        console.printf("wifi: state %d ssid '%s' rssi %d ip %s clock %s heap %u min %u | fw %s%s\n",
-                       (int)wifi->state(), wifi->ssid().c_str(), wifi->rssi(), wifi->ip().c_str(),
-                       clockService->displayTime().c_str(), sys::freeHeap(), sys::minFreeHeap(), versionString(),
-                       update->onProbation() ? " (on probation)" : "");
-        WifiService::Connection c = wifi->connection();  // S1, Q115: what's in use and where it came from
-        if (c.connected) {
-            console.printf("wifi: address %s/%d (%s), gateway %s\n", c.address.c_str(), c.prefix, c.fixed ? "fixed" : "DHCP",
-                           c.gateway.empty() ? "none" : c.gateway.c_str());
-            console.printf("wifi: dns %s %s (%s)\n", c.dns[0].empty() ? "none" : c.dns[0].c_str(), c.dns[1].c_str(),
-                           vpnService && vpnService->dnsThroughIt() ? "VPN" : c.dnsFromSettings ? "Settings" : "DHCP");
-            console.print("wifi: ntp");
-            for (int i = 0; i < c.ntpCount; i++) console.printf(" %s (%s%s)", c.ntp[i].server.c_str(), c.ntp[i].fromDhcp ? "DHCP" : "Settings", c.ntp[i].answered ? ", answered" : "");
-            console.println(c.ntpCount ? "" : " none");
-        }
-    }
-    if (line.starts_with("wifi ip ")) {  // wifi ip <ssid> dhcp | <address>/<prefix> [gateway]  (the SSID may hold spaces)
-        std::string rest = text::sub(line, 8).c_str();
-        if (rest == "keep") {  // the trial setting stays
-            console.println(ipTrial.active ? "wifi ip: kept" : "wifi ip: no trial running");
-            ipTrial.active = false;
-            return;
-        }
-        uint32_t trialS = 0;
-        size_t tryAt = rest.rfind(" try ");
-        if (tryAt != std::string::npos) {
-            trialS = strtoul(rest.c_str() + tryAt + 5, nullptr, 10);
-            rest = rest.substr(0, tryAt);
-        }
-        std::string ssid, why;
-        net::FixedIp fixed;
-        bool dhcp = rest.size() > 5 && rest.compare(rest.size() - 5, 5, " dhcp") == 0;
-        if (dhcp) ssid = rest.substr(0, rest.size() - 5);
-        else {
-            size_t slash = rest.rfind('/'), space = slash == std::string::npos ? slash : rest.rfind(' ', slash);
-            if (space == std::string::npos) why = "usage: wifi ip <ssid> dhcp | <address>/<prefix> [gateway]";
-            else {
-                ssid = rest.substr(0, space);
-                why = net::parseFixed(rest.substr(space + 1), fixed);
-            }
-        }
-        const SavedNetwork* before = why.empty() ? savedNetworks->find(ssid) : nullptr;
-        if (before && trialS) ipTrial = {true, nowMs() + trialS * 1000, ssid, before->fixed, before->ip};
-        if (why.empty()) why = savedNetworks->setIp(ssid, dhcp ? nullptr : &fixed);
-        if (!why.empty()) return (void)console.printf("wifi ip: %s\n", why.c_str());
-        console.printf("wifi ip: %s is now %s\n", ssid.c_str(), dhcp ? "Automatic (DHCP)" : net::formatFixed(fixed).c_str());
-        wifi->ipSettingChanged(ssid);
-    }
-    if ((line.starts_with("wifi dns ") && !line.starts_with("wifi dns always")) || line.starts_with("wifi ntp ")) {  // <a> [b]
-        bool dns = line.starts_with("wifi dns ");
-        std::string rest = text::sub(line, 9).c_str();
-        size_t space = rest.find(' ');
-        std::string first = rest.substr(0, space), second = space == std::string::npos ? "" : rest.substr(space + 1);
-        Setting a = dns ? Setting::Dns1 : Setting::Ntp1, b = dns ? Setting::Dns2 : Setting::Ntp2;
-        std::string oldFirst = settings.getString(a);
-        // Both or neither: a refused second entry leaves the first as it was.
-        bool ok = settings.setString(a, first) && (settings.setString(b, second) || (settings.setString(a, oldFirst), false));
-        if (!ok) console.printf("wifi %s: %s\n", dns ? "dns" : "ntp", dns ? "an IPv4 address, then a second one if you like" : "a host name or an IPv4 address, then a second one if you like");
-        else {
-            console.printf("wifi %s: %s %s\n", dns ? "dns" : "ntp", first.c_str(), second.c_str());
-            wifi->serversChanged();
-        }
-    }
-    if (line == "wifi dns always on" || line == "wifi dns always off") {
-        settings.setBool(Setting::DnsAlways, line.ends_with("on"));
-        wifi->serversChanged();
-    }
-    if (line == "theme" || line.starts_with("theme ")) {  // theme [0-6] [light|dark]
-        std::string rest = line.length() > 6 ? text::sub(line, 6).c_str() : "";
-        if (!rest.empty() && isdigit(static_cast<unsigned char>(rest[0]))) settings.setInt(Setting::Theme, rest[0] - '0');
-        if (rest.find("light") != std::string::npos) settings.setBool(Setting::ThemeLight, true);
-        if (rest.find("dark") != std::string::npos) settings.setBool(Setting::ThemeLight, false);
-        for (int t = 0; t < ui::kThemeCount; ++t)
-            console.printf("theme: %d %s%s\n", t, ui::themeName(t), t == settings.getInt(Setting::Theme) ? (settings.getBool(Setting::ThemeLight) ? " (light)" : " (dark)") : "");
-    }
-    if (line == "sound off") settings.setBool(Setting::Sound, false);
-    if (line == "sound on") settings.setBool(Setting::Sound, true);
-    if (line == "short") {
-        settings.setInt(Setting::DimTimeoutS, 5);
-        settings.setInt(Setting::OffTimeoutS, 10);
-    }
-    if (line == "normal") {  // one at a time, each below or above the other: this order reaches 30/60 from any pair (test_settings)
-        settings.setInt(Setting::DimTimeoutS, 30);
-        settings.setInt(Setting::OffTimeoutS, 60);
-        settings.setInt(Setting::DimTimeoutS, 30);
+    Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
+            : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
+            : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot : Key::Select;
+    KeyEvent ev = k == "space"                       ? KeyEvent::character(' ')
+                  : k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0])
+                                                  : KeyEvent::of(key);
+    ev.ctrl = ctrl;
+    ev.alt = alt;
+    ev.shift = shift;
+    if (!power->onKey(nowMs())) handleKey(ev);
+}
+
+static void wifiStatusCommand() {
+    console.printf("wifi: state %d ssid '%s' rssi %d ip %s clock %s heap %u min %u | fw %s%s\n",
+                   (int)wifi->state(), wifi->ssid().c_str(), wifi->rssi(), wifi->ip().c_str(),
+                   clockService->displayTime().c_str(), sys::freeHeap(), sys::minFreeHeap(), versionString(),
+                   update->onProbation() ? " (on probation)" : "");
+    WifiService::Connection c = wifi->connection();  // S1, Q115: what's in use and where it came from
+    if (c.connected) {
+        console.printf("wifi: address %s/%d (%s), gateway %s\n", c.address.c_str(), c.prefix, c.fixed ? "fixed" : "DHCP",
+                       c.gateway.empty() ? "none" : c.gateway.c_str());
+        console.printf("wifi: dns %s %s (%s)\n", c.dns[0].empty() ? "none" : c.dns[0].c_str(), c.dns[1].c_str(),
+                       vpnService && vpnService->dnsThroughIt() ? "VPN" : c.dnsFromSettings ? "Settings" : "DHCP");
+        console.print("wifi: ntp");
+        for (int i = 0; i < c.ntpCount; i++) console.printf(" %s (%s%s)", c.ntp[i].server.c_str(), c.ntp[i].fromDhcp ? "DHCP" : "Settings", c.ntp[i].answered ? ", answered" : "");
+        console.println(c.ntpCount ? "" : " none");
     }
 }
+
+// `wifi ip <ssid> dhcp | <address>/<prefix> [gateway] [try <seconds>] | keep` (the SSID may hold spaces).
+static void wifiIpCommand(std::string rest) {
+    if (rest == "keep") {  // the trial setting stays
+        console.println(ipTrial.active ? "wifi ip: kept" : "wifi ip: no trial running");
+        ipTrial.active = false;
+        return;
+    }
+    uint32_t trialS = 0;
+    size_t tryAt = rest.rfind(" try ");
+    if (tryAt != std::string::npos) {
+        trialS = strtoul(rest.c_str() + tryAt + 5, nullptr, 10);
+        rest = rest.substr(0, tryAt);
+    }
+    std::string ssid, why;
+    net::FixedIp fixed;
+    bool dhcp = rest.size() > 5 && rest.compare(rest.size() - 5, 5, " dhcp") == 0;
+    if (dhcp) ssid = rest.substr(0, rest.size() - 5);
+    else {
+        size_t slash = rest.rfind('/'), space = slash == std::string::npos ? slash : rest.rfind(' ', slash);
+        if (space == std::string::npos) why = "usage: wifi ip <ssid> dhcp | <address>/<prefix> [gateway]";
+        else {
+            ssid = rest.substr(0, space);
+            why = net::parseFixed(rest.substr(space + 1), fixed);
+        }
+    }
+    const SavedNetwork* before = why.empty() ? savedNetworks->find(ssid) : nullptr;
+    if (before && trialS) ipTrial = {true, nowMs() + trialS * 1000, ssid, before->fixed, before->ip};
+    if (why.empty()) why = savedNetworks->setIp(ssid, dhcp ? nullptr : &fixed);
+    if (!why.empty()) return (void)console.printf("wifi ip: %s\n", why.c_str());
+    console.printf("wifi ip: %s is now %s\n", ssid.c_str(), dhcp ? "Automatic (DHCP)" : net::formatFixed(fixed).c_str());
+    wifi->ipSettingChanged(ssid);
+}
+
+// The console's commands (lib/debug/src/command_table.h): the table says which command a line is and what
+// follows its name; each has its `case` here, and a command without one doesn't build.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"
+static void runCommand(std::string line, bool fromSerial = false) {
+    using debug::Cmd;
+    text::trim(line);
+    if (line.empty()) return;
+    if (line[0] >= 'A' && line[0] <= 'Z') {  // an App, by its name with a capital
+        if (safeMode) return (void)console.println("not available in Safe Mode");
+        const AppInfo* app = apps ? apps->byCommand(line.c_str()) : nullptr;
+        if (!app) {
+            console.printf("No App called %s:", line.c_str());
+            if (apps)
+                for (auto* a : apps->visibleApps()) console.printf(" %s", AppManager::commandFor(a->id).c_str());
+            console.println();
+        } else if (apps->open(app->id)) console.printf("%s\n", app->title);
+        else console.println("Not now: Setup is running");
+        return;
+    }
+    debug::ParsedCommand parsed = debug::parseCommand(line);
+    if (parsed.result != debug::ParsedCommand::Result::Ok) return (void)console.println(debug::commandProblem(parsed, line).c_str());
+    if (safeMode && !parsed.spec->safeMode) return (void)console.println("not available in Safe Mode");
+    const std::string& args = parsed.args;
+    const std::string name = parsed.spec->name;
+    const bool on = name.ends_with(" on") || name.ends_with(" start");  // the on|off and start|stop pairs
+    switch (parsed.spec->cmd) {
+        case Cmd::Help:  // printed a part at a time by helpStep()
+            helpAt = 0;
+            helpFrom = console.origin();
+            break;
+        case Cmd::NetTool: netTools.command(line.c_str()); break;
+        case Cmd::Cancel:  // whichever is running: a network tool, a copy, a file operation
+            netTools.cancel();
+            if (scpService) scpService->cancel();
+            fileCommand(line);
+            break;
+        case Cmd::Uname: console.println(unameString().c_str()); break;
+        case Cmd::Scp: scpCommand(args); break;
+        case Cmd::Ssh: sshCommand(args.empty() ? std::string("status") : args); break;
+        case Cmd::Vpn: vpnCommand(args.empty() ? std::string("status") : args); break;
+        case Cmd::Debug: debugCommand(args, fromSerial); break;
+        case Cmd::Screenshot: {
+            uint32_t seconds = text::clamp(text::toInt(args), 0, 60);
+            shotPending = true;
+            shotFrom = console.origin();
+            shotDueMs = nowMs() + seconds * 1000;
+            if (seconds) console.printf("screenshot: in %lu s\n", (unsigned long)seconds);
+            break;
+        }
+        // Over the Debug Console these never get here: its own task answers them.
+        case Cmd::RdbgOnly: console.println("Debug Console only: scripts/rdbg.py speaks it"); break;
+        case Cmd::Info:
+            system_info::printSystem(console);
+            console.printf("wifi: %s, ip %s, rssi %d | sd: %s, %u write faults\n", wifi->ssid().c_str(), wifi->ip().c_str(),
+                           wifi->rssi(), storageService->state().present ? "present" : "none", (unsigned)card::faults().count);
+            if (apps) console.printf("app: %s%s\n", apps->foregroundTitle() ? apps->foregroundTitle() : "Launcher", apps->help().isOpen() ? " (the help panel is open)" : "");
+            console.printf("update: %s | debug console: %s\n", update->onProbation() ? "on probation" : "confirmed",
+                           !debugConsole->on() ? "off" : debugConsole->clientConnected() ? "on, a client connected" : "on");
+            system_info::printSlots(console, nvs);
+            break;
+        case Cmd::LoopSpin:
+            loopSpin = on;
+            console.printf("loop: %s\n", loopSpin ? "spinning, no rest" : "resting between passes");
+            break;
+        case Cmd::Tasks:  // sampled now, printed a second later by tasksStep(): the loop must run in between
+            tasksTotal = system_info::sampleTasks(tasksBefore);
+            tasksDueMs = nowMs() + 1000;
+            tasksPasses = loopPasses;
+            tasksPending = true;
+            tasksFrom = console.origin();
+            break;
+        case Cmd::Net:  // bytes each service has read and written since boot (S1, Q121)
+            for (int i = 0; i < static_cast<int>(net::User::Count); i++) {
+                net::Traffic t = net::traffic(static_cast<net::User>(i));
+                console.printf("net: %-14s in %10lu  out %10lu\n", net::userName(static_cast<net::User>(i)), (unsigned long)t.in,
+                               (unsigned long)t.out);
+            }
+            break;
+        case Cmd::Reboot:
+            console.println("restarting");
+            delayMs(300);
+            sys::restart();
+            break;
+        case Cmd::BootOther: console.printf("boot other: %s\n", system_info::bootOtherSlot()); break;
+        case Cmd::LogLevel: {
+            int level = text::clamp(text::toInt(args), 0, 5);
+            esp_log_level_set("*", static_cast<esp_log_level_t>(level));
+            console.printf("log level: %d\n", level);
+            break;
+        }
+        case Cmd::Update: updateCommand(args); break;
+        case Cmd::Install: update->installFromSd(args.c_str()); break;  // Update from SD
+        case Cmd::FileOp: fileCommand(line); break;
+        case Cmd::Ls: {
+            if (!storageService->state().present) return (void)console.println("sd: no card");
+            std::string path = args.empty() ? "/" : args, pattern;
+            const std::string asked = path;
+            if (files::hasGlob(path) && !files::splitGlob(asked, path, pattern))  // /notes/*.txt: the folder, and what to show of it
+                return (void)console.println("ls: error a pattern goes in the last part of a path: /notes/*.txt");
+            Console::Origin from = console.origin();
+            storageService->runJob([path, pattern, asked, from]() {  // card access stays on the storage task
+                Console::As as(from);
+                card::File dir = card::open(path.c_str());
+                if (!dir || !dir.isDirectory()) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
+                for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+                    if (!pattern.empty() && !files::globMatch(pattern, f.name())) continue;
+                    console.printf("%10u  %-16s  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(),
+                                   files::formatStamp(static_cast<uint32_t>(f.getLastWrite())).c_str(), f.name(), f.isDirectory() ? "/" : "");
+                }
+                console.printf("ls: end of %s\n", asked.c_str());
+            });
+            break;
+        }
+        case Cmd::Cat: {
+            card::File f = card::open(args.c_str());
+            if (!f) console.printf("cat: cannot open %s\n", args.c_str());
+            else {
+                console.printf("--- %s (%u B) ---\n", args.c_str(), (unsigned)f.size());
+                int shown = 0;
+                while (f.available() && shown < 1200) { console.write(f.read()); shown++; }
+                console.println("\n--- end ---");
+                f.close();
+            }
+            break;
+        }
+        case Cmd::SdFill: {  // sd fill <folder> <count>: small files, to test a crowded folder
+            int space = text::lastIndexOf(args, ' ');
+            if (space < 1) return (void)console.println("sd fill: usage: sd fill <folder> <count>");
+            std::string folder = text::sub(args, 0, space);
+            int count = text::clamp(text::toInt(text::sub(args, space + 1)), 0, 1000);
+            Console::Origin from = console.origin();
+            storageService->runJob([folder, count, from]() {
+                Console::As as(from);
+                int made = 0;
+                for (int i = 1; i <= count; i++) {
+                    char file[24];
+                    snprintf(file, sizeof file, "file-%04d.txt", i);
+                    card::File f = card::open(files::joinPath(folder, file).c_str(), "w");
+                    if (!f) break;
+                    f.printf("file %d\n", i);
+                    f.close();
+                    made++;
+                }
+                console.printf("sd fill: %d files in %s\n", made, folder.c_str());
+            });
+            break;
+        }
+        case Cmd::SdPut: startUpload(args); break;  // then raw bytes: see uploadStep()
+        case Cmd::SdCard: {  // what the card says it is, from its CID register
+            if (!storageService->state().present) return (void)console.println("sd card: no card");
+            Console::Origin from = console.origin();
+            storageService->runJob([from]() {
+                Console::As as(from);
+                uint8_t cid[16];
+                const char* type = card::isSdhc() ? "SDHC/SDXC" : "SDSC";
+                if (!card::cid(cid)) return (void)console.println("sd card: no SD card mounted");
+                console.printf("sd card: %s, %.1f GB, %s\n", type, card::cardBytes() / 1e9, sdCardSummary(parseSdCid(cid)).c_str());
+                console.printf("sd card: CID");
+                for (uint8_t b : cid) console.printf(" %02x", b);
+                console.println();
+            });
+            break;
+        }
+        case Cmd::SdList:
+            storageService->requestListing();
+            listingWanted = true;
+            listingFrom = console.origin();
+            break;
+        case Cmd::Log: {  // appends to a test IRC Log
+            std::string path = storage::dailyLogPath({"irc", "dev", "#test"}, clockService->localDate());
+            storageService->appendLine(path, clockService->displayTime() + " " + args);
+            console.printf("log: queued to %s\n", path.c_str());
+            break;
+        }
+        case Cmd::LoraProbe: radioService->probe(console); break;
+        case Cmd::LoraStatus: radioService->printStatus(console); break;
+        case Cmd::LoraRx: radioService->setEcho(on); break;
+        case Cmd::LoraPreset: {
+            lora::ScanPreset p;
+            bool found = lora::findScanPreset(args.c_str(), p);
+            if (found) radioService->setPreset(p);
+            console.printf("lora preset: %s\n", found ? p.name : "unknown (LongFast LongSlow MediumSlow MediumFast ShortSlow ShortFast LongMod MeshCore)");
+            break;
+        }
+        case Cmd::LoraCustom: {
+            double mhz = 0, bw = 0;
+            unsigned sf = 0, cr = 0, sync = 0, preamble = 8;
+            int n = sscanf(args.c_str(), "%lf %lf %u %u %x %u", &mhz, &bw, &sf, &cr, &sync, &preamble);
+            // Inside what the Cap's SX1262 tunes (868 to 923 MHz) and LoRa's own limits.
+            if (n < 5 || mhz < 863 || mhz > 928 || bw < 7 || bw > 500 || sf < 5 || sf > 12 || cr < 5 || cr > 8 || sync > 0xFF)
+                console.println("lora custom: usage: lora custom <MHz> <BW kHz> <SF 5-12> <CR 5-8> <sync hex> [preamble]");
+            else {
+                radioService->setConfig({static_cast<uint32_t>(mhz * 1e6 + 0.5), static_cast<float>(bw), static_cast<uint8_t>(sf),
+                                         static_cast<uint8_t>(cr), static_cast<uint8_t>(sync), static_cast<uint16_t>(preamble), "Custom"});
+                console.printf("lora custom: %.3f MHz, BW %.1f kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n", mhz, bw, sf, cr, sync, preamble);
+            }
+            break;
+        }
+        case Cmd::LoraSweep:  // on [from MHz] [to MHz] [step kHz] | off | dump
+            if (name == "lora sweep dump") radioService->printSweep(console);
+            else if (name == "lora sweep off") {
+                radioService->setSweepEcho(false);
+                radioService->sweep(false);
+            } else {
+                double from = 863, to = 870, step = 100;
+                sscanf(args.c_str(), "%lf %lf %lf", &from, &to, &step);
+                radioService->setSweepEcho(true);
+                radioService->sweep(true, from * 1e6 + 0.5, to * 1e6 + 0.5, step * 1e3 + 0.5);
+            }
+            break;
+        case Cmd::LoraCapture:
+            if (!on) loraCapture->stop();
+            else {
+                std::string why = loraCapture->start(nowMs());
+                console.printf("lora capture: %s\n", why.empty() ? loraCapture->path().c_str() : why.c_str());
+            }
+            break;
+        case Cmd::LoraInject: {  // <hex> [rssi] [snr]: as if received
+            std::string hex = args;
+            int space = text::indexOf(hex, ' ');
+            float rssi = -100, snr = 5;
+            if (space > 0) sscanf(hex.c_str() + space + 1, "%f %f", &rssi, &snr), hex = text::sub(hex, 0, space);
+            uint8_t data[255];
+            size_t n = 0;
+            if (!roro::debug::parseHexBytes(hex.c_str(), data, sizeof data, n))
+                return (void)console.println("lora inject: usage: lora inject <hex> [rssi] [snr], two digits a byte, 255 bytes at most");
+            radioService->inject(data, n, rssi, snr);
+            break;
+        }
+        case Cmd::LoraTx: {  // <hex>: a packet on the mesh, as it is (M5 step 1)
+            uint8_t data[255];
+            size_t n = 0;
+            // Nothing goes out unless Mesh is Sending (Q316), and a typo is not a packet: `lora tx hello`
+            // once sent two zero bytes on the public setting.
+            if (!meshService || !meshService->sending())
+                return (void)console.println("lora tx: Mesh is not Sending (Settings > GNSS and radio > Mesh)");
+            if (!roro::debug::parseHexBytes(args.c_str(), data, sizeof data, n))
+                return (void)console.println("lora tx: usage: lora tx <hex>, two digits a byte, 255 bytes at most");
+            uint32_t wait = 0;
+            RadioService::TxResult r = radioService->transmit(data, n, &wait);
+            console.printf("lora tx: %u B, %s", (unsigned)n, RadioService::txResultText(r));
+            if (r == RadioService::TxResult::OverBudget)
+                wait == 0xFFFFFFFFu ? console.print(": longer than the whole hour allows") : console.printf(", %lu s to wait", (unsigned long)(wait / 1000));
+            console.println();
+            break;
+        }
+        case Cmd::LoraNoiseReport: noiseTest->printReport(console); break;
+        case Cmd::LoraNoiseTest:
+            if (noiseTest->running()) return (void)console.println("lora noise test: one is running");
+            if (args.empty() || args == "gnss" || args == "quiet") startNoiseTest(args);
+            else console.println("lora noise test [gnss|quiet]");
+            break;
+        // Bluetooth (M6, Q328): on and off is Settings > Bluetooth, which takes a restart to switch on.
+        case Cmd::BleStatus: companionService->printStatus(console); break;
+        case Cmd::BleOn:
+            if (companionService->on()) return (void)console.println("ble: it is on");
+            settings.setBool(Setting::Bluetooth, true);  // as Settings does: on from a restart
+            console.println("ble: on; restarting");
+            delayMs(300);
+            sys::restart();
+            break;
+        case Cmd::BleOff:
+            settings.setBool(Setting::Bluetooth, false);
+            console.println("ble: off");
+            break;
+        case Cmd::BleForget: console.println(companionService->forgetPhone() ? "ble: the phone is forgotten: it must pair again" : "ble: it couldn't be forgotten"); break;
+        // The mesh (M4, Q302): on and off is Settings > Mesh.
+        case Cmd::MeshStatus: meshService->printStatus(console); break;
+        case Cmd::MeshNodes: meshService->printNodes(console); break;
+        case Cmd::MeshChannels: meshService->printChannels(console); break;
+        case Cmd::MeshRx: meshService->setEcho(on); break;
+        case Cmd::MeshOnOff: settings.setBool(Setting::MeshEnabled, on); break;
+        case Cmd::MeshSendMode:  // Settings > Mesh: Sending, or back to Listening (Q316)
+            if (on && !settings.canTransmit()) console.println("mesh: confirm the Region in Settings first: nothing transmits before");
+            else {
+                if (on) settings.setBool(Setting::MeshEnabled, true);
+                settings.setBool(Setting::MeshSend, on);
+                console.printf("mesh: %s\n", on ? "Sending" : "Listening");
+            }
+            break;
+        case Cmd::MeshSend: {  // Q312: `mesh send <channel number> <text>`
+            int space = text::indexOf(args, ' ');
+            std::string why = space < 1 ? "usage: mesh send <channel number> <text>"
+                                        : meshService->sendChannel(text::toInt(text::sub(args, 0, space)), text::sub(args, space + 1).c_str());
+            console.printf("mesh: %s\n", why.empty() ? "sent" : why.c_str());
+            break;
+        }
+        case Cmd::MeshDm: {  // `mesh dm <key's start or name> <text>`
+            int space = text::indexOf(args, ' ');
+            std::string who = space < 1 ? "" : text::sub(args, 0, space), why = "usage: mesh dm <key's start or name> <text>";
+            for (const roro::mesh::NodeRecord& n : meshService->nodes())
+                if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
+                    why = meshService->sendDirect(n.key, text::sub(args, space + 1).c_str());
+                    if (why.empty()) why = "on its way to " + n.name;
+                    break;
+                }
+            console.printf("mesh: %s\n", why.c_str());
+            break;
+        }
+        case Cmd::MeshLogin: {  // Rooms (M6, Q339): `mesh login <key's start or name> [password]`: without one, the password kept.
+            int space = text::indexOf(args, ' ');
+            std::string who = space < 0 ? args : text::sub(args, 0, space);
+            std::string password = space < 0 ? "" : text::sub(args, space + 1);
+            std::string why = "no node " + who;
+            for (const roro::mesh::NodeRecord& n : meshService->nodes())
+                if (!who.empty() && (n.keyHex().rfind(who, 0) == 0 || n.name == who)) {
+                    why = meshService->login(n.key, password);
+                    if (why.empty()) why = "logging in to " + n.name;
+                    break;
+                }
+            console.printf("mesh: %s\n", why.c_str());
+            break;
+        }
+        case Cmd::MeshDms:
+            for (const auto& t : meshService->direct().threads()) {
+                console.printf("%02x%02x%02x%02x %s, %u messages, %d unread\n", t.peer[0], t.peer[1], t.peer[2], t.peer[3],
+                               t.name.c_str(), (unsigned)t.messages.size(), t.unread);
+                for (const auto& m : t.messages)
+                    console.printf("  %s %s%s%s\n", m.own ? ">" : "<", m.text.c_str(), m.own ? "  " : "", m.own ? roro::mesh::messageStateText(m.state) : "");
+            }
+            break;
+        case Cmd::MeshAdvert: {  // Q312
+            if (!args.empty() && args != "flood") return (void)console.println("mesh advert [flood]");
+            std::string why = meshService->advertise(args == "flood");
+            if (!why.empty()) console.printf("mesh: no advert: %s\n", why.c_str());
+            break;
+        }
+        case Cmd::MeshKey: {
+            std::string key = meshService->publicKey();
+            console.printf("mesh: %s\n", key.empty() ? "no key yet: it is made when Mesh is first Sending" : ("this device's public key " + key).c_str());
+            break;
+        }
+        // The private key: USB serial (or the device's own Shell) only, as `debug token` (Q306, ADR 0010).
+        case Cmd::MeshKeyExport:
+        case Cmd::MeshKeyImport:
+            if (!fromSerial) console.println("mesh: the key goes in and out over USB only");
+            // While the Debug Console is on, its client can drive the Shell with `key` and read the
+            // screen with `screenshot`: the key would leave over Wi-Fi after all.
+            else if (debugConsole && debugConsole->on()) console.println("mesh: the key goes in and out over USB only: `debug off` first");
+            else if (parsed.spec->cmd == Cmd::MeshKeyExport) {
+                std::string key = meshService->exportKey();
+                if (key.empty()) console.println("mesh: no key yet");
+                else  // never into the Debug Console's ring, even while it is on (Q306, ADR 0004)
+                    console.printPrivate(("mesh: this device's key, private then public; whoever has it can be this device:\n" + key + "\n").c_str());
+            } else {
+                std::string why = meshService->importKey(args.c_str());
+                console.printf("mesh: %s\n", why.empty() ? "key taken" : why.c_str());
+            }
+            break;
+        case Cmd::MeshChannelAdd: {  // #name, or <name><TAB><32 hex digits>
+            int tab = text::indexOf(args, '\t');
+            std::string channel = tab < 0 ? args : text::sub(args, 0, tab);
+            std::string secret = tab < 0 ? "" : text::sub(args, tab + 1);
+            std::string why = meshService->addChannel(channel, secret);
+            console.printf("mesh: %s\n", why.empty() ? ("channel " + channel + " added").c_str() : why.c_str());
+            break;
+        }
+        case Cmd::MeshChannelRemove: {
+            std::string why = meshService->removeChannel(args);
+            console.printf("mesh: %s\n", why.empty() ? ("channel " + args + " removed").c_str() : why.c_str());
+            break;
+        }
+        case Cmd::GnssStatus: gnssService->printStatus(console, nowMs()); break;
+        case Cmd::GnssRestart: gnssService->restart(nowMs()); break;
+        case Cmd::GnssTrack:
+            if (!on) gnssService->stopTrack();
+            else {
+                std::string why = gnssService->startTrack(nowMs());
+                console.printf("gnss track: %s\n", why.empty() ? "recording" : why.c_str());
+            }
+            break;
+        case Cmd::GnssNmea: gnssService->setEcho(on); break;
+        case Cmd::GnssSend: console.println(gnssService->send(args.c_str()) ? "gnss: sent" : "gnss: off"); break;  // the checksum is added
+        case Cmd::GnssQuiet:  // Settings > GNSS and radio > Pause GNSS for LoRa (issue #20)
+            settings.setBool(Setting::GnssQuietForLora, on);
+            console.printf("gnss quiet: %s\n", on ? "GNSS pauses while the LoRa radio listens" : "GNSS stays on");
+            break;
+        case Cmd::Imu:  // the Compass's sensor (issue #16), as it reads now
+            if (!M5.Imu.update()) console.println("imu: no reading");
+            else {
+                auto d = M5.Imu.getImuData();
+                console.printf("imu: type %d, accel %.2f %.2f %.2f g, gyro %.1f %.1f %.1f deg/s\n", static_cast<int>(M5.Imu.getType()),
+                               d.accel.x, d.accel.y, d.accel.z, d.gyro.x, d.gyro.y, d.gyro.z);
+            }
+            break;
+        case Cmd::Crash: crash_report::print(console, nvs); break;
+        case Cmd::CrashAbort: abort();
+        case Cmd::CrashWdt:
+            for (;;) {}  // the main loop never yields: the task watchdog fires
+        case Cmd::CoredumpErase: console.println(crash_report::erase() ? "coredump: erased" : "coredump: nothing to erase"); break;
+        case Cmd::Led: {  // led <r> <g> <b> | led off: held until changed (the LED's test)
+            int r = 0, g = 0, b = 0;
+            if (args == "off") {
+                statusLed->release();
+                console.println("led: off");
+            } else if (std::sscanf(args.c_str(), "%d %d %d", &r, &g, &b) == 3) {
+                statusLed->hold(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), 100);
+                console.printf("led: %s %d %d %d, the backlight at 100%% while lit\n", M5.Led.isEnabled() ? "lit" : "none on this board", r, g, b);
+            } else {
+                console.println("led <red> <green> <blue> (0-255) | led off");
+            }
+            break;
+        }
+        case Cmd::Burst:
+            for (int i = 1; i <= 5; i++)
+                bus.publish(Event::withText(EventType::Notification, ("Burst " + std::to_string(i)).c_str(), 0));
+            break;
+        case Cmd::Key: keyCommand(args); break;
+        case Cmd::Theme:  // theme [0-6] [light|dark]
+            if (!args.empty() && isdigit(static_cast<unsigned char>(args[0]))) settings.setInt(Setting::Theme, args[0] - '0');
+            if (args.find("light") != std::string::npos) settings.setBool(Setting::ThemeLight, true);
+            if (args.find("dark") != std::string::npos) settings.setBool(Setting::ThemeLight, false);
+            for (int t = 0; t < ui::kThemeCount; ++t)
+                console.printf("theme: %d %s%s\n", t, ui::themeName(t), t == settings.getInt(Setting::Theme) ? (settings.getBool(Setting::ThemeLight) ? " (light)" : " (dark)") : "");
+            break;
+        case Cmd::Sound: settings.setBool(Setting::Sound, on); break;
+        case Cmd::Short:
+            settings.setInt(Setting::DimTimeoutS, 5);
+            settings.setInt(Setting::OffTimeoutS, 10);
+            break;
+        case Cmd::Normal:  // one at a time, each below or above the other: this order reaches 30/60 from any pair (test_settings)
+            settings.setInt(Setting::DimTimeoutS, 30);
+            settings.setInt(Setting::OffTimeoutS, 60);
+            settings.setInt(Setting::DimTimeoutS, 30);
+            break;
+        case Cmd::WifiStatus: wifiStatusCommand(); break;
+        case Cmd::WifiAdd: {  // wifi add <ssid>\t<password>: credentials never touch the repo
+            int tab = text::indexOf(args, '\t');
+            std::string ssid = tab > 0 ? text::sub(args, 0, tab) : args;
+            std::string pass = tab > 0 ? text::sub(args, tab + 1) : "";
+            std::string error = savedNetworks->add(ssid, pass);
+            console.printf("wifi add: %s\n", error.empty() ? "ok" : error.c_str());
+            wifi->savedNetworksChanged();
+            break;
+        }
+        case Cmd::WifiIp: wifiIpCommand(args); break;
+        case Cmd::WifiServers: {  // wifi dns|ntp <a> [b]
+            bool dns = name == "wifi dns";
+            size_t space = args.find(' ');
+            std::string first = args.substr(0, space), second = space == std::string::npos ? "" : args.substr(space + 1);
+            Setting a = dns ? Setting::Dns1 : Setting::Ntp1, b = dns ? Setting::Dns2 : Setting::Ntp2;
+            std::string oldFirst = settings.getString(a);
+            // Both or neither: a refused second entry leaves the first as it was.
+            bool ok = settings.setString(a, first) && (settings.setString(b, second) || (settings.setString(a, oldFirst), false));
+            if (!ok) console.printf("wifi %s: %s\n", dns ? "dns" : "ntp", dns ? "an IPv4 address, then a second one if you like" : "a host name or an IPv4 address, then a second one if you like");
+            else {
+                console.printf("wifi %s: %s %s\n", dns ? "dns" : "ntp", first.c_str(), second.c_str());
+                wifi->serversChanged();
+            }
+            break;
+        }
+        case Cmd::WifiDnsAlways:
+            settings.setBool(Setting::DnsAlways, on);
+            wifi->serversChanged();
+            break;
+        case Cmd::GeminiGet:
+            if (!geminiService || !geminiService->fetchToConsole(args.c_str())) console.println("gemini: busy, or unavailable in Safe Mode");
+            break;
+        case Cmd::GeminiTrust: {  // gemini trust <host> <port> <sha256>: accept a changed certificate
+            char host[96] = "", fp[80] = "";
+            int port = 1965;
+            if (sscanf(args.c_str(), "%95s %d %79s", host, &port, fp) == 3) geminiService->trust(host, port, fp);
+            else console.println("gemini trust <host> <port> <sha256>");
+            break;
+        }
+        case Cmd::IrcStart: irc->connect(); break;
+        case Cmd::IrcStop: irc->disconnect(); break;
+        case Cmd::IrcSay: {  // irc say <buffer index> <text>
+            int space = text::indexOf(args, ' ');
+            int b = text::toInt(text::sub(args, 0, space));
+            std::string said = text::sub(args, space + 1);
+            irc->withSession([&](IrcSession& s) { s.input(b, said, clockService->utcNow()); });
+            break;
+        }
+        case Cmd::IrcDump:
+            console.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
+                           sys::freeHeap(), sys::minFreeHeap());
+            {
+                IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
+                console.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
+                               c.saslUser.empty() || c.saslPassword.empty() ? "off" : "on",
+                               c.nickservPassword.empty() ? "off" : "on", (unsigned)c.autojoin.size());
+            }
+            irc->withSession([](IrcSession& s) {
+                for (int i = 0; i < s.bufferCount(); i++) {
+                    const auto& b = s.buffer(i);
+                    console.printf("irc buffer %d %s unread %d%s\n", i, b.name.c_str(), b.unread, b.joined ? " joined" : "");
+                    for (size_t j = 0; j < b.lines.size(); j++)
+                        console.printf("   <%s> %s\n", b.lines[j].nick.c_str(), b.lines[j].text.c_str());
+                }
+            });
+            break;
+    }
+}
+#pragma GCC diagnostic pop
 
 // What the Shell App runs (issue #67): trusted like USB serial (Q205), and echoed into the console so
 // that a session reads the same from afar, except a token being set (Q210).
@@ -1809,6 +1804,7 @@ static void loopSafeMode() {
     serialCommands();
     remoteCommands();
     tasksStep();
+    helpStep();
     services.tick(now);
     bus.dispatch();
     noteStableOnce(now);
@@ -1865,6 +1861,7 @@ static void loopPass() {
     remoteCommands();
     shellCommands();
     tasksStep();
+    helpStep();
     screenshotStep();
     ipTrialStep();
     if (noiseTest) noiseTest->step(now);
