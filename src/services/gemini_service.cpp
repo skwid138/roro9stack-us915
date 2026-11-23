@@ -26,13 +26,7 @@ using gemini::TextBuffer;
 namespace {
 
 constexpr uint32_t kIdleTimeoutMs = 15000;
-constexpr const char* kSavedRoot = "/gemini/saved";
-constexpr const char* kDefaults =
-    "## Start here\n"
-    "=> gemini://geminiprotocol.net/ Project Gemini\n"
-    "=> gemini://kennedy.gemi.dev/ Kennedy: search Geminispace\n"
-    "=> gemini://skyjake.fi/~Cosmos/ Cosmos: what's new on Geminispace\n"
-    "=> gemini://bbs.geminispace.org/ Bubble: a bulletin board\n";
+using gemini::kSavedRoot;
 
 std::string hex(const uint8_t* data, size_t len) {
     static const char* digits = "0123456789abcdef";
@@ -69,17 +63,14 @@ bool copyFile(const char* from, const std::string& to, const std::string& firstL
     return ok;
 }
 
-struct SavedEntry {
-    std::string path;  // /gemini/saved/host/…/name.gmi
-    time_t when;
-};
-
-void listSaved(const std::string& dir, std::vector<SavedEntry>& out) {
+// The Saved Pages under `dir`, `keep` of them at most; those past it are only counted.
+void listSaved(const std::string& dir, std::vector<gemini::SavedPage>& out, size_t keep, size_t& more) {
     card::forEachEntry(dir, 400, [&](File& f) {
         std::string path = dir + "/" + f.name();
-        if (f.isDirectory()) listSaved(path, out);
-        else out.push_back({path, f.getLastWrite()});
-        return out.size() < 200;
+        if (f.isDirectory()) listSaved(path, out, keep, more);
+        else if (out.size() < keep) out.push_back({path, static_cast<int64_t>(f.getLastWrite())});
+        else more++;
+        return out.size() + more < gemini::kMaxSavedListed + 1000;  // a card full of them: enough counted
     });
 }
 
@@ -467,47 +458,25 @@ void GeminiService::openSaved(const std::string& path, GeminiPage& page) {
     page.outcome = GeminiPage::Outcome::Ok;
 }
 
-// about:start (Q78, Q84): bookmarks, then Saved Pages by capsule, newest first, then defaults.
+// about:start (Q78, Q84), composed by lib/gemini within what a fetched page may take (re-check item 3): the
+// list of Saved Pages read, the page composed and its text are held at once, a third of it each.
 void GeminiService::composeStart(GeminiPage& page) {
-    std::string doc = "# Gemini\nYour bookmarks and Saved Pages, then a few places to start.\n";
+    size_t room = std::min(gemini::budget(esp_get_free_heap_size(), kSteadyFloor) / 3, gemini::kMaxBody);
     std::string bookmarks;
-    std::vector<SavedEntry> saved;
+    std::vector<gemini::SavedPage> saved;
+    size_t more = 0;
     bool card = storage_.runAndWait([&]() {
         File f = card::open(kBookmarks);
-        while (f && f.available() && bookmarks.size() < 8192) {
+        while (f && f.available() && bookmarks.size() < room) {
             std::string l = f.readStringUntil('\n');
             if (l.starts_with("=>")) bookmarks += l + "\n";
         }
         if (f) f.close();
-        listSaved(kSavedRoot, saved);
+        listSaved(kSavedRoot, saved, gemini::savedToRead(room), more);
     });
-    doc += "## Bookmarks\n";
-    doc += !card ? "No SD card: bookmarks and Saved Pages live on it.\n"
-           : bookmarks.empty() ? "None yet: b on a page adds it here.\n" : bookmarks;
-    if (!saved.empty()) {
-        // Capsules ordered by their newest Saved Page, pages newest first within each.
-        std::sort(saved.begin(), saved.end(), [](const SavedEntry& a, const SavedEntry& b) { return a.when > b.when; });
-        std::vector<std::string> order;
-        std::map<std::string, std::string> byHost;
-        size_t root = strlen(kSavedRoot) + 1;
-        for (auto& e : saved) {
-            std::string rel = e.path.substr(root);
-            std::string host = rel.substr(0, rel.find('/'));
-            if (!byHost.count(host)) order.push_back(host);
-            std::string label = rel.substr(host.size() + 1);
-            if (label.size() > 4 && label.compare(label.size() - 4, 4, ".gmi") == 0) label.resize(label.size() - 4);
-            char day[24] = "";
-            if (e.when > 1000000000) {
-                struct tm t;
-                localtime_r(&e.when, &t);
-                strftime(day, sizeof day, " (%d %b)", &t);
-            }
-            byHost[host] += "=> file://" + e.path + " " + label + day + "\n";
-        }
-        doc += "## Saved pages\n";
-        for (auto& host : order) doc += "### " + host + "\n" + byHost[host];
-    }
-    doc += kDefaults;
+    std::string doc = gemini::startPage(bookmarks, card, saved, more, room);
+    std::vector<gemini::SavedPage>().swap(saved);
+    std::string().swap(bookmarks);
     page.url = kStartUrl;
     page.header.status = 20;
     page.header.meta = "text/gemini";
