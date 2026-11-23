@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "conversations.h"
 #include "event_bus.h"
 #include "mesh_log.h"
 #include "mesh_node.h"
@@ -37,12 +38,8 @@ class MeshObserver {
 // default, Q290) it holds the radio on MeshCore's settings (Q292), hands what it hears to a
 // receive-only chat node (lib/mesh), keeps the nodes and the channels' messages on the card under
 // /mesh/ (Q299), and the newest in RAM. It never transmits (Q94).
-class MeshService : public Service, private mesh::Host, private mesh::Listener {
+class MeshService : public Service, private mesh::Host, private mesh::Listener, private mesh::CardSink {
    public:
-    static constexpr const char* kFolder = "/mesh";
-    static constexpr size_t kPerChannel = 50;  // Q299
-    static constexpr size_t kHistoryBytes = 4 * 1024;  // all channels together, the oldest anywhere going first (Q313)
-    static constexpr size_t kDirectBytes = 3 * 1024;   // private conversations together (M5)
     // Free heap the mesh needs to start: after taking its ~12 KB, 20 KB are left for the rest (Q86, Q314).
     static constexpr uint32_t kStartFloor = 32 * 1024;
     static constexpr uint32_t kRetryMs = 30000;
@@ -70,7 +67,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
 
     std::string exportKey() const;
     std::string importKey(const std::string& hex);  // "" when taken; the mesh starts again with it
-    const mesh::MessageHistory& history() const { return history_; }
+    const mesh::MessageHistory& history() const { return conversations_.history(); }
     std::vector<mesh::ChannelSpec> channels() const;
     std::vector<mesh::NodeRecord> nodes() const;
     bool paused() const { return node_ && radio_.meshPaused(); }  // the Scanner has the radio
@@ -78,8 +75,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
 
     // Unread messages (Q301): per channel, and in all. A channel being looked at has none, and its
     // messages raise no Notification.
-    int unread(size_t channel) const { return channel < unread_.size() ? unread_[channel] : 0; }
-    const mesh::DirectHistory& direct() const { return dms_; }
+    int unread(size_t channel) const { return conversations_.unread(channel); }
+    const mesh::DirectHistory& direct() const { return conversations_.direct(); }
     void viewingDirect(const uint8_t* peer);  // a conversation open in the App, or nullptr
 
     // Sending (M5, Q310, Q311): "" when it is on its way, otherwise why not. Only while Mesh is
@@ -104,7 +101,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void forgetRoomPassword(const uint8_t key[32]);
     void logout(const uint8_t key[32]);  // forgotten here as logged in; the room keeps its own list
     void setObserver(MeshObserver* observer) { observer_ = observer; }
-    int totalUnread() const;
+    int totalUnread() const { return conversations_.totalUnread(); }
     void viewing(int channel);  // -1: none
     uint32_t revision() const { return revision_; }  // changes with each message and node heard
 
@@ -133,6 +130,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     void onPathUpdated(const uint8_t key[32]) override;
     void onLogin(const mesh::LoginResult& result) override;
     bool keepsPassword(const uint8_t key[32]) override;
+    // mesh::CardSink: a conversation's line, to the card
+    void append(const std::string& path, const std::string& line) override { storage_.appendLine(path, line); }
     std::string authorName(const uint8_t prefix[4]) const;  // a room post's author: from the node list, or hex
     std::string sendable() const;  // "" when a message can go now
     void notify(const std::string& text);
@@ -164,29 +163,18 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     bool advertised_ = false;  // this start's zero-hop advert is out
     uint32_t clockRefused_ = 0;  // packets refused for want of the time (Q308)
     std::unique_ptr<mesh::MeshNode> node_;
-    std::vector<int> unread_;
-    int viewing_ = -1;
     uint32_t revision_ = 0;
-    mesh::MessageHistory history_{1, kPerChannel, kHistoryBytes};
-    mesh::DirectHistory dms_{kPerChannel, kDirectBytes};
-    uint8_t viewingPeer_[32] = {};
-    bool viewingDm_ = false;
+    mesh::Conversations conversations_{*this};
     std::string channelText_;  // the setting last applied
     std::string channelError_;  // why it couldn't be, or ""
     uint32_t readSeq_ = 0;  // the radio's last packet handed over
     uint32_t wrongSettings_ = 0;  // packets heard while the Scanner had the radio elsewhere
     uint32_t badCrc_ = 0;
-    uint32_t nodesSaved_ = 0, messagesSaved_ = 0;
+    uint32_t nodesSaved_ = 0;
     bool echo_ = false;
     struct KeptSince {  // a room on the card not among the nodes: its "since", for its next advert (Q342)
         uint8_t key[32];
         uint32_t since;
-    };
-    struct Restored {  // a message read back from the card (Q337)
-        std::string channel;  // its channel's name, or "" for a private one
-        uint8_t peer[32];
-        std::string peerName;
-        mesh::ChannelMessage message;
     };
     // What one start's read-back found. The storage task fills one of its own and hands it over whole by
     // loaded_ (an atomic exchange, release then acquire): from then on it is the main loop's alone, so
@@ -196,7 +184,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
         bool directToo = false;  // the private conversations were read too
         std::vector<mesh::NodeRecord> nodes;
         std::vector<KeptSince> since;  // most recently heard first
-        std::vector<Restored> messages;
+        std::vector<mesh::Restored> messages;
     };
     std::atomic<Loaded*> loaded_{nullptr};
     // Moved on by each start and stop (main loop only): a job whose number is no longer it was queued by

@@ -23,7 +23,10 @@ namespace roro {
 
 namespace {
 
-constexpr const char* kNodesFile = "/mesh/nodes.log";
+using mesh::kFolder;
+using mesh::kNodesFile;
+using mesh::Restored;
+constexpr size_t kPerChannel = mesh::Conversations::kPerChannel;
 constexpr size_t kNodesRead = 256;  // distinct nodes kept while reading the card; the best go to RAM
 
 // The chip's hardware generator, for making the device's key.
@@ -188,8 +191,7 @@ void MeshService::disable() {
     generation_.store(generation_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     dropLoaded();
     rooms_.clear();  // logged in or not, as the next start finds out
-    history_.reset(1);
-    unread_.clear();
+    conversations_.stop();
     ++revision_;
     console.println("mesh: off");
 }
@@ -204,19 +206,8 @@ void MeshService::applyChannels() {
     } else {
         channelError_.clear();
     }
-    // What each channel had stays with it, by name: adding or removing one keeps the others' messages.
-    std::vector<mesh::ChannelSpec> before = node_->channels();
-    std::vector<int> from(list.size(), -1);
-    std::vector<int> unread(list.size(), 0);
-    for (size_t i = 0; i < list.size(); ++i)
-        for (size_t j = 0; j < before.size(); ++j)
-            if (before[j].name == list[i].name && j < history_.channels()) {
-                from[i] = static_cast<int>(j);
-                if (j < unread_.size()) unread[i] = unread_[j];
-            }
     node_->setChannels(list);
-    history_.remap(from);
-    unread_ = unread;
+    conversations_.setChannels(node_->channels());  // each channel keeps its messages by name
     ++revision_;
 }
 
@@ -318,7 +309,7 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
     std::vector<Restored> out;
     for (size_t i = 0; i < channels.size(); ++i) {
         mesh::HistoryReader reader(static_cast<uint8_t>(i), kPerChannel);
-        readTail(std::string(kFolder) + "/" + mesh::channelFileName(channels[i]), kTail,
+        readTail(mesh::channelPath(channels[i]), kTail,
                  [&](const std::string& line) { reader.line(line); });
         for (mesh::ChannelMessage& m : reader.messages()) {
             Restored r;
@@ -335,8 +326,7 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
             std::string name = e.name();
             size_t slash = name.rfind('/');
             if (slash != std::string::npos) name = name.substr(slash + 1);
-            if (name.size() == 15 && name.rfind("dm-", 0) == 0 && name.substr(11) == ".log")
-                files.emplace_back(e.getLastWrite(), name);
+            if (!mesh::directFilePrefix(name).empty()) files.emplace_back(e.getLastWrite(), name);
             return true;
         });
     std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -344,7 +334,7 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
     for (const auto& file : files) {
         const mesh::NodeRecord* node = nullptr;
         for (const auto& kv : known)
-            if (kv.first.compare(0, 8, file.second, 3, 8) == 0) node = &kv.second;
+            if (kv.first.compare(0, 8, mesh::directFilePrefix(file.second)) == 0) node = &kv.second;
         if (!node) continue;  // no node with that key on the card: its messages stay in the file
         mesh::HistoryReader reader(0, kPerChannel);
         readTail(std::string(kFolder) + "/" + file.second, kTail, [&](const std::string& line) { reader.line(line); });
@@ -412,27 +402,11 @@ void MeshService::applyLoaded(Loaded& done) {
     std::stable_partition(done.since.begin(), done.since.end(), [&](const KeptSince& k) { return passwords.has(k.key); });
     for (const KeptSince& k : done.since) node_->keepSince(k.key, k.since);
     if (done.directToo) directRestored_ = true;  // the job ran: a card was there
-    // The history, oldest first, as it came, "restored, then live": what came since the start goes after
-    // it, as it is, and one of its messages on the card too isn't read twice (MessageHistory::restore).
-    // Each channel by name (the list may have changed meanwhile).
-    std::vector<mesh::ChannelSpec> list = node_->channels();
-    size_t restored = history_.restore([&](auto put) {
-        for (Restored& r : done.messages) {
-            if (r.channel.empty()) continue;
-            for (size_t i = 0; i < list.size() && i < history_.channels(); ++i)
-                if (list[i].name == r.channel) {
-                    r.message.channel = static_cast<uint8_t>(i);
-                    put(r.message);
-                    break;
-                }
-        }
-    });
-    // The private conversations by the same rule (DirectHistory::restore): those kept since a boot
-    // without the card, or heard since the start, after the card's, with their unread counts.
-    restored += dms_.restore([&](auto put) {
-        for (Restored& r : done.messages)
-            if (r.channel.empty()) put(r.peer, r.peerName, r.message);
-    });
+    // The history, oldest first, as it came, "restored, then live": what came since the start goes after it,
+    // as it is, and one of its messages on the card too isn't read twice (MessageHistory::restore). Each
+    // channel by name (the list may have changed meanwhile); the private conversations by the same rule
+    // (DirectHistory::restore), those kept since a boot without the card or heard since the start after them.
+    size_t restored = conversations_.restore(done.messages);
     if (restored) console.printf("mesh: %u messages from the card\n", (unsigned)restored);
     ++revision_;
     restored_ = true;
@@ -528,36 +502,18 @@ void MeshService::notify(const std::string& text) {
 }
 
 void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {
-    history_.add(message);
+    std::string notice = conversations_.heard(message);
     ++revision_;
     if (observer_) observer_->meshChannelMessage(message);
-    std::vector<mesh::ChannelSpec> list = node_->channels();
-    if (message.channel < unread_.size() && static_cast<int>(message.channel) != viewing_) {
-        ++unread_[message.channel];
-        notify((message.channel < list.size() ? list[message.channel].name : std::string("Mesh")) + ": " + message.text);
-    }
-    if (message.channel < list.size()) {
-        storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[message.channel]),
-                            mesh::formatMessageLine(message));
-        ++messagesSaved_;
-        if (echo_)
-            console.printf("mesh: [%s] %s (%d dBm, %u hops)\n", list[message.channel].name.c_str(), message.text.c_str(),
-                           message.rssi, message.hops);
-    }
-}
-
-int MeshService::totalUnread() const {
-    int n = dms_.totalUnread();
-    for (int u : unread_) n += u;
-    return n;
+    if (!notice.empty()) notify(notice);
+    const std::vector<mesh::ChannelSpec>& list = conversations_.channels();
+    if (echo_ && message.channel < list.size())
+        console.printf("mesh: [%s] %s (%d dBm, %u hops)\n", list[message.channel].name.c_str(), message.text.c_str(),
+                       message.rssi, message.hops);
 }
 
 void MeshService::viewing(int channel) {
-    viewing_ = channel;
-    if (channel >= 0 && static_cast<size_t>(channel) < unread_.size() && unread_[channel]) {
-        unread_[channel] = 0;
-        ++revision_;
-    }
+    if (conversations_.viewing(channel)) ++revision_;
 }
 
 bool MeshService::saving() const {
@@ -566,22 +522,13 @@ bool MeshService::saving() const {
 }
 
 void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
-    mesh::ChannelMessage m;
-    m.senderTimestamp = message.senderTimestamp;
-    m.heardUtc = message.heardUtc;
-    m.rssi = message.rssi;
-    m.snr = message.snr;
-    m.hops = message.hops;
-    m.text = message.roomPost ? authorName(message.author) + ": " + message.text : message.text;  // Q340
     if (message.roomPost) {  // the room's "since" moved past it: kept with the node (Q342)
         mesh::NodeRecord room;
         if (node_->node(message.peer, room)) storage_.appendLine(kNodesFile, mesh::formatNodeLine(room));
     }
-    bool open = viewingDm_ && std::memcmp(viewingPeer_, message.peer, 32) == 0;
-    dms_.add(message.peer, message.peerName, m, !open);
+    std::string notice = conversations_.heard(message, message.roomPost ? authorName(message.author) : "");
     ++revision_;
-    storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(message.peer), mesh::formatMessageLine(m));
-    if (!open) notify(message.peerName + " (private): " + message.text);
+    if (!notice.empty()) notify(notice);
     if (observer_) observer_->meshDirectMessage(message);
     if (echo_)
         console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.peerName.c_str(), message.text.c_str(),
@@ -666,20 +613,7 @@ void MeshService::onSendUpdate(const mesh::SendUpdate& update) {
                            : update.state == mesh::SendState::Delivered ? mesh::MessageState::Delivered
                            : update.state == mesh::SendState::Failed    ? mesh::MessageState::Failed
                                                                         : mesh::MessageState::Repeated;
-    // The new state on the card too (Q338), as a status line after the message's.
-    const mesh::ChannelMessage* m = nullptr;
-    size_t channel = 0;
-    const mesh::DirectHistory::Thread* thread = nullptr;
-    if (history_.update(update.id, s, &m, &channel)) {
-        ++revision_;
-        std::vector<mesh::ChannelSpec> list = node_->channels();
-        if (channel < list.size())
-            storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[channel]),
-                                mesh::formatStatusLine(*m, utc()));
-    } else if (dms_.update(update.id, s, &m, &thread)) {
-        ++revision_;
-        storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(thread->peer), mesh::formatStatusLine(*m, utc()));
-    }
+    if (conversations_.update(update, utc())) ++revision_;  // a status line on the card too (Q338)
     if (observer_) observer_->meshSendUpdate(update);
     if (echo_ || s == mesh::MessageState::Failed)
         console.printf("mesh: message %lu %s%s\n", (unsigned long)update.id, mesh::messageStateText(s),
@@ -705,13 +639,7 @@ bool MeshService::forget(const uint8_t key[32]) {
 bool MeshService::forgetRoute(const uint8_t key[32]) { return node_ && node_->forgetRoute(key); }
 
 void MeshService::viewingDirect(const uint8_t* peer) {
-    viewingDm_ = peer != nullptr;
-    if (!peer) return;
-    std::memcpy(viewingPeer_, peer, 32);
-    if (const mesh::DirectHistory::Thread* t = dms_.find(peer); t && t->unread) {
-        dms_.markRead(peer);
-        ++revision_;
-    }
+    if (conversations_.viewingDirect(peer)) ++revision_;
 }
 
 std::string MeshService::sendable() const {
@@ -737,18 +665,8 @@ std::string MeshService::sendChannel(size_t channel, const std::string& text) {
     const std::string& name = settings_.getString(Setting::LongName);
     uint32_t id = node_->sendChannel(static_cast<uint8_t>(channel), name, text, &why);
     if (!id) return why;
-    mesh::ChannelMessage m;
-    m.channel = static_cast<uint8_t>(channel);
-    m.own = true;
-    m.id = id;
-    m.state = mesh::MessageState::Sent;
-    m.senderTimestamp = m.heardUtc = utc();
-    m.text = name + ": " + text;
-    history_.add(m);
+    conversations_.sentChannel(channel, id, name + ": " + text, utc());
     ++revision_;
-    std::vector<mesh::ChannelSpec> list = node_->channels();
-    if (channel < list.size())
-        storage_.appendLine(std::string(kFolder) + "/" + mesh::channelFileName(list[channel]), mesh::formatMessageLine(m));
     return "";
 }
 
@@ -758,18 +676,11 @@ std::string MeshService::sendDirect(const uint8_t peer[32], const std::string& t
     uint32_t id = node_->sendDirect(peer, text, &why);  // queued: it goes at the next loop()
     if (!id) return why;
     if (idOut) *idOut = id;
-    mesh::ChannelMessage m;
-    m.own = true;
-    m.id = id;
-    m.state = mesh::MessageState::Sending;
-    m.senderTimestamp = m.heardUtc = utc();
-    m.text = text;
     std::string name;
     for (const mesh::NodeRecord& n : node_->nodes())
         if (std::memcmp(n.key, peer, 32) == 0) name = n.name;
-    dms_.add(peer, name, m, false);
+    conversations_.sentDirect(peer, name, id, text, utc());
     ++revision_;
-    storage_.appendLine(std::string(kFolder) + "/" + mesh::directFileName(peer), mesh::formatMessageLine(m));
     return "";
 }
 
@@ -838,7 +749,7 @@ void MeshService::printStatus(Out& out) const {
     out.printf("mesh: history %s; %lu node lines and %lu messages written this session; %u B of messages in RAM\n",
                card.present ? (card.logsAllowed ? "on the card, /mesh/" : "NOT SAVED: the card is over 90 % full")
                             : "NOT SAVED: no card",
-               (unsigned long)nodesSaved_, (unsigned long)messagesSaved_, (unsigned)history_.bytes());
+               (unsigned long)nodesSaved_, (unsigned long)conversations_.heardOnChannels(), (unsigned)history().bytes());
     if (!channelError_.empty()) out.printf("mesh: the channel list can't be used: %s\n", channelError_.c_str());
 }
 
@@ -858,7 +769,7 @@ void MeshService::printChannels(Out& out) const {
     std::vector<mesh::ChannelSpec> list = channels();
     for (size_t i = 0; i < list.size(); ++i) {
         const mesh::ChannelSpec& c = list[i];
-        size_t kept = i < history_.channels() ? history_.of(i).size() : 0;
+        size_t kept = i < history().channels() ? history().of(i).size() : 0;
         out.printf("%u %-20s hash %02x, %s, %u messages in RAM, /mesh/%s\n", (unsigned)i, c.name.c_str(),
                    mesh::channelHash(c.secret), c.isPublic() ? "public" : c.isHashtag() ? "hashtag" : "private",
                    (unsigned)kept, mesh::channelFileName(c).c_str());
