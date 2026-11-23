@@ -211,6 +211,8 @@ The Shell App (docs/milestones/S1.md) runs the commands below on the device's ow
 
 `scripts/serial_log.sh [seconds] [command…]` records the serial output, and can send commands to the firmware first. For example, `scripts/serial_log.sh 30 short sleep:12 burst` sets short screen timeouts, waits 12 s, then sends a burst of Toasts.
 
+The commands are one table, `lib/debug/src/command_table.cpp`: their names, what follows them, whether they run in Safe Mode, and what `help` prints (a host test checks it names every one). A line that isn't a command says so (`unknown command \`x\`: \`help\` lists them`), as does one with words where none go or none where some must.
+
 | Command | Effect |
 |---|---|
 | `burst` | Publishes 5 Notifications at once |

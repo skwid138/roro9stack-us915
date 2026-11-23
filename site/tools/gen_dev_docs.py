@@ -8,7 +8,7 @@ Zola cannot read a file outside its own folder, so the pages are generated and c
   decisions/  one page for each docs/adr/*.md
   milestones/ one page for each docs/milestones/*.md
   build/build-and-test, build/flash   sections of README.md
-  debug/commands   the commands the firmware's `help` prints (parsed from src/main.cpp), then README's table of them
+  debug/commands   the commands the firmware's `help` prints (lib/debug/src/command_table.cpp), then README's table of them
   site/data/keys.toml   every screen's keys, from lib/core/src/app_keys.h: what the help panel (Fn+h) shows on the
                    device, for the `keys` shortcode of the user guide (issue #72)
 Every generated page says where it comes from; edit that file, not the page. Hand-written pages sit next to them.
@@ -112,11 +112,11 @@ def sections(readme):
 
 
 def help_text():
-    """The two lists `help` prints: for every build, and for Debug Builds only, from kHelp in src/main.cpp."""
-    src = (REPO / "src" / "main.cpp").read_text()
-    m = re.search(r"static const char\* const kHelp =(.*?)\n\s*;", src, re.S)
+    """What `help` prints: kCommandHelp in lib/debug/src/command_table.cpp."""
+    src = (REPO / "lib" / "debug" / "src" / "command_table.cpp").read_text()
+    m = re.search(r"const char\* const kCommandHelp =(.*?)\n\s*;", src, re.S)
     if not m:
-        sys.exit("gen_dev_docs: kHelp not found in src/main.cpp")
+        sys.exit("gen_dev_docs: kCommandHelp not found in lib/debug/src/command_table.cpp")
     common, debug, in_debug = [], [], False
     for line in m.group(1).splitlines():
         stripped = line.strip()
@@ -131,13 +131,14 @@ def help_text():
 
 
 def safe_mode_commands():
-    src = (REPO / "src" / "main.cpp").read_text()
-    m = re.search(r"static bool safeModeCommand\(const std::string& line\) \{(.*?)\n\}", src, re.S)
-    if not m:
-        sys.exit("gen_dev_docs: safeModeCommand not found in src/main.cpp")
-    body = m.group(1)
-    exact = re.findall(r'line == "([^"]+)"', body)
-    prefix = re.findall(r'line\.starts_with\("([^"]+)"\)', body)
+    """The commands Safe Mode runs: the table's entries marked so, in lib/debug/src/command_table.cpp. Those
+    taking nothing after their name are given as they are; the others as what a line starts with."""
+    src = (REPO / "lib" / "debug" / "src" / "command_table.cpp").read_text()
+    rows = re.findall(r'\{"([^"]+)", Cmd::\w+, Args::(\w+), (true|false)\},', src)
+    if not rows:
+        sys.exit("gen_dev_docs: the command table not found in lib/debug/src/command_table.cpp")
+    exact = [name for name, args, safe in rows if safe == "true" and args != "Required"]
+    prefix = [name + " " for name, args, safe in rows if safe == "true" and args == "Required"]
     return exact, prefix
 
 
@@ -203,9 +204,9 @@ def build():
     dev = readme["Development aids"].split("### The Debug Console")[0]
     dev = re.sub(r"^## Development aids\n", "", dev).strip() + "\n"
     pages["debug/commands.md"] = (
-        front("Command reference", "Every command the firmware understands, over USB serial or the Debug Console: what `help` prints, then what each one does.", 30, "src/main.cpp and README.md", tag="Reference")
+        front("Command reference", "Every command the firmware understands, over USB serial or the Debug Console: what `help` prints, then what each one does.", 30, "lib/debug/src/command_table.cpp and README.md", tag="Reference")
         + "## What `help` prints\n\n"
-        + "The firmware's own list, read from `src/main.cpp`. Every firmware has all of them, over USB serial and over the Debug Console. The ones marked *Debug Console only* exist only over Wi-Fi, where [`rdbg.py`](/dev/debug/files-and-screens/) speaks them, and the ones marked *USB serial only* only over the cable:\n\n```\n" + common + "\n```\n\n"
+        + "The firmware's own list, read from `lib/debug/src/command_table.cpp`. Every firmware has all of them, over USB serial and over the Debug Console. The ones marked *Debug Console only* exist only over Wi-Fi, where [`rdbg.py`](/dev/debug/files-and-screens/) speaks them, and the ones marked *USB serial only* only over the cable:\n\n```\n" + common + "\n```\n\n"
         + f"In **Safe Mode** (see [Crashes and Safe Mode](/dev/debug/crashes/)) only a few run: {safe}. Anything else answers `not available in Safe Mode`.\n\n"
         + "## What they do\n\n" + dev)
     return pages
