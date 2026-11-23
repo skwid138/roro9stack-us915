@@ -10,6 +10,7 @@
 #include "file_list.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "notice.h"
 #include "services/file_ops.h"
 #include "ui/theme.h"
 
@@ -67,8 +68,8 @@ class NotesApp : public App {
     Question<> ask_;  // deleting target_
     std::string target_, question_;
     LineEditor name_{40};
-    std::string message_;
-    uint32_t messageMs_ = 0, lastDrawMs_ = 0;
+    Notice notice_;
+    uint32_t lastDrawMs_ = 0;
 };
 
 }  // namespace roro

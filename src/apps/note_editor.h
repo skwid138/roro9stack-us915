@@ -11,6 +11,7 @@
 
 #include "note_document.h"
 #include "question.h"
+#include "notice.h"
 #include "services/clock_service.h"
 #include "services/power_service.h"
 #include "services/storage_service.h"
@@ -71,8 +72,8 @@ class NoteEditor {
     bool givenUp_ = false;  // "Leave" after a save that failed
     std::string recovered_;  // what a temporary file left behind holds, until the user has chosen
     Question<Ask> ask_;
-    std::string message_, problem_;
-    uint32_t messageMs_ = 0;
+    std::string problem_;
+    Notice notice_;
     bool redraw_ = false;
 };
 

@@ -8,6 +8,7 @@
 #include "question.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "notice.h"
 #include "mesh_rooms.h"
 #include "mesh_view.h"
 #include "services/clock_service.h"
@@ -79,8 +80,7 @@ class MeshApp : public App {
     Question<Ask> ask_;
     uint32_t shownRevision_ = 0;
     uint32_t lastDrawMs_ = 0;
-    std::string message_;
-    uint32_t messageMs_ = 0;
+    Notice notice_;
 };
 
 }  // namespace roro

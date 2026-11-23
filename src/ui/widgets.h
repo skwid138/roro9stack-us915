@@ -9,6 +9,7 @@
 #include "key_help.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "notice.h"
 #include "status_bar.h"
 #include "text_wrap.h"
 #include "theme.h"
@@ -48,6 +49,9 @@ void dialog(Canvas& c, const std::string& title, const std::string& message, con
 void help(Canvas& c, const HelpModel& model);
 
 void toast(Canvas& c, const Toast& t);
+
+// A Notice's line at the foot of `area`, over a cleared strip; false (nothing drawn) when there is none.
+bool notice(Canvas& c, const Notice& n, theme::Rect area);
 
 }  // namespace widgets
 }  // namespace roro

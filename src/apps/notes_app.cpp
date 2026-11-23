@@ -19,7 +19,6 @@ using files::baseName;
 using files::joinPath;
 
 namespace {
-constexpr uint32_t kMessageMs = 4000;
 constexpr size_t kTitleChars = 26;
 
 bool endsWith(const std::string& s, const char* tail) {
@@ -35,7 +34,7 @@ bool notANote(const std::string& name) { return endsWith(name, ".tmp") || endsWi
 void NotesApp::onEnter() {
     view_ = sys::freeHeap() < kStartFloor ? View::NoMemory : View::List;
     ask_.close();
-    message_.clear();
+    notice_.clear();
     cardPresent_ = storage_.state().present;
     mended_ = false;
     if (view_ == View::List) reload();
@@ -55,8 +54,7 @@ void NotesApp::onExit() {
 }
 
 void NotesApp::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
     requestRedraw();
 }
 
@@ -101,10 +99,7 @@ void NotesApp::update(uint32_t nowMs) {
         onFinished(s);
         requestRedraw();
     }
-    if (!message_.empty() && roro::nowMs() - messageMs_ >= kMessageMs) {
-        message_.clear();
-        requestRedraw();
-    }
+    if (notice_.expired(roro::nowMs())) requestRedraw();
 }
 
 void NotesApp::onFinished(const FileOps::Status& s) {
@@ -350,10 +345,7 @@ void NotesApp::draw(Canvas& c) {
             });
     }
 
-    c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
-    c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
-    if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
+    widgets::notice(c, notice_, area);
 
     if (view_ == View::Name) {
         theme::Rect box{16, 44, theme::kWidth - 32, 48};

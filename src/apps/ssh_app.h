@@ -7,6 +7,7 @@
 #include "app.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "notice.h"
 #include "question.h"
 #include "services/ssh_service.h"
 #include "services/storage_service.h"
@@ -64,8 +65,8 @@ class SshApp : public App {
     enum class Ask { Trust, NewKey, Forget };
     Question<Ask> dialog_;
     SshService::State shownState_ = SshService::State::Idle;
-    std::string message_;
-    uint32_t messageMs_ = 0, shownRevision_ = 0, lastDrawMs_ = 0;
+    Notice notice_;
+    uint32_t shownRevision_ = 0, lastDrawMs_ = 0;
     int font_ = 1, scroll_ = 0;
 };
 

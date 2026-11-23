@@ -8,6 +8,7 @@
 #include "key_event.h"
 #include "key_help.h"
 #include "list_model.h"
+#include "notice.h"
 #include "question.h"
 #include "release_info.h"
 #include "services/storage_service.h"
@@ -58,8 +59,7 @@ class FirmwarePage {
     std::vector<release::Release> olderReleases_;
     uint32_t olderSeq_ = 0;
     int shownTop_ = 0;
-    std::string message_;
-    uint32_t messageMs_ = 0;
+    Notice notice_;
 
     // Filled on the storage task.
     std::mutex lock_;

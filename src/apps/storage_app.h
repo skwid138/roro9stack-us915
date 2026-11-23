@@ -13,6 +13,7 @@
 #include "file_list.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "notice.h"
 #include "services/clock_service.h"
 #include "services/file_ops.h"
 #include "services/storage_service.h"
@@ -101,8 +102,7 @@ class StorageApp : public App {
     bool pasting_ = false;   // the operation running came from v: it may ask to replace
     std::vector<std::string> details_;
     int detailsTop_ = 0;
-    std::string message_;
-    uint32_t messageMs_ = 0;
+    Notice notice_;
 };
 
 }  // namespace roro
