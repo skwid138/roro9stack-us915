@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mesh_tables.h"
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -15,8 +16,8 @@ namespace roro::companion {
 
 constexpr size_t kMaxFrame = 176;  // upstream's MAX_FRAME_SIZE: longer writes are dropped, longer replies never made
 constexpr size_t kQueue = 16;  // messages waiting for the phone (Q327)
-constexpr size_t kMaxChannels = 8;  // Public and 7 more, as the device follows them (MAX_GROUP_CHANNELS)
-constexpr size_t kMaxContacts = 24;  // the node list (MAX_CONTACTS, Q326)
+constexpr size_t kMaxChannels = MAX_GROUP_CHANNELS;  // Public and 7 more, as the device follows them (mesh_tables.h)
+constexpr size_t kMaxContacts = MAX_CONTACTS;  // the node list (Q326)
 constexpr size_t kMaxText = 160;  // upstream's MAX_TEXT_LEN
 constexpr uint8_t kFirmwareVerCode = 10;  // the protocol version we answer with: DEVICE_INFO's fields up to v10
 

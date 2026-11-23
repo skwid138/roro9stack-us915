@@ -67,7 +67,7 @@ void test_every_setting_is_in_one_group() {
         total += f.menu.count();
         f.menu.close();
     }
-    TEST_ASSERT_EQUAL(26, total);
+    TEST_ASSERT_EQUAL(25, total);
     int i = -1;
     TEST_ASSERT_TRUE(f.menu.reveal(SettingsMenu::Row::Vpn, i));
     TEST_ASSERT_EQUAL_STRING("Network", f.menu.title().c_str());
@@ -182,14 +182,15 @@ void test_the_debug_console_is_a_page_that_says_off() {
     TEST_ASSERT_EQUAL_STRING("On", f.menu.value(row).c_str());
 }
 
-void test_names_are_text_rows_with_their_byte_limits() {
+void test_the_name_is_a_text_row_with_its_byte_limit() {
     Fixture f;
-    int shortName = f.row(SettingsMenu::Row::ShortName);
-    TEST_ASSERT_EQUAL(static_cast<int>(SettingsMenu::Kind::Text), static_cast<int>(f.menu.kind(shortName)));
-    TEST_ASSERT_EQUAL(4, f.menu.maxBytes(shortName));
-    TEST_ASSERT_FALSE(f.menu.setText(shortName, "TOOLONG").empty());
-    TEST_ASSERT_TRUE(f.menu.setText(shortName, "RORO").empty());
-    TEST_ASSERT_EQUAL_STRING("RORO", f.menu.value(shortName).c_str());
+    int name = f.row(SettingsMenu::Row::LongName);
+    TEST_ASSERT_EQUAL_STRING("Name", f.menu.label(name).c_str());
+    TEST_ASSERT_EQUAL(static_cast<int>(SettingsMenu::Kind::Text), static_cast<int>(f.menu.kind(name)));
+    TEST_ASSERT_EQUAL(39, f.menu.maxBytes(name));
+    TEST_ASSERT_FALSE(f.menu.setText(name, std::string(40, 'x')).empty());
+    TEST_ASSERT_TRUE(f.menu.setText(name, "roro9").empty());
+    TEST_ASSERT_EQUAL_STRING("roro9", f.menu.value(name).c_str());
 }
 
 // Issue #20: the GNSS receiver raises the LoRa radio's noise floor by 8 dB while it runs. Pausing
@@ -285,7 +286,7 @@ int main() {
     RUN_TEST(test_choice_that_breaks_a_rule_is_refused_with_a_reason);
     RUN_TEST(test_brightness_steps_with_left_right_within_bounds);
     RUN_TEST(test_wifi_is_a_page);
-    RUN_TEST(test_names_are_text_rows_with_their_byte_limits);
+    RUN_TEST(test_the_name_is_a_text_row_with_its_byte_limit);
     RUN_TEST(test_pause_gnss_for_lora_is_off_by_default);
     RUN_TEST(test_check_for_updates_is_on_by_default);
     RUN_TEST(test_installing_updates_by_itself_is_off_by_default);

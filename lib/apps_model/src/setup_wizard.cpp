@@ -4,8 +4,8 @@
 
 namespace roro {
 
-SetupWizard::SetupWizard(Settings& settings, std::string defaultLongName, std::string defaultShortName)
-    : settings_(settings), longName_(std::move(defaultLongName)), shortName_(std::move(defaultShortName)) {}
+SetupWizard::SetupWizard(Settings& settings, std::string defaultLongName)
+    : settings_(settings), longName_(std::move(defaultLongName)) {}
 
 int SetupWizard::choiceCount() const {
     if (step_ == Step::Region) return sizeof(kRegions) / sizeof(kRegions[0]);
@@ -30,9 +30,6 @@ void SetupWizard::enter(Step step) {
     if (step == Step::LongName) {
         editor_ = LineEditor(39);
         editor_.setText(longName_);
-    } else if (step == Step::ShortName) {
-        editor_ = LineEditor(4);
-        editor_.setText(shortName_);
     }
 }
 
@@ -45,14 +42,6 @@ bool SetupWizard::next() {
                 return false;
             }
             longName_ = editor_.text();
-            enter(Step::ShortName);
-            return true;
-        case Step::ShortName:
-            if (editor_.text().empty()) {
-                error_ = "Please enter 1 to 4 characters";
-                return false;
-            }
-            shortName_ = editor_.text();
             enter(Step::Region);
             return true;
         case Step::Region: enter(Step::Timezone); return true;
@@ -68,8 +57,7 @@ bool SetupWizard::next() {
 void SetupWizard::back() {
     switch (step_) {
         case Step::LongName: longName_ = editor_.text(); enter(Step::Welcome); break;
-        case Step::ShortName: shortName_ = editor_.text(); enter(Step::LongName); break;
-        case Step::Region: enter(Step::ShortName); break;
+        case Step::Region: enter(Step::LongName); break;
         case Step::Timezone: enter(Step::Region); break;
         case Step::Done: enter(Step::Timezone); break;
         case Step::Welcome: break;
@@ -78,7 +66,6 @@ void SetupWizard::back() {
 
 void SetupWizard::save() {
     settings_.setString(Setting::LongName, longName_);
-    settings_.setString(Setting::ShortName, shortName_);
     settings_.setString(Setting::Region, kRegions[region_].value);
     settings_.setString(Setting::Timezone, kTimezones[timezone_].value);
     settings_.setBool(Setting::RegionConfirmed, true);

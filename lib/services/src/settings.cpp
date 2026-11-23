@@ -25,7 +25,6 @@ struct Definition {
 constexpr Definition kDefinitions[] = {
     {Setting::SetupDone, "setup_done", Kind::Bool, 0, nullptr, 0, 1},
     {Setting::LongName, "long_name", Kind::String, 0, "", 1, 39},
-    {Setting::ShortName, "short_name", Kind::String, 0, "", 1, 4},
     {Setting::Region, "region", Kind::String, 0, "EU868", 1, 8},
     {Setting::RegionConfirmed, "region_ok", Kind::Bool, 0, nullptr, 0, 1},
     {Setting::Timezone, "timezone", Kind::String, 0, "CET-1CEST,M3.5.0,M10.5.0/3", 1, 63},

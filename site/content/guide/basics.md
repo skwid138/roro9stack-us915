@@ -80,12 +80,11 @@ News from a background service (an IRC mention, a Storage warning, an update tha
 
 ## The first start
 
-On a new device a short Setup asks four things, then never appears again. It also tells you about <kbd>Fn</kbd> + <kbd>h</kbd>, twice, and it is the only part of the firmware that names keys on the screen:
+On a new device a short Setup asks three things, then never appears again. It also tells you about <kbd>Fn</kbd> + <kbd>h</kbd>, twice, and it is the only part of the firmware that names keys on the screen:
 
-1. **Long name**, up to 39 bytes.
-2. **Short name**, up to 4 characters.
-3. **Radio region.** Nothing will transmit until you confirm yours. EU868 is the supported region.
-4. **Timezone.**
+1. **Name**, up to 39 bytes: what other mesh users see.
+2. **Radio region.** Nothing will transmit until you confirm yours. EU868 is the supported region.
+3. **Timezone.**
 
 ## The SD card
 

@@ -38,7 +38,7 @@ A new message on a channel or a conversation that isn't open adds to its count, 
 
 ## Sending
 
-With Mesh on **Sending**, a channel or a conversation has a line to write in at the bottom: type, and <kbd>Enter</kbd> sends. 160 bytes at most, your name included on a channel (it is the **Long name** from Settings).
+With Mesh on **Sending**, a channel or a conversation has a line to write in at the bottom: type, and <kbd>Enter</kbd> sends. 160 bytes at most, your name included on a channel (it is the **Name** from Settings).
 
 Your own messages say where they are:
 

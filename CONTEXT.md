@@ -1,6 +1,6 @@
 # roro9stack
 
-A multi-app handheld operating environment for the M5Stack Cardputer ADV with the Cap LoRa-1262, whose first job is to be a Meshtastic-compatible mesh messenger.
+A multi-app handheld operating environment for the M5Stack Cardputer ADV with the Cap LoRa-1262, whose first job is to be a mesh messenger speaking MeshCore (ADR 0011).
 
 ## Language
 
@@ -25,11 +25,11 @@ The Service that owns the LoRa radio on the Cap: it configures it, shares the SP
 _Avoid_: LoRa driver, modem
 
 **Mesh Protocol**:
-One on-air language the Mesh Service can speak (Meshtastic first; others may follow). The Mesh Service speaks Mesh Protocols; Apps don't.
+One on-air language the Mesh Service can speak: MeshCore (ADR 0011, which replaced Meshtastic). Meshtastic's packets are only read, by the LoRa Scanner. The Mesh Service speaks Mesh Protocols; Apps don't.
 _Avoid_: stack, mode
 
 **Node**:
-Any device participating in the mesh, including this one. It's identified by a node number and has a long and a short name.
+Any device participating in the mesh, including this one. It's identified by its public key (shown by its first bytes) and has a name, which its adverts carry.
 _Avoid_: peer, device, station
 
 **Channel**:
