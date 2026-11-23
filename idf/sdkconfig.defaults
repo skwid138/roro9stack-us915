@@ -121,6 +121,11 @@ CONFIG_LWIP_MAX_SOCKETS=16
 CONFIG_LWIP_SNTP_MAX_SERVERS=3
 CONFIG_LWIP_DHCP_GET_NTP_SRV=y
 CONFIG_LWIP_DHCP_OPTIONS_LEN=128
+# PPP isn't used, but it is what makes esp_netif keep its pointer in an lwIP interface's client data rather
+# than in its `state` (lwipopts.h, LWIP_ESP_NETIF_DATA). WireGuard's interface has its own `state`, which
+# esp_netif's callbacks would otherwise take for theirs: the VPN's start crashed without it (2026-11-23).
+# It costs 23 KB of flash; the other way to the same, bridge support, needs Ethernet's driver.
+CONFIG_LWIP_PPP_SUPPORT=y
 
 # Bluetooth (M6, ADR 0012): the controller's code from flash, not IRAM (the S3 takes IRAM from the same
 # internal RAM as the heap); NimBLE cut to a companion's needs: one connection, two bonds kept in NVS, the
