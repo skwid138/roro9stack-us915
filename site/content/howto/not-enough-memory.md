@@ -29,7 +29,7 @@ Measured on the device on 2026-11-23. "To start" is the free memory it waits for
 |---|---|---|---|
 | A Gemini page | 25 KB, about 43 for a large one | its text, up to 64 KB | 40 KB, and 30 left once the page is in |
 | An update check, `tls` | 35 to 37 KB | | 38 and 35 KB, in their tasks |
-| IRC connecting | 44 KB | 28 KB | 48 KB |
+| IRC connecting | 44 KB | 28 KB, and up to 12 KB of lines on screen | 48 KB |
 | An [SSH](/guide/ssh/) session | 61 KB | 49 KB | 71 KB, 88 while IRC is connected (room for IRC's next message) |
 | `scp`, whatever the file's size | 73 KB up, 78 KB down | | 88 KB, 105 while IRC is connected |
 | The [mesh](/guide/mesh/) starting | 28 KB | 18 KB | 38 KB |

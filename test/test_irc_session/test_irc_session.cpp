@@ -236,6 +236,34 @@ void test_ping_is_answered() {
     TEST_ASSERT_TRUE(f.sent("PONG tungsten.libera.chat"));
 }
 
+// Busy channels' lines can't take more than kMaxLineBytes together (re-check item 7); the busiest loses first.
+void test_lines_held_stay_within_their_budget_and_the_busiest_buffer_gives_way() {
+    Fixture f;
+    f.registerNow();
+    f.recv(":roro!u@h JOIN #quiet");
+    f.recv(":roro!u@h JOIN #busy");
+    f.recv(":roro!u@h JOIN #busier");
+    f.recv(":a!u@h PRIVMSG #quiet :" + std::string(200, 'q'));
+    std::string longLine(400, 'x');
+    for (int i = 0; i < 40; i++) {
+        f.recv(":a!u@h PRIVMSG #busy :" + longLine);
+        f.recv(":a!u@h PRIVMSG #busier :" + longLine);
+        f.recv(":a!u@h PRIVMSG #busier :" + longLine);
+    }
+    TEST_ASSERT_TRUE(f.session->lineBytesHeld() <= IrcSession::kMaxLineBytes);
+    size_t sum = 0;
+    for (int i = 0; i < f.session->bufferCount(); i++)
+        for (const IrcLine& l : f.session->buffer(i).lines) sum += IrcSession::lineBytes(l);
+    TEST_ASSERT_EQUAL(sum, f.session->lineBytesHeld());  // the count follows what is held
+    const IrcBuffer& quiet = f.session->buffer(f.buffer("#quiet"));
+    TEST_ASSERT_EQUAL_STRING(std::string(200, 'q').c_str(), quiet.lines.back().text.c_str());  // kept
+    TEST_ASSERT_TRUE(f.session->buffer(f.buffer("#busy")).lines.size() >= 5);
+    // The two busy ones end even: the one with more lines gave way each time.
+    int diff = static_cast<int>(f.session->buffer(f.buffer("#busier")).lines.size()) -
+               static_cast<int>(f.session->buffer(f.buffer("#busy")).lines.size());
+    TEST_ASSERT_TRUE(diff >= -1 && diff <= 1);
+}
+
 void test_own_join_creates_a_channel_buffer() {
     Fixture f;
     f.registerNow();
@@ -496,6 +524,7 @@ int main() {
     RUN_TEST(test_sasl_failure_still_ends_negotiation_and_says_so);
     RUN_TEST(test_nick_in_use_during_registration_tries_another);
     RUN_TEST(test_ping_is_answered);
+    RUN_TEST(test_lines_held_stay_within_their_budget_and_the_busiest_buffer_gives_way);
     RUN_TEST(test_own_join_creates_a_channel_buffer);
     RUN_TEST(test_others_joining_is_hidden);
     RUN_TEST(test_channel_message_goes_to_its_buffer_and_is_logged);
