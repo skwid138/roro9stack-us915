@@ -1,5 +1,6 @@
 #pragma once
 
+#include "in_use.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +66,7 @@ class NoteEditor {
     std::shared_ptr<Card> card_;
     std::unique_ptr<notes::NoteDocument> doc_;
     std::string path_, folder_;
+    files::InUse::Hold hold_;
     uint32_t lastKeyMs_ = 0, lastTryMs_ = 0;
     bool givenUp_ = false;  // "Leave" after a save that failed
     std::string recovered_;  // what a temporary file left behind holds, until the user has chosen

@@ -36,10 +36,10 @@ void FirmwarePage::enter() {
     list_.setCount(kFixed);
     storage_.runJob([this]() {
         std::vector<std::string> found;
-        File dir = card::open(kUpdatesFolder);
-        if (dir && dir.isDirectory())
-            for (File f = dir.openNextFile(); f; f = dir.openNextFile())
-                if (!f.isDirectory() && endsWith(f.name(), ".ota")) found.push_back(std::string(kUpdatesFolder) + "/" + f.name());
+        card::forEachEntry(kUpdatesFolder, 200, [&](File& f) {
+            if (!f.isDirectory() && endsWith(f.name(), ".ota")) found.push_back(std::string(kUpdatesFolder) + "/" + f.name());
+            return true;
+        });
         std::lock_guard<std::mutex> g(lock_);
         files_ = found;
         listed_ = true;

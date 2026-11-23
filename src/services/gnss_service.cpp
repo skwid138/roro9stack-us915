@@ -121,6 +121,7 @@ std::string GnssService::startTrack(uint32_t nowMs) {
     int64_t now = clock_.utcNow();
     if (now < 0) return "Waiting for the time (a Fix or Wi-Fi)";
     trackPath_ = gnss::trackPath(now);
+    trackHold_ = files::inUse().hold(trackPath_);  // not deleted or replaced while it's written
     std::string name = trackPath_.substr(trackPath_.rfind('/') + 1);
     name = name.substr(0, name.size() - 4);  // without ".gpx"
     storage_.appendLine(trackPath_, gnss::gpx::header(name), true);
@@ -138,6 +139,7 @@ void GnssService::stopTrack() {
     console.printf("gnss: Track %s saved, %d points\n", trackPath_.c_str(), trackPoints_);
     notify("Track saved: " + std::to_string(trackPoints_) + (trackPoints_ == 1 ? " point" : " points"));
     trackPath_.clear();
+    trackHold_.release();
 }
 
 void GnssService::recordPoint(uint32_t nowMs) {
@@ -151,25 +153,24 @@ void GnssService::recordPoint(uint32_t nowMs) {
 
 // A Track cut short by a power loss or a crash has no footer: GPX readers refuse it. Close it.
 void GnssService::closeUnfinishedTracks() {
-    File dir = card::open("/gnss/tracks");
-    if (!dir || !dir.isDirectory()) return;
     int closed = 0;
-    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    card::forEachEntry("/gnss/tracks", 500, [&](File& f) {  // at boot: a full folder mustn't hold it long
         std::string name = f.name();
-        if (f.isDirectory() || name.size() < 4 || name.compare(name.size() - 4, 4, ".gpx") != 0) continue;
+        if (f.isDirectory() || name.size() < 4 || name.compare(name.size() - 4, 4, ".gpx") != 0) return true;
         char tail[32] = {};
         size_t size = f.size();
         f.seek(size > sizeof tail - 1 ? size - (sizeof tail - 1) : 0);
         f.read(reinterpret_cast<uint8_t*>(tail), sizeof tail - 1);
         f.close();
-        if (gnss::gpx::finished(tail)) continue;
+        if (gnss::gpx::finished(tail)) return true;
         File out = card::open(("/gnss/tracks/" + name).c_str(), "a");
         if (out) {
             out.print(("\n" + gnss::gpx::footer() + "\n").c_str());
             out.close();
             closed++;
         }
-    }
+        return true;
+    });
     if (closed) console.printf("gnss: closed %d unfinished Track(s)\n", closed);
 }
 

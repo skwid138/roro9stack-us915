@@ -32,6 +32,7 @@
 #include "apps/wifi_tools_app.h"
 #include "apps/setup_app.h"
 #include "command_table.h"
+#include "in_use.h"
 #include "part_file.h"
 #include "console_lines.h"
 #include "event_bus.h"
@@ -104,6 +105,7 @@ static Question<> autoQuestion;  // install the release offered?
 static uint32_t lastKeyMs = 0;
 static bool autoRedraw = false;
 static std::vector<std::string> filesInUse(const std::string& path, bool folder);
+static std::vector<std::string> ircLogsInUse(const std::string& path, bool folder);
 static PowerService* power;
 static ClockService* clockService;
 static GnssService* gnssService;
@@ -242,6 +244,7 @@ void setup() {
     update->holdMemory = [](bool hold) { irc->holdForUpdate(hold); };  // see UpdateService::holdMemory
     update->ircConnected = ircConnected;  // see UpdateService::ircConnected
     irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
+    files::inUse().addRule(ircLogsInUse);
     statusLed = new StatusLed(*power);
     notifier = new Notifier(bus, settings, *statusLed);
     notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };
@@ -534,11 +537,12 @@ static uint32_t tasksTotal = 0, tasksDueMs = 0;
 static bool tasksPending = false;
 
 // What the firmware is writing right now: the Storage App and the console leave those alone (Q130).
-static std::vector<std::string> filesInUse(const std::string& path, bool folder) {
+// The files being written (lib/files/src/in_use.h): each writer holds its own (a Track, a Capture, a file
+// arriving, a note open in the editor); IRC's Logs of the day come and go, so they're a rule, given at start.
+static std::vector<std::string> filesInUse(const std::string& path, bool folder) { return files::inUse().under(path, folder); }
+
+static std::vector<std::string> ircLogsInUse(const std::string& path, bool folder) {
     std::vector<std::string> open;
-    if (gnssService->tracking()) open.push_back(gnssService->trackPath());
-    if (loraCapture->capturing()) open.push_back(loraCapture->path());
-    if (upload.active()) open.push_back(upload.partPath());
     if (irc->running() && path != "/irc" && files::isInside(path, "/irc")) {
         // Today's Logs, and any folder that may hold one: the IRC Service appends whenever a line comes.
         std::string date = clockService->localDate();
@@ -571,16 +575,11 @@ static std::vector<std::string> expandGlob(const std::string& path, bool& more) 
     more = false;
     if (!files::splitGlob(path, folder, pattern) || !storageService->state().present) return out;
     storageService->runAndWait([&]() {
-        card::File dir = card::open(folder.c_str());
-        if (!dir || !dir.isDirectory()) return;
-        int seen = 0;
-        for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-            if (++seen > 2000 || out.size() > kMaxGlob) {
-                more = true;
-                break;
-            }
+        card::Walk w = card::forEachEntry(folder, 2000, [&](card::File& f) {
             if (files::globMatch(pattern, f.name())) out.push_back(files::joinPath(folder, f.name()));
-        }
+            return out.size() <= kMaxGlob;
+        });
+        if (w.cut) more = true;
     });
     if (out.size() > kMaxGlob) more = true;
     std::sort(out.begin(), out.end());
@@ -1269,13 +1268,14 @@ static void runCommand(std::string line, bool fromSerial = false) {
             Console::Origin from = console.origin();
             storageService->runJob([path, pattern, asked, from]() {  // card access stays on the storage task
                 Console::As as(from);
-                card::File dir = card::open(path.c_str());
-                if (!dir || !dir.isDirectory()) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
-                for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-                    if (!pattern.empty() && !files::globMatch(pattern, f.name())) continue;
-                    console.printf("%10u  %-16s  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(),
-                                   files::formatStamp(static_cast<uint32_t>(f.getLastWrite())).c_str(), f.name(), f.isDirectory() ? "/" : "");
-                }
+                card::Walk w = card::forEachEntry(path, 2000, [&](card::File& f) {
+                    if (pattern.empty() || files::globMatch(pattern, f.name()))
+                        console.printf("%10u  %-16s  %s%s\n", f.isDirectory() ? 0u : (unsigned)f.size(),
+                                       files::formatStamp(static_cast<uint32_t>(f.getLastWrite())).c_str(), f.name(), f.isDirectory() ? "/" : "");
+                    return true;
+                });
+                if (!w.opened) return (void)console.printf("ls: %s is not a folder\n", path.c_str());
+                if (w.cut) console.printf("ls: only the first %u entries\n", (unsigned)w.seen);
                 console.printf("ls: end of %s\n", asked.c_str());
             });
             break;
@@ -1709,24 +1709,19 @@ static std::vector<std::string> shellList(const std::string& folder, const std::
     if (!storageService->state().present) return names;
     storageService->runAndWait([&]() {
         std::string path = folder.size() > 1 ? folder.substr(0, folder.size() - 1) : folder;  // without the slash at its end
-        card::File dir = card::open(path.c_str());
-        if (!dir || !dir.isDirectory()) return;
-        int seen = 0;
-        for (card::File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-            if (++seen > 400) {
-                more = true;
-                break;
-            }
+        card::Walk w = card::forEachEntry(path, 400, [&](card::File& f) {
             std::string name = f.name();
             bool fits = name.size() >= prefix.size();
             for (size_t i = 0; fits && i < prefix.size(); i++) fits = tolower(static_cast<unsigned char>(name[i])) == tolower(static_cast<unsigned char>(prefix[i]));
-            if (!fits) continue;
+            if (!fits) return true;
             if (names.size() >= 24) {
                 more = true;
-                break;
+                return false;
             }
             names.push_back(name + (f.isDirectory() ? "/" : ""));
-        }
+            return true;
+        });
+        if (w.cut) more = true;
     });
     std::sort(names.begin(), names.end());
     return names;

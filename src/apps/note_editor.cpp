@@ -167,6 +167,7 @@ std::string NoteEditor::open(const std::string& path) {
         return why;
     }
     path_ = path;
+    hold_ = files::inUse().hold(path_);  // open here: not deleted or replaced from elsewhere
     folder_ = files::parentOf(path);
     problem_.clear();
     message_.clear();
@@ -198,6 +199,7 @@ std::string NoteEditor::openNew(const std::string& folder) {
 // then a long note's edits go to its side file, which is quick, and are picked up the next time.
 void NoteEditor::close() {
     if (doc_ && !givenUp_ && owed()) save(!power_.poweringOff());
+    hold_.release();
     doc_.reset();
     card_.reset();
     ask_.close();
@@ -259,6 +261,7 @@ bool NoteEditor::save(bool whole) {
     }
     if (rewrite && show) console.printf("notes: rewrote %s, %u bytes in %.1f s\n", path.c_str(), (unsigned)doc_->size(), (nowMs() - started) / 1000.0);
     path_ = path;
+    hold_ = files::inUse().hold(path_);  // open here: not deleted or replaced from elsewhere
     problem_.clear();
     redraw_ = true;
     return true;

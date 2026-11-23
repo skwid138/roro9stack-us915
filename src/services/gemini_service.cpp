@@ -74,13 +74,12 @@ struct SavedEntry {
 };
 
 void listSaved(const std::string& dir, std::vector<SavedEntry>& out) {
-    File d = card::open(dir.c_str());
-    if (!d || !d.isDirectory()) return;
-    for (File f = d.openNextFile(); f && out.size() < 200; f = d.openNextFile()) {
+    card::forEachEntry(dir, 400, [&](File& f) {
         std::string path = dir + "/" + f.name();
         if (f.isDirectory()) listSaved(path, out);
         else out.push_back({path, f.getLastWrite()});
-    }
+        return out.size() < 200;
+    });
 }
 
 }  // namespace
