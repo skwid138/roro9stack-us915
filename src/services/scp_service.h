@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "memory_room.h"
 #include "platform/console.h"
 #include "scp_args.h"
 #include "services/file_ops.h"
@@ -21,7 +22,7 @@ namespace roro {
 // together).
 class ScpService {
    public:
-    static constexpr size_t kNeedFree = 75 * 1024;
+    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kScp);  // 93 KB: a download peaked at 83 (memory_room.h)
 
     ScpService(Settings& settings, StorageService& storage, FileOps& files) : settings_(settings), storage_(storage), files_(files) {}
 

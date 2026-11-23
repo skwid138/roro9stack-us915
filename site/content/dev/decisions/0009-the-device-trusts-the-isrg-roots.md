@@ -27,4 +27,4 @@ The Update File's own signature (ADR 0003) is what decides what gets installed. 
 
 ## Measured while building it
 
-A TLS connection to this server peaks at about 52 KB of heap, **the same whether the certificate is checked or not**, so skipping the check would have saved nothing. The cost is the connection itself (record buffers and handshake), not the trust decision.
+A TLS connection to this server peaks at about 52 KB of heap, **the same whether the certificate is checked or not**, so skipping the check would have saved nothing. The cost is the connection itself (record buffers and handshake), not the trust decision. (2026-11-23: with the dynamic buffers of ADR 0006, an update check to it peaks at 35 KB, measured.)

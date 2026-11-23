@@ -23,7 +23,7 @@ ADR 0004 kept the console out of release builds with one argument: a console tha
 
 - **"Nothing listens" now rests on one stored setting**, not on absent code. That setting is typed, validated and host-tested, and its default is off; a bug that flipped it would have to come from code that already runs on the device.
 - **Whoever has the token and the network has the device:** the console, its keys, the SD card's files, a restart. Not its firmware: an update still has to be signed (ADR 0003).
-- **The stream is still plain text.** The token is safe from an eavesdropper; what the console prints, and the files it carries, are not. TLS would cost about 52 KB of the 107 KB there is, next to IRC's own connection: not for a console.
+- **The stream is still plain text.** The token is safe from an eavesdropper; what the console prints, and the files it carries, are not. TLS would cost about 52 KB of the 107 KB there is, next to IRC's own connection: not for a console. (2026-11-23: about 37 KB with dynamic buffers, ADR 0006; and the console's own connection takes about 20 KB for a moment as it starts.)
 - **An old `rdbg.py` can't talk to a new firmware**, and the reverse: the first line of the protocol changed. Accepted, with one user.
 - **A device whose settings are damaged has no console in Safe Mode**, only the signed update push. Before, a Debug Build always had it.
 - **The commands that crash, damage a download or fill a folder on purpose** are in every build. They need the cable or the token, like everything else.

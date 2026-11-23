@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "services/ssh_service.h"
 
 #include <libssh_esp32.h>
@@ -63,7 +64,8 @@ void SshService::end(const std::string& why) {
 
 std::string SshService::connect(const term::SshTarget& target, int cols, int rows) {
     if (running_) return "A session is still closing: a moment";
-    if (std::string why = net::roomBesideIrc(sys::freeHeap(), kNeedFree, ircConnected && ircConnected()); !why.empty()) return why;
+    if (std::string why = net::roomBesideIrc(sys::freeHeap(), kNeedFree, ircConnected && ircConnected(),
+                                                  memory::advice(memory::holders(), memory::Ssh)); !why.empty()) return why;
     target_ = target;
     {
         Locked l(lock_);

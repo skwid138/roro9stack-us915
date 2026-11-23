@@ -35,16 +35,16 @@ void test_beside_irc_needs_a_record_more() {
 
 void test_room_beside_irc_says_what_to_close() {
     constexpr size_t kSsh = 75 * 1024;
-    TEST_ASSERT_EQUAL_STRING("", roomBesideIrc(kSsh, kSsh, false).c_str());
-    TEST_ASSERT_EQUAL_STRING("", roomBesideIrc(kSsh + kTlsRecordBlock, kSsh, true).c_str());
+    TEST_ASSERT_EQUAL_STRING("", roomBesideIrc(kSsh, kSsh, false, "").c_str());
+    TEST_ASSERT_EQUAL_STRING("", roomBesideIrc(kSsh + kTlsRecordBlock, kSsh, true, "").c_str());
     // Enough alone, not beside IRC: IRC is what to close.
     TEST_ASSERT_EQUAL_STRING("Not enough memory beside IRC (84 KB free, 92 needed): close IRC first",
-                             roomBesideIrc(84 * 1024 + 500, kSsh, true).c_str());
-    // Not enough even alone.
-    TEST_ASSERT_EQUAL_STRING("Not enough memory (60 KB free, 92 needed): close IRC or a Gemini page",
-                             roomBesideIrc(60 * 1024, kSsh, true).c_str());
-    TEST_ASSERT_EQUAL_STRING("Not enough memory (60 KB free, 75 needed): close a Gemini page or the Scanner",
-                             roomBesideIrc(60 * 1024, kSsh, false).c_str());
+                             roomBesideIrc(84 * 1024 + 500, kSsh, true, "close IRC").c_str());
+    // Not enough even alone: what holds the memory now (memory::advice).
+    TEST_ASSERT_EQUAL_STRING("Not enough memory (60 KB free, 92 needed): switch Bluetooth off",
+                             roomBesideIrc(60 * 1024, kSsh, true, "switch Bluetooth off").c_str());
+    TEST_ASSERT_EQUAL_STRING("Not enough memory (60 KB free, 75 needed): try again in a moment",
+                             roomBesideIrc(60 * 1024, kSsh, false, "").c_str());
 }
 
 int main() {

@@ -42,3 +42,12 @@ We set Bluetooth up differently:
 - The update task's stack is now taken when it is needed: a check or an install starts only if the 7 KB can be had, and is refused ("not enough memory") otherwise. An Update File pushed while memory is short is refused too: `install()` used a throwing `new`, which aborted the device.
 - The stack sizes are measured, not proven. A new caller on one of them (an esp_timer callback of ours, heavier Wi-Fi event handlers, a bigger console command) must check `tasks` for its free stack.
 - Bluetooth's settings and the stacks' are part of the rebuilt framework's `custom_sdkconfig`, so changing them costs a 4-minute framework rebuild (ADR 0006). One of them, the FreeRTOS timer task's, must also be given under its legacy name: the generated `sdkconfig.defaults` repeats it after ours, with Arduino's value, and the last one wins.
+
+## Later (2026-11-23): measured again
+
+With Bluetooth on, Wi-Fi, the VPN and the mesh (ADR 0006's *Later* of this date has the method): **54 KB free, the largest block 31.7 KB**, whether the phone is connected or not; Bluetooth holds 50 KB, and the phone connecting and syncing its contacts and channels takes 3.6 KB more for a moment (the contacts read one at a time since #168). Off: 105 KB free.
+
+With the thresholds now measured (ADR 0006), item 4's "a TLS connection finds too little memory" is no longer the rule: beside Bluetooth, a Gemini page (a small one to 29 KB at the lowest, a 165 KB one to 18.6 KB), `tls`, an update check, the mesh, Storage and Notes work; IRC (48 KB in its task, 45 free), SSH and SCP don't. What is refused says so and names Bluetooth, "switch Bluetooth off (Settings > Network; it takes a restart)" (`memory::advice`), where it named things that weren't open.
+
+The Consequences' pushed Update File with Bluetooth on still runs out of memory, now and then: of six pushed with Bluetooth on and the phone connected on 2026-11-23, five installed and one was refused ("update file too short", 51.7 KB free at the start, the device carrying on with the version it had). An install took 65 KB in its task (ADR 0006, 2026-11-20), more than there is beside Bluetooth, so the five went through on what the heap happened to have. The owner's decision (2026-11-23): pushes stay allowed beside Bluetooth, with no threshold of their own. One that runs short is refused and the device carries on as it was; switching Bluetooth off is the answer when it keeps failing.
+

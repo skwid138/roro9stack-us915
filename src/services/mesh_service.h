@@ -1,5 +1,6 @@
 #pragma once
 
+#include "memory_room.h"
 #include "platform/out.h"
 
 #include <atomic>
@@ -41,7 +42,7 @@ class MeshObserver {
 class MeshService : public Service, private mesh::Host, private mesh::Listener, private mesh::CardSink {
    public:
     // Free heap the mesh needs to start: after taking its ~12 KB, 20 KB are left for the rest (Q86, Q314).
-    static constexpr uint32_t kStartFloor = 32 * 1024;
+    static constexpr uint32_t kStartFloor = memory::floorFor(memory::cost::kMeshStart);  // 38 KB (memory_room.h)
     static constexpr uint32_t kRetryMs = 30000;
 
     MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings, EventBus& bus,

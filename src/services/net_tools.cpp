@@ -1,3 +1,4 @@
+#include "platform/memory_holders.h"
 #include "services/net_tools.h"
 
 
@@ -32,7 +33,7 @@ namespace {
 constexpr int kMaxHops = 20;
 constexpr uint32_t kPingEveryMs = 1000, kPingWaitMs = 1000, kHopWaitMs = 2000, kPortWaitMs = 5000, kDnsWaitMs = 3000;
 // A TLS handshake peaks at about 52 KB of heap; below this it isn't tried.
-constexpr size_t kTlsNeedsFree = 70 * 1024;
+constexpr size_t kTlsNeedsFree = memory::inTask(memory::cost::kTls, 12288);  // 35 KB, in its task (memory_room.h)
 
 struct LwipLock {
     LwipLock() { LOCK_TCPIP_CORE(); }
@@ -242,7 +243,7 @@ void NetTools::Job::runLookup() {
 void NetTools::Job::runTls() {
     if (net::tlsBlocked(port.host)) return (void)console.printf("tls: %s\n", net::tlsBlockedReason(port.host).c_str());
     std::string shortfall = tlsShortfallNow(kTlsNeedsFree);
-    if (!shortfall.empty()) return (void)console.printf("tls: not enough memory (%s): close IRC or a Gemini page\n", shortfall.c_str());
+    if (!shortfall.empty()) return (void)console.printf("tls: %s\n", memory::refusal(shortfall, memory::holders()).c_str());
     net::TlsClient tls;
     tls.setInsecure();
     uint32_t started = nowMs();

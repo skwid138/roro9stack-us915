@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "memory_room.h"
 #include "app.h"
 #include "apps/note_editor.h"
 #include "question.h"
@@ -36,7 +37,7 @@ class NotesApp : public App {
     enum class View { List, Edit, Name, NoMemory };
     enum class Wait { None, List, Work };
     static constexpr int kRows = 8;
-    static constexpr size_t kStartFloor = 55 * 1024;  // Q86, Q144
+    static constexpr size_t kStartFloor = memory::floorFor(memory::cost::kFileApp);  // 16 KB (memory_room.h; was 55, Q144)
     static constexpr const char* kFolder = "/notes";
 
     void reload(const std::string& select = "");

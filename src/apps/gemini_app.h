@@ -28,6 +28,7 @@ class GeminiApp : public App {
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
 
+    size_t pageBytes() const { return page_.text.bytes(); }  // what the page shown holds (memory::Gemini)
    private:
     struct Visit {
         std::string url;

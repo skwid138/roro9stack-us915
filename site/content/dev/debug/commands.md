@@ -15,6 +15,8 @@ The firmware's own list, read from `lib/debug/src/command_table.cpp`. Every firm
 ```
 info              firmware, uptime, memory, Wi-Fi, app slots
 tasks             FreeRTOS tasks over the next second: state, priority, free stack, CPU share
+mem mark          from now on, the lowest free memory and the smallest largest block
+mem peak          since `mem mark`: the lowest free memory, what it cost, the smallest largest block
 net               bytes each network service has read and written since boot
 reboot            restart
 boot other        restart into the other app slot (manual Rollback)

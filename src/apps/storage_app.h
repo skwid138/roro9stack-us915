@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "memory_room.h"
 #include "app.h"
 #include "apps/file_viewer.h"
 #include "apps/maintenance_page.h"
@@ -47,7 +48,7 @@ class StorageApp : public App {
     enum class Ask { Delete, Replace, Maintenance };
     enum class Wait { None, List, CountToDelete, CountForDetails, Work };  // what the running operation is for
     static constexpr int kRows = 8;
-    static constexpr size_t kStartFloor = 55 * 1024;  // Q86, Q136
+    static constexpr size_t kStartFloor = memory::floorFor(memory::cost::kFileApp);  // 16 KB (memory_room.h; was 55, Q136)
 
     struct Item {
         std::string path;
