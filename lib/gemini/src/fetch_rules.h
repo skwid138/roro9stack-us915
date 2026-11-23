@@ -14,11 +14,12 @@
 namespace roro::gemini {
 
 // Q86: no fetch below kStartFloor free; once the page is in, kSteadyFloor left; while the connection is
-// open, kTransientFloor. Measured 2026-11-23 (lib/core memory_room.h): a fetch costs 25 KB, so a start leaves
-// it kTransientFloor besides; 30 KB left once a page is in lets one of about 20 KB stay beside Bluetooth (54 KB
-// free), the owner's choice (it was 55 and 40).
+// open, kTransientFloor. Measured 2026-11-23 (lib/core memory_room.h): the connection takes 19 KB in the fetch's
+// task, so a start leaves it kTransientFloor besides; the page's budget keeps the floors after that (a 165 KB page
+// beside Bluetooth went no lower than 11 KB). 30 KB left once a page is in lets one of about 20 KB stay beside
+// Bluetooth (54 KB free), the owner's choice. They were 55 and 40.
 constexpr size_t kTransientFloor = 20 * 1024;
-constexpr size_t kStartFloor = 25 * 1024 + kTransientFloor;  // 45 KB
+constexpr size_t kStartFloor = 19 * 1024 + 1024 + kTransientFloor;  // 40 KB: the connection, its task's block, and 20
 constexpr size_t kSteadyFloor = 30 * 1024;
 constexpr size_t kMaxBody = 64 * 1024;  // Q74: a page in RAM
 constexpr size_t kBytesPerLine = 16;    // a line's cost beside its text (index, references)

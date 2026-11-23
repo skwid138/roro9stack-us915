@@ -22,8 +22,9 @@ class HttpsGet {
     // 16 KB records together. It starts with at least this much free; Q86's 20 KB to spare would want 85.
     static constexpr size_t kNeedFree = 80 * 1024;
     // A short answer (a check, a list, a probe): a check took 31.4 KB in its task (2026-11-20), 35.3 with its
-    // stack measured from rest (2026-11-23), `tls` 37: that and the margin (memory_room.h), 47 KB (it was 64).
-    static constexpr size_t kNeedFreeForAnswer = memory::floorFor(memory::cost::kTls);
+    // stack measured from rest (2026-11-23): less the update task's 7 KB stack, and the margin (memory_room.h),
+    // 38 KB in the task (it was 64).
+    static constexpr size_t kNeedFreeForAnswer = memory::inTask(memory::cost::kUpdateCheck, 7168);
 
     // Carrying on a download (issue #54) happens in the middle of an install, whose own buffers
     // (about 8 KB, measured: 78 KB free between two connections) are already taken out of what is

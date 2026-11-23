@@ -50,7 +50,7 @@ Open the [Shell](/guide/shell/) and go down this list. Each step says what a goo
    tls: this device trusts it
    ```
 
-   "NOT trusted here" comes with the reason: **expired**, **not for that name**, or **not signed by a root this device has**. The last is normal for a Gemini capsule, which signs its own certificate, and a problem for an update server. It needs about 70 KB of free memory: close IRC first if it says so.
+   "NOT trusted here" comes with the reason: **expired**, **not for that name**, or **not signed by a root this device has**. The last is normal for a Gemini capsule, which signs its own certificate, and a problem for an update server. It needs about 47 KB of free memory, 35 of them once its task is running: if there isn't that much, it says what holds the rest.
 
 8. **`ntp`**: is the clock right? A clock that is wrong by more than a few minutes breaks secure connections and the VPN.
 

@@ -14,12 +14,14 @@ namespace roro::memory {
 // What each feature cost on the device, measured on 2026-11-23 (`mem mark`, the feature, `mem peak`, in one Debug
 // Console session; v0.30.0-122, Bluetooth off and on): the most it took below what was free when it began. Free
 // was then 105 KB without Bluetooth, 54 KB with it (largest block 60 KB and 31.7 KB). A feature's floor is its
-// cost and kMargin (ADR 0006, ADR 0012). Measure again with the same commands when one of them changes.
+// cost and kMargin (ADR 0006, ADR 0012); one checked inside its own task, once the task has its stack, is the
+// cost less that stack (inTask). Measure again with the same commands when one of them changes.
 constexpr size_t kMargin = 10 * 1024;  // what else moves meanwhile: up to 7 KB seen idle (mesh, Wi-Fi, the phone)
 namespace cost {
-constexpr size_t kTls = 37 * 1024;         // `tls`: a handshake and its first records; an update check took 35
-constexpr size_t kGemini = 25 * 1024;      // a fetch of a small page (23 to 25)
-constexpr size_t kIrcConnect = 44 * 1024;  // connecting; online it holds 28
+constexpr size_t kTls = 37 * 1024;          // `tls`, with its 12 KB task: a handshake and a full record
+constexpr size_t kUpdateCheck = 35 * 1024;  // an update check, with its 7 KB task
+constexpr size_t kGemini = 25 * 1024;       // a small page with its 6 KB task (a 165 KB one, read in 11 KB: 43)
+constexpr size_t kIrcConnect = 44 * 1024;   // connecting, with its 6 KB task; online it holds 28
 constexpr size_t kSsh = 59 * 1024;         // opening a session; open, it holds 49
 constexpr size_t kScp = 83 * 1024;         // a 33 KB download (an upload: 72); downloads grow with the file
 constexpr size_t kMeshStart = 28 * 1024;   // the node made and the card read back; running, it holds 18
@@ -27,6 +29,8 @@ constexpr size_t kBluetooth = 50 * 1024;   // held while it runs, the stack's; a
 constexpr size_t kFileApp = 6 * 1024;      // Storage or Notes opening (3), and their list as it grows
 }  // namespace cost
 constexpr size_t floorFor(size_t featureCost) { return featureCost + kMargin; }
+// The same, checked by a task that already has its `stack` (FreeRTOS's control block, ~350 B, in the margin).
+constexpr size_t inTask(size_t featureCost, size_t stack) { return featureCost - stack + kMargin; }
 
 // What can hold much memory, in the order advice names them: what freeing gives most first.
 enum Holder : uint16_t {

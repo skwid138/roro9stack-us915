@@ -34,3 +34,12 @@ We set Bluetooth up differently:
 - The update task's stack is now taken when it is needed: a check or an install starts only if the 7 KB can be had, and is refused ("not enough memory") otherwise. An Update File pushed while memory is short is refused too: `install()` used a throwing `new`, which aborted the device.
 - The stack sizes are measured, not proven. A new caller on one of them (an esp_timer callback of ours, heavier Wi-Fi event handlers, a bigger console command) must check `tasks` for its free stack.
 - Bluetooth's settings and the stacks' are part of the rebuilt framework's `custom_sdkconfig`, so changing them costs a 4-minute framework rebuild (ADR 0006). One of them, the FreeRTOS timer task's, must also be given under its legacy name: the generated `sdkconfig.defaults` repeats it after ours, with Arduino's value, and the last one wins.
+
+## Later (2026-11-23): measured again
+
+With Bluetooth on, Wi-Fi, the VPN and the mesh (ADR 0006's *Later* of this date has the method): **54 KB free, the largest block 31.7 KB**, whether the phone is connected or not; Bluetooth holds 50 KB, and the phone connecting and syncing its contacts and channels takes 3.6 KB more for a moment (the contacts read one at a time since #168). Off: 105 KB free.
+
+With the thresholds now measured (ADR 0006), item 4's "a TLS connection finds too little memory" is no longer the rule: beside Bluetooth, a Gemini page (a small one to 29 KB at the lowest, a 165 KB one to 18.6 KB), `tls`, an update check, the mesh, Storage and Notes work; IRC (48 KB in its task, 45 free), SSH and SCP don't. What is refused says so and names Bluetooth, "switch Bluetooth off (Settings > Network; it takes a restart)" (`memory::advice`), where it named things that weren't open.
+
+The Consequences' pushed Update File with Bluetooth on running out of memory did not happen again: v0.30.0-119, -121, -122 and -123 were each pushed with Bluetooth on and the phone connected, and installed. It has no threshold of its own yet; one waits for a measurement of a push.
+

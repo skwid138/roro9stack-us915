@@ -48,3 +48,22 @@ ESP-IDF fixed the first on its master branch on 2026-09-23 (commits `c21756db34`
 
 The free-heap thresholds before a TLS connection (80 KB for an update check, 70 for `tls`, 60 for IRC, 55 for a Gemini fetch) stay as they were: an open connection now takes a block back for each record it receives, up to 16,749 bytes at any moment, so the memory a lower threshold would hand out is not reliably free. What changed with them: each also wants one free block of 17 KB (`lib/net/src/tls_room.h`), since a full record must fit in one piece; Gemini checks again before each redirect, a new handshake; an update check or install makes IRC step aside whenever it is connected, and the daily check waits while it is, by IRC's state rather than the heap (Q172), and counts its task's stack before it starts; HTTPS requests, `update probe` with them, refuse the blocked hosts too.
 
+## Later (2026-11-23): the thresholds measured, and lowered
+
+The thresholds above were never measured as such: each was a TLS peak of "about 52 KB" (static buffers, ADR 0009) and a margin of its own. The firmware now measures what a feature costs: `mem mark`, the feature, `mem peak`, in one Debug Console session (a new console connection itself takes about 20 KB for a moment, so a reading across two connections counts it). Measured on v0.30.0-122 with dynamic buffers, Bluetooth off (105 KB free, largest block 60 KB) and on (54 KB, 31.7 KB):
+
+| | At the most, from rest | Held while it runs |
+|---|---|---|
+| `tls` (12 KB task) | 37 KB | |
+| An update check (7 KB task) | 35 KB | |
+| A Gemini fetch (6 KB task) | 25 KB for a small page; 36 to 43 KB for a 165 KB one, 11 KB of it in memory | the page |
+| IRC connecting (6 KB task) | 44 KB | 28 KB |
+| An SSH session | 59 KB | 49 KB |
+| An SCP copy of a 33 KB file | 72 KB up, 83 KB down | |
+| The mesh starting | 28 KB | 18 KB |
+| Idle, the mesh, Wi-Fi, the VPN and the phone moving | 3 to 7 KB | |
+
+So each threshold is now its feature's measured cost and a 10 KB margin, written once in `lib/core/src/memory_room.h`; one checked inside its own task counts that task's stack as already taken. `tls` 35 KB in its task (it was 70), an update check's answer 38 (64), a Gemini start 40 and 30 left once a page is in (55 and 40: the owner's choice, so that a page of about 20 KB fits beside Bluetooth), IRC 48 (60), SSH 69 (75), SCP 93 (75 was below what a download takes). An install keeps its 80 KB (65 measured on 2026-11-20), and the 17 KB block each TLS connection also wants stays.
+
+What *Later (2026-11-20)* feared, a full record arriving on top of a lower threshold, was tried beside Bluetooth: a 165 KB Gemini page, read in 16 KB records, took the heap to 18.6 KB at the lowest, its largest block to 9 KB, and its last record (the server's close) found no 12 KB block: the page was whole, and the failure was the connection's end. That is the edge, and the 10 KB margin is what keeps it there. A 200 KB SCP download, on the other hand, crashed the device (a NULL channel buffer in libssh's `ssh_scp_close`): that one is its own fix.
+

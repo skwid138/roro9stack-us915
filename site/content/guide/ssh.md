@@ -85,7 +85,7 @@ A terminal is usually 80 columns wide, and this screen isn't: long lines wrap, a
 
 A session takes about **50 KB** of the device's 100 KB while it is open, and gives it back when it ends. That is too much to share with a secure connection:
 
-- **It doesn't start with less than 75 KB free, or 92 KB while IRC is connected:** IRC must still have room for the next message its server sends. Short of that, it says how much is free and what to close: "close IRC first" when IRC is all that is in the way, otherwise "close IRC or a Gemini page". The same holds for `scp`.
+- **It doesn't start with less than 69 KB free, or 86 KB while IRC is connected:** a session peaks at about 59 KB, and IRC must still have room for the next message its server sends. Short of that, it says how much is free and what to close: "close IRC first" when IRC is all that is in the way, otherwise what is open and holds the memory, Bluetooth first. `scp` needs more: 93 KB, 110 while IRC is connected, since a download took 83.
 - **While a session is open, IRC doesn't connect:** it says so in its buffer and tries again later.
 
 See [When a connection says "not enough memory"](/howto/not-enough-memory/).
@@ -106,7 +106,7 @@ Paths on the card start with a slash. A path on the server is the server's own, 
 - **The server has to be one you have already trusted** in this App (the fingerprint question above). `scp` can't ask that question, and refuses a server it doesn't know, or one whose key changed.
 - **It logs in with the device's key, and asks for the password** if the server doesn't accept the key: the Shell shows the question and what you type is masked (<kbd>Back</kbd> cancels). The password is asked only in the Shell, not from a PC on the USB port or the Debug Console.
 - **A download arrives under a temporary name** and takes its real one when it is all there (the card's copy is measured first), so a cut connection never leaves half a file. If the card refuses the new name, the file stays under the temporary one, and `scp` says where. A file already there is not replaced without `-f`.
-- It prints how long it took. `cancel` stops it. It needs the same free memory as a session (75 KB, 92 KB while IRC is connected), and **not while a session is open**.
+- It prints how long it took. `cancel` stops it. It needs 93 KB free (110 KB while IRC is connected), more than a session, and **not while a session is open**.
 
 See [Copy a file to or from a server](/howto/scp/).
 

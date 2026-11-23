@@ -28,7 +28,7 @@ namespace roro {
 // session is shared with the IRC App under a lock.
 class IrcService : public Service {
    public:
-    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kIrcConnect);  // 54 KB: a connection attempt (memory_room.h)
+    static constexpr size_t kNeedFree = memory::inTask(memory::cost::kIrcConnect, 6144);  // 48 KB: a connection attempt, in IRC's task (memory_room.h)
     enum class Status { Stopped, WaitingForWifi, Connecting, Registering, Online, Paused, Retrying };
 
     IrcService(KeyValueStore& store, const std::string& defaultNick, WifiService& wifi, StorageService& storage,
