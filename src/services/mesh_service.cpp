@@ -701,21 +701,15 @@ std::string MeshService::addChannel(const std::string& name, const std::string& 
     mesh::ChannelSpec c;
     std::string why;
     bool ok = secretHex.empty() ? mesh::hashtagChannel(name, c, &why) : mesh::privateChannel(name, secretHex, c, &why);
-    if (!ok) return why;
-    for (const auto& have : list)
-        if (have.name == c.name) return "there is already a channel " + c.name;
-    if (list.size() >= mesh::kMaxChannels) return "8 channels at most, Public included";
-    list.push_back(c);
+    if (!ok || !mesh::addChannel(list, c, &why)) return why;
     if (!settings_.setString(Setting::MeshChannels, mesh::formatChannelList(list))) return "the list is too long to keep";
     return "";
 }
 
 std::string MeshService::removeChannel(const std::string& name) {
-    if (name == mesh::ChannelSpec::kPublicName) return "Public stays";
     std::vector<mesh::ChannelSpec> list = channels();
-    auto it = std::find_if(list.begin(), list.end(), [&](const auto& c) { return c.name == name; });
-    if (it == list.end()) return "there is no channel " + name;
-    list.erase(it);
+    std::string why;
+    if (!mesh::removeChannel(list, name, &why)) return why;
     settings_.setString(Setting::MeshChannels, mesh::formatChannelList(list));
     return "";
 }

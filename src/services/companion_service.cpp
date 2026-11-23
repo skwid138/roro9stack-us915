@@ -215,38 +215,49 @@ bool CompanionService::advertPath(const uint8_t prefix[7], companion::AdvertPath
     return true;
 }
 
-companion::ChannelSlot CompanionService::channel(size_t index) {
-    companion::ChannelSlot slot;
-    std::vector<mesh::ChannelSpec> list = mesh_.channels();
-    if (index < list.size()) {
-        slot.name = list[index].name;
-        std::memcpy(slot.secret, list[index].secret, sizeof slot.secret);
-    }
-    return slot;
+companion::SlotMap& CompanionService::slots() {
+    companion::SlotMap& map = session_->slots;
+    std::vector<std::string> names;
+    for (const mesh::ChannelSpec& c : mesh_.channels()) names.push_back(c.name);
+    if (names != map.names()) map.rebind(names);
+    return map;
 }
 
-// The app's channel slots are the device's list, in its order: a slot past the end is added, an empty
-// name removes one, and Public stays first (Q324).
-Err CompanionService::setChannel(size_t index, const companion::ChannelSlot& slot) {
+companion::ChannelSlot CompanionService::channel(size_t slot) {
+    companion::ChannelSlot out;
     std::vector<mesh::ChannelSpec> list = mesh_.channels();
-    if (index > list.size() || index >= mesh::kMaxChannels) return Err::NotFound;
-    if (slot.name.empty()) {
-        if (index == 0) return Err::IllegalArg;  // Public stays
-        if (index == list.size()) return Err::None;  // nothing there
-        list.erase(list.begin() + index);
-    } else {
-        mesh::ChannelSpec spec;
-        bool ok = false;
-        if (slot.name[0] == '#' && mesh::hashtagChannel(slot.name, spec)) ok = std::memcmp(spec.secret, slot.secret, 16) == 0;
-        if (!ok) ok = mesh::privateChannel(slot.name, toHex(slot.secret, 16), spec);
-        if (!ok) return Err::IllegalArg;
-        if (index == 0 && !spec.isPublic()) return Err::IllegalArg;
-        for (size_t i = 0; i < list.size(); i++)
-            if (i != index && list[i].name == spec.name) return Err::IllegalArg;  // the device names channels uniquely
-        if (index == list.size()) list.push_back(spec);
-        else list[index] = spec;
+    int i = slots().indexOf(slot);
+    if (i >= 0 && static_cast<size_t>(i) < list.size()) {
+        out.name = list[i].name;
+        std::memcpy(out.secret, list[i].secret, sizeof out.secret);
     }
-    return settings_.setString(Setting::MeshChannels, mesh::formatChannelList(list)) ? Err::None : Err::TableFull;
+    return out;
+}
+
+// A slot keeps its channel (SlotMap): an empty name leaves the slot's channel, a name puts that channel in the
+// slot, in place of the one there or added to the device's list. Public stays in slot 0 (Q324).
+Err CompanionService::setChannel(size_t slot, const companion::ChannelSlot& in) {
+    if (slot >= mesh::kMaxChannels) return Err::NotFound;
+    companion::SlotMap& map = slots();
+    std::vector<mesh::ChannelSpec> list = mesh_.channels();
+    int i = map.indexOf(slot);
+    std::string why;
+    mesh::ChannelSpec spec;
+    if (in.name.empty()) {
+        if (i < 0) return Err::None;  // nothing there
+        if (!mesh::removeChannel(list, list[i].name, &why)) return Err::IllegalArg;  // Public stays
+    } else {
+        bool ok = false;
+        if (in.name[0] == '#' && mesh::hashtagChannel(in.name, spec)) ok = std::memcmp(spec.secret, in.secret, 16) == 0;
+        if (!ok) ok = mesh::privateChannel(in.name, toHex(in.secret, 16), spec);
+        if (!ok || (slot == 0) != spec.isPublic()) return Err::IllegalArg;
+        if (i < 0 && list.size() >= mesh::kMaxChannels) return Err::TableFull;
+        if (!(i >= 0 ? mesh::replaceChannel(list, i, spec, &why) : mesh::addChannel(list, spec, &why))) return Err::IllegalArg;
+    }
+    if (!settings_.setString(Setting::MeshChannels, mesh::formatChannelList(list))) return Err::TableFull;
+    if (!in.name.empty()) map.bind(slot, spec.name);
+    slots();  // the list as it is now, the slot's channel gone or in it
+    return Err::None;
 }
 
 bool CompanionService::findNode(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const {
@@ -285,9 +296,10 @@ Err CompanionService::sendDirect(const uint8_t prefix[6], uint32_t, const std::s
     return Err::None;
 }
 
-Err CompanionService::sendChannel(size_t index, const std::string& text) {
-    if (index >= mesh_.channels().size()) return Err::NotFound;
-    std::string why = mesh_.sendChannel(index, text);
+Err CompanionService::sendChannel(size_t slot, const std::string& text) {
+    int index = slots().indexOf(slot);
+    if (index < 0) return Err::NotFound;  // an empty slot: never another channel's
+    std::string why = mesh_.sendChannel(static_cast<size_t>(index), text);
     if (why.empty()) return Err::None;
     console.printf("bluetooth: the app's channel message not sent: %s\n", why.c_str());
     return Err::BadState;
@@ -320,9 +332,11 @@ void CompanionService::storageKb(uint32_t& used, uint32_t& total) {
 
 void CompanionService::meshChannelMessage(const mesh::ChannelMessage& m) {
     if (m.own) return;
+    int slot = slots().slotOf(m.channel);  // the slot it's in now, which it keeps while queued
+    if (slot < 0) return;
     companion::Received r;
     r.channel = true;
-    r.channelIndex = m.channel;
+    r.channelIndex = static_cast<uint8_t>(slot);
     r.pathLen = m.hops;
     r.timestamp = m.senderTimestamp;
     r.snr = m.snr;
