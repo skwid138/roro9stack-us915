@@ -45,7 +45,7 @@ The circle at the bottom is a **level**: its bubble is in the middle, and green,
 
 <kbd>m</kbd> **marks** where you are standing as a **Place**, under a name you type (the car, the tent), and makes it the target. With a target, the rose carries a cyan arrowhead that points to it, and the screen shows its name, how far it is and its bearing (`340 m 285°`): turn until the arrowhead is at the top and walk.
 
-<kbd>t</kbd> lists the Places with their distances, to pick another target, or none; <kbd>d</kbd> in that list removes one. The Places are kept on the SD card in `/gnss/places.gpx`, as GPX waypoints: a map program opens the file, and waypoints you put in it from one show up in the list (50 at most).
+<kbd>t</kbd> lists the Places with their distances, to pick another target, or none; <kbd>d</kbd> in that list removes one. The Places are kept on the SD card in `/gnss/places.gpx`, as GPX waypoints: a map program opens the file, and waypoints you put in it from one show up in the list (50 at most). Such a file is only read, never written over: marking or removing a Place then says *File not ours*, since rewriting it would keep only names and positions and lose the rest (heights, notes, tracks, waypoints past 50). Move it elsewhere to mark Places of your own. The device writes a new file whole, then puts it in place of the old one, so a card taken out meanwhile keeps the list it had.
 
 ## Tracks
 

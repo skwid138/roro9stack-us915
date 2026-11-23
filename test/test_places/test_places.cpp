@@ -64,6 +64,57 @@ void test_no_more_than_the_limit() {
     TEST_ASSERT_EQUAL(kMaxPlaces, parsePlaces(placesGpx(many)).size());
 }
 
+// What can be written back without losing anything (re-check item 8).
+void test_only_a_file_as_this_device_writes_it_is_whole() {
+    TEST_ASSERT_TRUE(readPlaces("").whole);  // none yet
+    TEST_ASSERT_TRUE(readPlaces(placesGpx({{"A & B", 1.5, -2.25}, {"C", 3, 4}})).whole);
+    std::vector<Place> many(kMaxPlaces + 1, Place{"P", 1, 2});
+    TEST_ASSERT_FALSE(readPlaces(placesGpx(many)).whole);  // more than are kept
+    std::string cut = placesGpx({{"A", 1, 2}, {"B", 3, 4}});
+    cut.resize(cut.find("<name>B"));
+    ParsedPlaces c = readPlaces(cut);
+    TEST_ASSERT_FALSE(c.whole);
+    TEST_ASSERT_EQUAL(1, c.places.size());  // still followed
+    TEST_ASSERT_FALSE(readPlaces("<gpx><wpt lat=\"1\" lon=\"2\"><ele>7</ele><name>A</name></wpt></gpx>").whole);
+}
+
+void test_a_place_book_changes_only_a_whole_list() {
+    PlaceBook b;
+    TEST_ASSERT_EQUAL_STRING("Not read yet", b.whyNotMark());
+    b.loaded(readPlaces("<gpx><wpt lat=\"1\" lon=\"2\"><sym>Flag</sym></wpt></gpx>"));
+    TEST_ASSERT_EQUAL(1, b.places().size());
+    TEST_ASSERT_NOT_EQUAL(0, (int)std::string(b.whyNotChange()).size());
+    b.loaded(readPlaces(""));
+    TEST_ASSERT_EQUAL_STRING("", b.whyNotMark());
+    for (size_t i = 0; i < kMaxPlaces; i++) b.add("", 1, 2);
+    TEST_ASSERT_EQUAL_STRING("Too many places", b.whyNotMark());
+    TEST_ASSERT_EQUAL_STRING("", b.whyNotChange());  // removing still may
+    TEST_ASSERT_EQUAL_STRING("Place 1", b.places()[0].name.c_str());
+    b.forget();
+    TEST_ASSERT_FALSE(b.isLoaded());
+}
+
+void test_the_target_follows_its_place_when_one_goes() {
+    PlaceBook b;
+    b.loaded(readPlaces(""));
+    b.add("A", 1, 1);
+    b.add("B", 2, 2);
+    b.add("C", 3, 3);  // the target, at 2
+    b.remove(0);
+    TEST_ASSERT_EQUAL(1, b.target());
+    TEST_ASSERT_EQUAL_STRING("C", b.places()[b.target()].name.c_str());
+    b.remove(0);  // before it again
+    TEST_ASSERT_EQUAL(0, b.target());
+    b.add("D", 4, 4);
+    b.setTarget(0);
+    b.remove(1);  // after it
+    TEST_ASSERT_EQUAL(0, b.target());
+    b.remove(0);  // it
+    TEST_ASSERT_EQUAL(-1, b.target());
+    b.setTarget(5);
+    TEST_ASSERT_EQUAL(-1, b.target());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_places_round_trip);
@@ -71,5 +122,8 @@ int main() {
     RUN_TEST(test_waypoints_from_a_map_program);
     RUN_TEST(test_a_cut_file_gives_what_is_whole);
     RUN_TEST(test_no_more_than_the_limit);
+    RUN_TEST(test_only_a_file_as_this_device_writes_it_is_whole);
+    RUN_TEST(test_a_place_book_changes_only_a_whole_list);
+    RUN_TEST(test_the_target_follows_its_place_when_one_goes);
     return UNITY_END();
 }

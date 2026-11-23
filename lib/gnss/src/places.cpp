@@ -99,4 +99,48 @@ std::string placesGpx(const std::vector<Place>& places) {
     return out + "</gpx>\n";
 }
 
+ParsedPlaces readPlaces(const std::string& gpx) {
+    ParsedPlaces out;
+    out.places = parsePlaces(gpx);
+    out.whole = gpx.empty() || placesGpx(out.places) == gpx;
+    return out;
+}
+
+void PlaceBook::loaded(ParsedPlaces read) {
+    places_ = std::move(read.places);
+    whole_ = read.whole;
+    loaded_ = true;
+    target_ = -1;
+}
+
+void PlaceBook::forget() {
+    places_.clear();
+    loaded_ = whole_ = false;
+    target_ = -1;
+}
+
+const char* PlaceBook::whyNotChange() const {
+    // Short: the Compass shows it in the room beside its level, about 15 characters.
+    if (!loaded_) return "Not read yet";
+    if (!whole_) return "File not ours";  // places.gpx holds more than a rewrite would keep
+    return "";
+}
+
+const char* PlaceBook::whyNotMark() const {
+    if (const char* why = whyNotChange(); *why) return why;
+    return places_.size() >= kMaxPlaces ? "Too many places" : "";
+}
+
+void PlaceBook::add(const std::string& name, double latitude, double longitude) {
+    places_.push_back({name.empty() ? defaultName() : name, latitude, longitude});
+    target_ = static_cast<int>(places_.size()) - 1;
+}
+
+void PlaceBook::remove(int index) {
+    if (index < 0 || index >= static_cast<int>(places_.size())) return;
+    places_.erase(places_.begin() + index);
+    if (target_ == index) target_ = -1;
+    else if (target_ > index) target_--;
+}
+
 }  // namespace roro::gnss

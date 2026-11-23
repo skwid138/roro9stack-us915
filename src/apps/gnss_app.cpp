@@ -92,8 +92,8 @@ bool GnssApp::compassKey(const KeyEvent& e) {
         case 's': case 'S': aimAtSun(); return true;
         case 't': case 'T':
             loadPlaces();
-            list_.setCount(static_cast<int>(places_.size()) + 1);
-            list_.select(target_ + 1);
+            list_.setCount(static_cast<int>(book_.places().size()) + 1);
+            list_.select(book_.target() + 1);
             mode_ = Mode::Places;
             return true;
         default: return false;
@@ -105,12 +105,11 @@ bool GnssApp::placesKey(const KeyEvent& e) {
         auto answer = remove_.answer();
         if (!answer) return true;
         int at = list_.selected() - 1;
-        if (answer->confirmed() && at >= 0 && at < static_cast<int>(places_.size())) {
-            places_.erase(places_.begin() + at);
-            if (target_ == at) target_ = -1;
-            else if (target_ > at) target_--;
+        if (answer->confirmed() && at >= 0 && at < static_cast<int>(book_.places().size())) {
+            if (const char* why = book_.whyNotChange(); *why) return say(why), true;
+            book_.remove(at);
             savePlaces();
-            list_.setCount(static_cast<int>(places_.size()) + 1);
+            list_.setCount(static_cast<int>(book_.places().size()) + 1);
         }
         return true;
     }
@@ -128,10 +127,11 @@ bool GnssApp::placesKey(const KeyEvent& e) {
                     say("The Fix was lost");
                     break;
                 }
-                std::string name = name_.text();
-                if (name.empty()) name = "Place " + std::to_string(places_.size() + 1);
-                places_.push_back({name, s.latitude, s.longitude});
-                target_ = static_cast<int>(places_.size()) - 1;
+                if (const char* why = book_.whyNotMark(); *why) {
+                    say(why);
+                    break;
+                }
+                book_.add(name_.text(), s.latitude, s.longitude);  // the target now
                 savePlaces();
                 say("Marked");
                 break;
@@ -145,7 +145,7 @@ bool GnssApp::placesKey(const KeyEvent& e) {
         case Key::Down: list_.down(); break;
         case Key::Back: mode_ = Mode::View; break;
         case Key::Select:
-            target_ = list_.selected() - 1;
+            book_.setTarget(list_.selected() - 1);
             mode_ = Mode::View;
             break;
         case Key::Delete:
@@ -163,7 +163,7 @@ void GnssApp::mark() {
     loadPlaces();
     if (!gnss_.state().positionValid) return say("No Fix yet");
     if (!storage_.state().present) return say("No SD card");
-    if (places_.size() >= kMaxPlaces) return say("Too many places");
+    if (const char* why = book_.whyNotMark(); *why) return say(why);
     name_.setText("");
     mode_ = Mode::Name;
 }
@@ -177,32 +177,46 @@ void GnssApp::aimAtSun() {
     say("North from the sun");
 }
 
-// The Places are few and the file is small: read whole once, written whole at each change.
+constexpr size_t kPlacesFileBytes = 16 * 1024;  // 50 Places take about 4 KB: a longer file isn't one of ours
+
+// The Places are few and the file is small: read whole once, written whole at each change, and only when what
+// was read is all the file holds (PlaceBook). A read that didn't happen (the card busy) is tried again next time,
+// never taken for an empty list; a card taken out forgets the list, so another card's isn't written over.
 void GnssApp::loadPlaces() {
-    if (placesLoaded_ || !storage_.state().present) return;
+    if (!storage_.state().present) return book_.forget();
+    if (book_.isLoaded()) return;
     std::string text;
+    bool read = false, tooLong = false;
     bool ran = storage_.runAndWait([&]() {
         File f = card::open(kPlacesPath, "r");
+        read = true;  // no file: no Places yet
         if (!f) return;
-        size_t size = std::min<size_t>(f.size(), 16 * 1024);
+        tooLong = f.size() > kPlacesFileBytes;
+        size_t size = std::min<size_t>(f.size(), kPlacesFileBytes);
         text.resize(size);
-        text.resize(f.read(reinterpret_cast<uint8_t*>(&text[0]), size));
+        size_t got = f.read(reinterpret_cast<uint8_t*>(&text[0]), size);
+        read = got == size;
         f.close();
     });
-    if (!ran) return;
-    places_ = parsePlaces(text);
-    placesLoaded_ = true;
-    target_ = -1;
+    if (!ran || !read) return;
+    gnss::ParsedPlaces parsed = gnss::readPlaces(text);
+    if (tooLong) parsed.whole = false;
+    book_.loaded(std::move(parsed));
 }
 
+// Into places.gpx.tmp, then in place of places.gpx: a card pulled mid-write keeps the list it had.
 void GnssApp::savePlaces() {
-    std::string text = placesGpx(places_);
+    std::string text = book_.gpx();
     storage_.runJob([text]() {
         if (!card::exists("/gnss")) card::mkdir("/gnss");
-        File f = card::open(kPlacesPath, "w");
+        std::string tmp = std::string(kPlacesPath) + ".tmp";
+        File f = card::open(tmp.c_str(), "w");
         if (!f) return;
-        f.write(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+        bool written = f.write(reinterpret_cast<const uint8_t*>(text.data()), text.size()) == text.size();
         f.close();
+        if (!written) return (void)card::remove(tmp);
+        card::remove(kPlacesPath);
+        card::rename(tmp, kPlacesPath);
     });
 }
 
@@ -453,7 +467,7 @@ void GnssApp::drawCompass(Canvas& c) {
             c.fillCircle(x, y, 3, theme::kYellow);
         }
     }
-    const Place* target = target_ >= 0 && target_ < static_cast<int>(places_.size()) ? &places_[static_cast<size_t>(target_)] : nullptr;
+    const Place* target = book_.target() >= 0 ? &book_.places()[static_cast<size_t>(book_.target())] : nullptr;
     double bearing = 0, distance = 0;
     if (target && placed) {
         bearing = bearingDegrees(s.latitude, s.longitude, target->latitude, target->longitude);
@@ -562,16 +576,16 @@ void GnssApp::drawPlaces(Canvas& c) {
     theme::Rect rows{0, area.y + 18, area.w, list_.visibleRows() * theme::kLineHeight};
     widgets::list(
         c, list_, rows,
-        [&](int i) { return i == 0 ? std::string("No target") : places_[static_cast<size_t>(i - 1)].name; },
+        [&](int i) { return i == 0 ? std::string("No target") : book_.places()[static_cast<size_t>(i - 1)].name; },
         [&](int i) {
             if (i == 0 || !s.positionValid) return std::string();
-            const Place& p = places_[static_cast<size_t>(i - 1)];
+            const Place& p = book_.places()[static_cast<size_t>(i - 1)];
             return formatDistance(distanceMeters(s.latitude, s.longitude, p.latitude, p.longitude));
         });
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
-    c.drawString(places_.empty() ? "No place yet: m in the compass marks one" : "Enter: go there   d: remove it", 4, area.y + area.h - 9);
-    if (remove_.open() && list_.selected() > 0) widgets::dialog(c, "Remove this place?", places_[static_cast<size_t>(list_.selected() - 1)].name, remove_.dialog());
+    c.drawString(book_.places().empty() ? "No place yet: m in the compass marks one" : "Enter: go there   d: remove it", 4, area.y + area.h - 9);
+    if (remove_.open() && list_.selected() > 0) widgets::dialog(c, "Remove this place?", book_.places()[static_cast<size_t>(list_.selected() - 1)].name, remove_.dialog());
 }
 
 }  // namespace roro
