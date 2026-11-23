@@ -372,9 +372,12 @@ void GeminiService::runFetch(GeminiPage& page) {
                 page.error = "Not saved, and offline";
             } else
             {
-                int slot = nextDisplay_;
+                // The App's pages take the two display files in turn, so the one on screen keeps its own. A console
+                // fetch shows nothing in the App: it takes the work file, or two in a row wrote over the file a
+                // windowed page on screen is read from (re-check item 5).
+                int slot = toConsole_ ? kWorkSlot : nextDisplay_;
                 fetchFollowing(url, page, true, slot);
-                if (page.outcome == GeminiPage::Outcome::Ok && !page.cachePath.empty())
+                if (!toConsole_ && page.outcome == GeminiPage::Outcome::Ok && !page.cachePath.empty())
                     nextDisplay_ = 1 - slot;  // keep this one: it backs the page on screen
             }
         }
