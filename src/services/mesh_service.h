@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 
 #include <atomic>
 #include <map>
@@ -109,9 +109,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener {
     uint32_t revision() const { return revision_; }  // changes with each message and node heard
 
     // Debug aids (Q302).
-    void printStatus(Print& out) const;
-    void printNodes(Print& out) const;
-    void printChannels(Print& out) const;
+    void printStatus(Out& out) const;
+    void printNodes(Out& out) const;
+    void printChannels(Out& out) const;
     void setEcho(bool on) { echo_ = on; }
     // The channel list, as Settings keeps it: "" when it changed, otherwise why it can't.
     std::string addChannel(const std::string& name, const std::string& secretHex);

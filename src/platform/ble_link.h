@@ -24,8 +24,8 @@ class BleLink {
     // Ready: encrypted with a bond, frames go both ways.
     enum class State : uint8_t { Off, Advertising, Connected, Pairing, Ready };
 
-    // The Bluetooth setting as kept in NVS (Setting::Bluetooth, "ble_on"), read before setup(): Arduino
-    // asks bleInUse() then, and the controller's memory is given back for good unless it is on.
+    // The Bluetooth setting as kept in NVS (Setting::Bluetooth, "ble_on"), read before setup() (startup.cpp):
+    // the controller's memory is given back for good unless it is on.
     static bool wanted();
 
     // Advertises as `name` (at most 29 bytes go out). False when the stack wouldn't start.
@@ -74,8 +74,6 @@ class BleLink {
     std::atomic<bool> prune_{false};  // a new bond: the others go (from the main loop)
     uint8_t peer_[6] = {};
     void* queue_ = nullptr;  // QueueHandle_t
-    void* tx_ = nullptr;     // BLECharacteristic*
-    void* server_ = nullptr;  // BLEServer*
     Stats stats_;
     std::atomic<int> diag_[static_cast<size_t>(Diag::kCount)] = {{-1}, {-1}};
 };

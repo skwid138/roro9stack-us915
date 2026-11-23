@@ -1,7 +1,6 @@
 #include "app_keys.h"
 #include "firmware_page.h"
 
-#include <SD.h>
 
 #include <algorithm>
 
@@ -12,6 +11,8 @@
 #include "ui/widgets.h"
 #include "update_check.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -36,7 +37,7 @@ void FirmwarePage::enter() {
     list_.setCount(kFixed);
     storage_.runJob([this]() {
         std::vector<std::string> found;
-        File dir = SD.open(kUpdatesFolder);
+        File dir = card::open(kUpdatesFolder);
         if (dir && dir.isDirectory())
             for (File f = dir.openNextFile(); f; f = dir.openNextFile())
                 if (!f.isDirectory() && endsWith(f.name(), ".ota")) found.push_back(std::string(kUpdatesFolder) + "/" + f.name());
@@ -53,7 +54,7 @@ std::vector<std::string> FirmwarePage::files() {
 
 void FirmwarePage::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
 }
 
 // The row for the latest release: what's known, in a few words.
@@ -156,7 +157,7 @@ bool FirmwarePage::onKey(const KeyEvent& e) {
 }
 
 void FirmwarePage::draw(Canvas& c) {
-    if (!message_.empty() && millis() - messageMs_ > 4000) message_.clear();
+    if (!message_.empty() && nowMs() - messageMs_ > 4000) message_.clear();
     // What the last answer left: the list of older releases.
     if (update_.gitea().seq() != olderSeq_ && !update_.giteaBusy()) {
         olderSeq_ = update_.gitea().seq();

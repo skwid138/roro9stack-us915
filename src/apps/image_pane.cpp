@@ -1,7 +1,5 @@
 #include "image_pane.h"
 
-#include <Arduino.h>
-#include <SD.h>
 
 #include <atomic>
 #include <cstring>
@@ -16,6 +14,8 @@
 #include "png_reader.h"
 #include "ui/fonts.h"
 #include "ui/theme.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -85,8 +85,8 @@ uint32_t jpegBlock(void* job, void* bitmap, JRECT* rect) {
 
 // On the storage task.
 void ImagePane::Job::run() {
-    uint32_t started = millis();
-    File f = SD.open(path.c_str(), FILE_READ);
+    uint32_t started = nowMs();
+    File f = card::open(path.c_str(), "r");
     if (!f) {
         why = "The card refused to open it";
         done = true;
@@ -141,7 +141,7 @@ void ImagePane::Job::run() {
     }
     f.close();
     file = nullptr;
-    tookMs = millis() - started;
+    tookMs = nowMs() - started;
     if (stop) why.clear();
     else
         console.printf("image: %s, %d x %d %s, %s in %u ms\n", path.c_str(), info.width, info.height, files::imageKindName(info.kind),
@@ -155,7 +155,7 @@ std::string ImagePane::open(const std::string& path, uint32_t size) {
     files::ImageInfo info;
     uint32_t shotAt = 0;
     bool ran = storage_.runAndWait([&]() {
-        File f = SD.open(path.c_str(), FILE_READ);
+        File f = card::open(path.c_str(), "r");
         if (!f) {
             why = "The card refused to open it";
             return;
@@ -217,7 +217,7 @@ std::string ImagePane::describe() const {
 void ImagePane::say(const std::string& text) {
     hideNote(canvas_);
     note_ = text;
-    noteMs_ = millis();
+    noteMs_ = nowMs();
 }
 
 void ImagePane::help(std::vector<KeyHelp>& out) const { keys::add(out, keys::kViewerImage); }
@@ -271,7 +271,7 @@ void ImagePane::hideNote(Canvas* c) {
 
 bool ImagePane::update(uint32_t) {
     if (path_.empty()) return false;
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     if (phase_ == Phase::Wanted) return true;
     if (phase_ == Phase::Decoding) {
         if (job_ && job_->done) return true;
@@ -300,7 +300,7 @@ void ImagePane::start(Canvas& c) {
     auto job = job_;
     storage_.runJob([job]() { job->run(); });
     phase_ = Phase::Decoding;
-    pushedMs_ = millis();
+    pushedMs_ = nowMs();
 }
 
 void ImagePane::draw(Canvas& c) {
@@ -329,7 +329,7 @@ void ImagePane::draw(Canvas& c) {
         } else if (!told_) {
             told_ = true;
             note_ = describe();
-            noteMs_ = millis();
+            noteMs_ = nowMs();
         }
     }
     if (!note_.empty() && !noteDrawn_) {

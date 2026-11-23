@@ -1,7 +1,0 @@
-{
-  "name": "SD",
-  "version": "3.3.12",
-  "description": "roro9stack's copy of Arduino-ESP32's SD library (Apache-2.0), shadowing the framework's. Only sd_diskio.cpp is changed (marked \"roro:\"): it records why a write failed and resends a block the card rejects. See issue #21.",
-  "frameworks": "arduino",
-  "platforms": "espressif32"
-}

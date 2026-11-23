@@ -1,6 +1,6 @@
 +++
 title = "Bluetooth runs its controller from flash, is chosen at boot, and the firmware makes room for it"
-description = "M6 has the official MeshCore app drive the device over Bluetooth Low Energy. The rebuilt framework (ADR 0006) already has NimBLE, ESP-IDF's BLE host, and Arduino's BLE library on top of it. Linked as it comes, it didn't fit (M6…"
+description = "Superseded in part by ADR 0013 (2026-11-23): ESP-IDF's own build places the controller in flash from CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY, so scripts/ble_controller_flash.py is gone, and Bluetooth is NimBLE's own API…"
 weight = 12
 
 [extra]
@@ -8,6 +8,8 @@ docs = true
 source = "docs/adr/0012-bluetooth-from-flash-chosen-at-boot.md"
 tag = "ADR 0012"
 +++
+**Superseded in part by [ADR 0013](/dev/decisions/0013-esp-idf-without-arduino/) (2026-11-23):** ESP-IDF's own build places the controller in flash from `CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY`, so `scripts/ble_controller_flash.py` is gone, and Bluetooth is NimBLE's own API (`src/platform/ble_link.cpp`), not Arduino's library. The controller in flash, Bluetooth chosen at boot and its memory given back when off still hold.
+
 M6 has the official MeshCore app drive the device over Bluetooth Low Energy. The rebuilt framework (ADR 0006) already has NimBLE, ESP-IDF's BLE host, and Arduino's BLE library on top of it. Linked as it comes, it didn't fit (M6 step 1, 2026-11-12):
 
 - **It cost about 27 KB of free heap without ever being started.** On the ESP32-S3, IRAM comes out of the same internal RAM as the heap, and the controller's code goes in IRAM by default (+21.7 KB).

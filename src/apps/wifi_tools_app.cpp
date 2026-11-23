@@ -1,13 +1,14 @@
 #include "app_keys.h"
 #include "wifi_tools_app.h"
 
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 
 #include <algorithm>
 
 #include "channel_occupancy.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -61,7 +62,7 @@ bool WifiToolsApp::onKey(const KeyEvent& e) {
                     targetName_ = ap.ssid.empty() ? "(hidden network)" : ap.ssid;
                     targetChannel_ = ap.channel;
                     tracker_ = SignalTracker(110);
-                    tracker_.seen(ap.rssi, millis());
+                    tracker_.seen(ap.rssi, nowMs());
                     open(View::Tracker);
                     return true;
                 }
@@ -138,7 +139,7 @@ void WifiToolsApp::update(uint32_t nowMs) {
     }
 
     if (view_ == View::Tracker && clicks_ && !tracker_.lost(nowMs) && static_cast<int32_t>(nowMs - nextClickMs_) >= 0) {
-        M5Cardputer.Speaker.tone(2600, 8);
+        M5.Speaker.tone(2600, 8);
         nextClickMs_ = nowMs + SignalTracker::clickIntervalMs(tracker_.latest());
     }
 }
@@ -244,7 +245,7 @@ void WifiToolsApp::drawChannels(Canvas& c) {
 
 void WifiToolsApp::drawTracker(Canvas& c) {
     const auto& area = theme::kContent;
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     bool lost = tracker_.lost(now);
 
     c.setFont(&fonts::bold);

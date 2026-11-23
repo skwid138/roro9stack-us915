@@ -1,0 +1,16 @@
+# The libraries the firmware is built with (ADR 0013). Those built by our
+# own build files (RadioLib with our hardware layer, LibSSH-ESP32, WireGuard) are in components/, their
+# sources fetched by fetch_sources.sh.
+dependencies:
+  idf: "5.5.5"
+  # Ed25519 and X25519 for MeshCore, SSH and WireGuard: Espressif's (the one Arduino brought).
+  espressif/libsodium: "1.0.22~1"
+  # From third_party/ (fetch_sources.sh), at the tags pinned there: 0.3.0 of both draws the screen turned a
+  # quarter (2026-11-10). override_path holds wherever they are asked for: by git tag, M5Unified's own
+  # ">=0.2.31" still brought M5GFX 0.3.0 from the registry.
+  m5stack/m5gfx:
+    version: "0.2.33"
+    override_path: "../third_party/m5stack__m5gfx"
+  m5stack/m5unified:
+    version: "0.2.26"
+    override_path: "../third_party/m5stack__m5unified"

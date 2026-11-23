@@ -1,14 +1,12 @@
 
 #include "services/debug_console.h"
 
-#include <WiFi.h>
 
 #include <algorithm>
 #include <esp_core_dump.h>
 #include <esp_flash.h>
 #include <esp_random.h>
 
-#include <SD.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -18,8 +16,9 @@
 #include "sha256.h"
 #include "platform/console.h"
 #include "platform/counted_client.h"
-#include "sd_fault.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -30,13 +29,13 @@ constexpr size_t kMaxLine = 240;
 constexpr size_t kMaxQueued = 8;
 
 // Reads one line (without its \r\n) within `timeoutMs`; false on a timeout, a drop or an overlong line.
-bool readLine(NetworkClient& c, std::string& line, uint32_t timeoutMs) {
+bool readLine(net::TcpClient& c, std::string& line, uint32_t timeoutMs) {
     line.clear();
-    uint32_t since = millis();
-    while (c.connected() && millis() - since < timeoutMs) {
+    uint32_t since = nowMs();
+    while (c.connected() && nowMs() - since < timeoutMs) {
         int ch = c.read();
         if (ch < 0) {
-            delay(10);
+            delayMs(10);
             continue;
         }
         if (ch == '\n') {
@@ -50,7 +49,7 @@ bool readLine(NetworkClient& c, std::string& line, uint32_t timeoutMs) {
 }
 
 // The raw core dump partition contents, as esp-coredump reads them ("-t raw").
-void sendCoreDump(NetworkClient& client) {
+void sendCoreDump(net::TcpClient& client) {
     size_t addr = 0, size = 0;
     if (esp_core_dump_image_check() != ESP_OK || esp_core_dump_image_get(&addr, &size) != ESP_OK) {
         client.print("coredump: none\n");
@@ -130,7 +129,7 @@ void DebugConsole::taskEntry(void* self) { static_cast<DebugConsole*>(self)->lis
 
 void DebugConsole::listen() {
     {
-        NetworkServer server(kPort);
+        net::TcpServer server(kPort);
         bool listening = false, complained = false;
         while (wanted_) {
             bool up = wifi_.state() == WifiController::State::Connected;
@@ -138,7 +137,7 @@ void DebugConsole::listen() {
                 // begin() gives up without a word (no socket, the port taken): ask whether it
                 // listens, and try again rather than believe it.
                 server.begin();
-                listening = static_cast<bool>(server);
+                listening = server.listening();
                 if (!listening) {
                     if (!complained) console.printf("debug: can't listen on port %u (errno %d), trying again\n", kPort, errno);
                     complained = true;
@@ -153,7 +152,7 @@ void DebugConsole::listen() {
                 listening = false;
             }
             if (listening) {
-                Counted<NetworkClient> client(server.accept(), net::User::DebugConsole);
+                Counted<net::TcpClient> client(server.accept(), net::User::DebugConsole);
                 if (client) {
                     client.setNoDelay(true);
                     if (authenticate(client)) serve(client);
@@ -177,8 +176,8 @@ void DebugConsole::listen() {
 
 // The token never crosses the network (Q193): the device sends 16 random bytes, the client sends
 // back their HMAC-SHA256 keyed by the token. A recorded answer is no use for the next challenge.
-bool DebugConsole::authenticate(NetworkClient& client) {
-    if (gate_.locked(millis())) {
+bool DebugConsole::authenticate(net::TcpClient& client) {
+    if (gate_.locked(nowMs())) {
         client.print("locked\n");
         return false;
     }
@@ -195,11 +194,11 @@ bool DebugConsole::authenticate(NetworkClient& client) {
         gate_.succeeded();
         return true;
     }
-    std::string from = client.remoteIP().toString().c_str();
+    std::string from = client.remoteIp().c_str();
     console.printf("debug: refused a client from %s\n", from.c_str());
-    delay(1000);  // no quick retries
+    delayMs(1000);  // no quick retries
     client.print("denied\n");
-    if (answered && gate_.failed(millis())) {  // a connection that says nothing isn't a guess
+    if (answered && gate_.failed(nowMs())) {  // a connection that says nothing isn't a guess
         console.printf("debug: %d wrong tokens in a row, closed for %lu s\n", debug::AuthGate::kMaxFailures,
                        (unsigned long)(debug::AuthGate::kLockMs / 1000));
         xSemaphoreTake(lock_, portMAX_DELAY);
@@ -209,8 +208,8 @@ bool DebugConsole::authenticate(NetworkClient& client) {
     return false;
 }
 
-void DebugConsole::serve(NetworkClient& client) {
-    console.printf("debug: client %s connected\n", client.remoteIP().toString().c_str());
+void DebugConsole::serve(net::TcpClient& client) {
+    console.printf("debug: client %s connected\n", client.remoteIp().c_str());
     client.printf("%s %s debug console. 'help' lists the commands. Backlog follows.\n", kProductName, versionString());
     connected_ = true;
     uint32_t tokenSeq = tokenSeq_;
@@ -254,11 +253,11 @@ void DebugConsole::serve(NetworkClient& client) {
     console.println("debug: client disconnected");
 }
 
-bool DebugConsole::binaryCommand(NetworkClient& client, const std::string& line) {
+bool DebugConsole::binaryCommand(net::TcpClient& client, const std::string& line) {
     if (line == "reset") {  // works even when the main loop is stuck
         client.print("debug: restarting now\n");
         client.flush();
-        delay(200);
+        delayMs(200);
         esp_restart();
     }
     if (line == "coredump get") sendCoreDump(client);
@@ -271,9 +270,9 @@ bool DebugConsole::binaryCommand(NetworkClient& client, const std::string& line)
 
 bool DebugConsole::onStorage(std::function<void()> job) { return storage_.runAndWait(std::move(job)); }
 
-void DebugConsole::get(NetworkClient& client, const std::string& path) {
+void DebugConsole::get(net::TcpClient& client, const std::string& path) {
     bool ran = onStorage([&]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f || f.isDirectory()) return (void)client.printf("get: error cannot open %s\n", path.c_str());
         size_t size = f.size();
         client.printf("get: data %u\n", (unsigned)size);
@@ -291,9 +290,9 @@ void DebugConsole::get(NetworkClient& client, const std::string& path) {
 
 // The same checks as `sd put` over serial (FileReceiver), but TCP does the flow control, so the
 // file is written in one job with the file kept open.
-void DebugConsole::put(NetworkClient& client, const std::string& args) {
+void DebugConsole::put(net::TcpClient& client, const std::string& args) {
     FileReceiver r;
-    std::string error = r.begin(args, millis());
+    std::string error = r.begin(args, nowMs());
     StorageState card = storage_.state();
     if (error.empty() && !card.present) error = "no SD card";
     if (error.empty() && card.totalBytes - card.usedBytes < r.size() + 64 * 1024) error = "not enough space";
@@ -303,9 +302,9 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
         std::string part = r.partPath();
         for (size_t slash = part.find('/', 1); slash != std::string::npos; slash = part.find('/', slash + 1)) {
             std::string dir = part.substr(0, slash);
-            if (!SD.exists(dir.c_str())) SD.mkdir(dir.c_str());
+            if (!card::exists(dir.c_str())) card::mkdir(dir.c_str());
         }
-        File f = SD.open(part.c_str(), FILE_WRITE);
+        File f = card::open(part.c_str(), "w");
         if (!f) return (void)client.print("put: error card not writable\n");
         client.printf("put: ready %u\n", (unsigned)r.size());
         uint8_t buf[1024];
@@ -313,15 +312,15 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
         while (r.state() == S::Receiving || r.state() == S::Writing) {
             if (r.state() == S::Writing) {
                 const auto& c = r.chunk();
-                uint32_t t0 = millis();
+                uint32_t t0 = nowMs();
                 bool ok = f.write(c.data(), c.size()) == c.size();
-                uint32_t took = millis() - t0;
-                // Why, from our copy of the SD driver (lib/SD, #21): the step that gave up and what
-                // the card answered. How long it took tells a 500 ms busy timeout from a refusal.
+                uint32_t took = nowMs() - t0;
+                // Why (#21): the SD driver's error for the failed write, and how long it took, which tells
+                // a busy timeout from a refusal.
                 if (!ok) {
-                    SdFault sd = sdLastFault();
-                    console.printf("put: write failed at %u after %u ms: SD step %u, answer 0x%02X, status 0x%04X (%u so far)\n",
-                                   (unsigned)r.received(), (unsigned)took, sd.step, sd.token, (unsigned)sd.resp, (unsigned)sd.count);
+                    card::Faults sd = card::faults();
+                    console.printf("put: write failed at %u after %u ms: SD driver error 0x%X (%u so far)\n",
+                                   (unsigned)r.received(), (unsigned)took, (unsigned)sd.lastError, (unsigned)sd.count);
                 }
                 // A card can fail one write and take the next. FATFS keeps a failed file in error,
                 // so: close, cut back to the last good byte, reopen, try again. Earlier chunks may
@@ -330,8 +329,8 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                 for (int retry = 1; !ok && retry <= 3; retry++) {
                     console.printf("put: write failed at %u, retry %d\n", (unsigned)r.received(), retry);
                     f.close();
-                    delay(50 * retry);
-                    f = SD.open(part.c_str(), FILE_READ);
+                    delayMs(50 * retry);
+                    f = card::open(part.c_str(), "r");
                     size_t onCard = f ? f.size() : 0;
                     if (f) f.close();
                     if (onCard < r.received()) {
@@ -339,39 +338,39 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
                         break;
                     }
                     truncate(("/sd" + part).c_str(), r.received());
-                    f = SD.open(part.c_str(), FILE_APPEND);
+                    f = card::open(part.c_str(), "a");
                     ok = f && f.size() == r.received() && f.write(c.data(), c.size()) == c.size();
                 }
-                r.chunkWritten(ok, millis());
+                r.chunkWritten(ok, nowMs());
                 continue;
             }
             int n = client.read(buf, std::min(sizeof buf, r.wanted()));
-            if (n > 0) r.feed(buf, n, millis());
+            if (n > 0) r.feed(buf, n, nowMs());
             else if (!client.connected()) break;
             else {
-                delay(2);
-                r.tick(millis());
+                delayMs(2);
+                r.tick(nowMs());
             }
         }
         f.close();
         if (r.state() == S::Verifying) {  // read it back: the received checksum doesn't cover the card
             Sha256 sha;
             uint32_t onCard = 0;
-            f = SD.open(part.c_str(), FILE_READ);
-            bool opened = f;
+            f = card::open(part.c_str(), "r");
+            bool opened = static_cast<bool>(f);
             for (int n; f && (n = f.read(buf, sizeof buf)) > 0; onCard += n) sha.update(buf, n);
             if (f) f.close();
             uint8_t digest[32];
             sha.finish(digest);
-            r.cardChecked(onCard, opened ? digest : nullptr, millis());
+            r.cardChecked(onCard, opened ? digest : nullptr, nowMs());
         }
         if (r.state() == S::Finishing) {
-            if (SD.exists(r.path().c_str())) SD.remove(r.path().c_str());
-            r.finished(SD.rename(part.c_str(), r.path().c_str()));
+            if (card::exists(r.path().c_str())) card::remove(r.path().c_str());
+            r.finished(card::rename(part.c_str(), r.path().c_str()));
         }
         if (r.state() == S::Done) client.printf("put: done %s %u B\n", r.path().c_str(), (unsigned)r.size());
         else {
-            if (!r.partIsWhole()) SD.remove(part.c_str());  // a checked copy whose rename failed is kept
+            if (!r.partIsWhole()) card::remove(part.c_str());  // a checked copy whose rename failed is kept
             client.printf("put: error %s\n", r.error().empty() ? "connection lost" : r.error().c_str());
             // The rest of the file is still on its way: never read it as commands.
             client.flush();
@@ -383,7 +382,7 @@ void DebugConsole::put(NetworkClient& client, const std::string& args) {
 
 // The frame as composed off-screen (RGB332, one byte a pixel). Read while the UI may be drawing,
 // so it can tear; it's for looking, not for pixel-exact tests.
-void DebugConsole::screenshot(NetworkClient& client) {
+void DebugConsole::screenshot(net::TcpClient& client) {
     const uint8_t* pixels = frame_ ? static_cast<const uint8_t*>(frame_->getBuffer()) : nullptr;
     if (!pixels) return (void)client.print("screenshot: error no frame\n");
     int w = frame_->width(), h = frame_->height();

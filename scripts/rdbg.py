@@ -151,8 +151,8 @@ def crash_firmware(reply):
 
 
 def have_elf(reply):
-    """Makes sure .pio/elves/ holds the ELF of the firmware that crashed: a release's is on Gitea."""
-    folder = os.path.join(os.path.dirname(SCRIPTS), ".pio", "elves")
+    """Makes sure idf/elves/ holds the ELF of the firmware that crashed: a release's is on Gitea."""
+    folder = os.path.join(os.path.dirname(SCRIPTS), "idf", "elves")
     key = crash_firmware(reply)
     version = re.search(r"last one in (\S+)", reply)
     version = version.group(1) if version else None
@@ -166,7 +166,7 @@ def have_elf(reply):
         return print(f"(no ELF for {version} here, and none fetched from {url}: {e})")
     digest = hashlib.sha256(elf).hexdigest()[:16]
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"{version}.{digest}.elf")  # as scripts/version.py names them
+    path = os.path.join(folder, f"{version}.{digest}.elf")  # as idf/build.sh names them
     open(path, "wb").write(elf)
     print(f"(fetched the ELF of {version} from its release: {os.path.relpath(path)})")
 

@@ -1,7 +1,8 @@
 #include "services/radio_service.h"
 
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 #include <RadioLib.h>
+#include <driver/gpio.h>
 
 #include <algorithm>
 #include <new>
@@ -10,7 +11,7 @@
 #include "sweep_view.h"
 #include "platform/console.h"
 #include "platform/pins.h"
-#include "platform/shared_spi.h"
+#include "platform/clock.h"
 
 // RadioLib keeps the chip's GetStatus and GetDeviceErrors protected: what a failed transmission
 // needs to say why (M5 step 1).
@@ -62,8 +63,8 @@ RadioService::Config RadioService::meshConfig() {
 void RadioService::start() {
     instance_ = this;
     expander_ = antennaOn();
-    // SPI transactions take the bus lock the SD card uses; the HAL doesn't re-begin the bus.
-    hal_.reset(new ArduinoHal(sharedSpi(), SPISettings(8000000, MSBFIRST, SPI_MODE0)));
+    // Each SPI transaction takes the bus the card shares (platform/spi_bus.h) for itself.
+    hal_.reset(new RadioHal());
     module_.reset(new Module(hal_.get(), pins::kLoraCs, pins::kLoraIrq, pins::kLoraReset, pins::kLoraBusy));
     radio_.reset(new Sx1262(module_.get()));
     // Above the main loop and the other Services' tasks, so a packet is read before the next.
@@ -82,7 +83,7 @@ void RadioService::wake(Notify why) {
     if (task_) xTaskNotify(task_, why, eSetBits);
 }
 
-bool RadioService::beginRadio(Print* report) {
+bool RadioService::beginRadio(Out* report) {
     Config c = tuned();
     float mhz = c.frequencyHz / 1e6f;
     int16_t state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, kTxPowerDbm,
@@ -127,7 +128,7 @@ void RadioService::run() {
                                 scanner.codingRate, scanner.syncWord, scanner.preamble}));
         if (listening_ && (bits & kIrq)) readPacket();
         if (txPending_) sendPending();
-        if (listening_ && millis() - lastNoiseMs_ >= kNoiseEveryMs) sampleNoise();
+        if (listening_ && nowMs() - lastNoiseMs_ >= kNoiseEveryMs) sampleNoise();
     }
 }
 
@@ -244,7 +245,7 @@ RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, u
         return TxResult::NotOnMesh;
     if (txPending_) return TxResult::Busy;
     uint32_t airtime = lora::airtimeMs(len, c.spreadingFactor, c.bandwidthKHz, c.codingRate, c.preamble);
-    uint32_t now = millis();
+    uint32_t now = nowMs();
     xSemaphoreTake(lock_, portMAX_DELAY);
     bool fits = budget_.fits(now, airtime);
     if (fits) budget_.record(now, airtime);
@@ -263,14 +264,14 @@ RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, u
 
 uint32_t RadioService::airtimeUsedMs() const {
     xSemaphoreTake(lock_, portMAX_DELAY);
-    uint32_t used = budget_.usedMs(millis());
+    uint32_t used = budget_.usedMs(nowMs());
     xSemaphoreGive(lock_);
     return used;
 }
 
 uint32_t RadioService::airtimeWaitMs(uint32_t airtime) const {
     xSemaphoreTake(lock_, portMAX_DELAY);
-    uint32_t wait = budget_.waitMs(millis(), airtime);
+    uint32_t wait = budget_.waitMs(nowMs(), airtime);
     xSemaphoreGive(lock_);
     return wait;
 }
@@ -288,12 +289,12 @@ void RadioService::sendPending() {
     // chip's flags before returning, and they are what says why.
     Config c = tuned();
     uint32_t expected = lora::airtimeMs(txLen_, c.spreadingFactor, c.bandwidthKHz, c.codingRate, c.preamble);
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     int16_t state = radio_->startTransmit(txBuf_, txLen_);
     bool done = false;
-    while (state == RADIOLIB_ERR_NONE && !(done = digitalRead(pins::kLoraIrq)) && millis() - t0 < 2 * expected + 200)
+    while (state == RADIOLIB_ERR_NONE && !(done = gpio_get_level(static_cast<gpio_num_t>(pins::kLoraIrq))) && nowMs() - t0 < 2 * expected + 200)
         vTaskDelay(1);
-    uint32_t took = millis() - t0;
+    uint32_t took = nowMs() - t0;
     if (state == RADIOLIB_ERR_NONE && done) {
         ++txSent_;
     } else {
@@ -303,7 +304,7 @@ void RadioService::sendPending() {
                        "command status %u, device errors 0x%04X, BUSY %d\n",
                        state, (unsigned long)took, (unsigned long)expected, (unsigned)radio_->getIrqFlags(),
                        (status >> 4) & 7, (status >> 1) & 7, (unsigned)radio_->getDeviceErrors(),
-                       digitalRead(pins::kLoraBusy));
+                       gpio_get_level(static_cast<gpio_num_t>(pins::kLoraBusy)));
         radio_->clearDeviceErrors();
     }
     radio_->finishTransmit();
@@ -330,7 +331,7 @@ void RadioService::readPacket() {
         return;
     }
     Config c = tuned();
-    p.ms = millis();
+    p.ms = nowMs();
     p.len = static_cast<uint8_t>(len);
     p.rx.frequencyHz = c.frequencyHz;
     p.rx.bandwidthKHz = c.bandwidthKHz;
@@ -366,7 +367,7 @@ void RadioService::inject(const uint8_t* data, size_t len, float rssi, float snr
     if (!listening_) return (void)console.println("lora inject: not listening");
     RadioPacket p;
     Config c = tuned();
-    p.ms = millis();
+    p.ms = nowMs();
     p.len = static_cast<uint8_t>(std::min(len, sizeof p.data));
     std::copy(data, data + p.len, p.data);
     p.rx = {c.frequencyHz, c.bandwidthKHz, c.spreadingFactor, rssi, snr, noise_, c.syncWord};
@@ -383,7 +384,7 @@ int16_t RadioService::receive() {
 }
 
 void RadioService::sampleNoise() {
-    lastNoiseMs_ = millis();
+    lastNoiseMs_ = nowMs();
     noise_ = radio_->getRSSI(false);
     constexpr uint16_t kSeen =
         RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED | RADIOLIB_SX126X_IRQ_HEADER_VALID | RADIOLIB_SX126X_IRQ_HEADER_ERR;
@@ -443,17 +444,17 @@ void RadioService::sweepPass() {
     uint32_t from = sweepFrom_, to = sweepTo_, step = sweepStep_;
     uint16_t steps = static_cast<uint16_t>((to - from) / step + 1);
     int8_t dbm[SweepFrame::kMaxSteps];
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     for (uint16_t i = 0; i < steps && sweepWanted_; ++i) {
         radio_->standby();
         // Image calibration is per band and slow; one calibration covers EU868, so skip it per step.
         radio_->setFrequency((from + i * step) / 1e6f, i != 0);
         radio_->startReceive();
-        delayMicroseconds(1500);  // RSSI settles
+        delayUs(1500);  // RSSI settles
         float best = -200;
         for (int k = 0; k < 3; ++k) {
             best = std::max(best, radio_->getRSSI(false));
-            delayMicroseconds(300);
+            delayUs(300);
         }
         dbm[i] = static_cast<int8_t>(std::clamp(best, -127.0f, 0.0f));
     }
@@ -464,7 +465,7 @@ void RadioService::sweepPass() {
     frame_.fromHz = from;
     frame_.stepHz = step;
     frame_.steps = steps;
-    frame_.passMs = static_cast<uint16_t>(millis() - t0);
+    frame_.passMs = static_cast<uint16_t>(nowMs() - t0);
     std::copy(dbm, dbm + steps, frame_.dbm);
     xSemaphoreGive(lock_);
     sweepSeq_ = frame_.seq;
@@ -562,7 +563,7 @@ void RadioService::tick(uint32_t nowMs) {
     echoed_ = seq_;
 }
 
-void RadioService::printSweep(Print& out) const {
+void RadioService::printSweep(Out& out) const {
     SweepFrame f;
     if (!sweepFrame(f)) return (void)out.println("sweep: none yet (lora sweep on)");
     out.printf("sweep: #%lu, %u steps of %lu kHz from %.3f MHz, %u ms\n", (unsigned long)f.seq, f.steps,
@@ -574,7 +575,7 @@ void RadioService::printSweep(Print& out) const {
     }
 }
 
-void RadioService::printStatus(Print& out) const {
+void RadioService::printStatus(Out& out) const {
     Config c = tuned();
     Counters n = counters();
     out.printf("radio: %s, %s, antenna switch %s\n", present_ ? "SX1262" : "no radio",
@@ -606,7 +607,7 @@ void RadioService::printStatus(Print& out) const {
     if (task_) out.printf("radio: task stack %u B free\n", (unsigned)uxTaskGetStackHighWaterMark(task_));
 }
 
-void RadioService::probe(Print& out) {
+void RadioService::probe(Out& out) {
     // The I2C part here, on the main loop; the radio part on the radio task.
     bool found[120] = {};
     M5.In_I2C.scanID(found, kI2cFreq);
@@ -627,37 +628,37 @@ void RadioService::probe(Print& out) {
 }
 
 void RadioService::runProbe() {
-    Print& out = *probeOut_;
-    uint32_t t0 = millis();
+    Out& out = *probeOut_;
+    uint32_t t0 = nowMs();
     if (!beginRadio(&out)) return;
     char version[17] = {};
     module_->SPIreadRegisterBurst(RADIOLIB_SX126X_REG_VERSION_STRING, 16, reinterpret_cast<uint8_t*>(version));
     out.printf("lora probe: %s, %s, ready in %u ms\n", version, tcxo_ > 0 ? "TCXO 1.8 V" : "crystal (no TCXO)",
-               (unsigned)(millis() - t0));
+               (unsigned)(nowMs() - t0));
     // DIO1 to the task, with no transmitter needed: a 100 ms receive timeout, routed to DIO1.
     radio_->setPacketReceivedAction(onDio1);
     uint32_t bits = 0;
     xTaskNotifyWait(0, UINT32_MAX, &bits, 0);  // drop anything pending
-    uint32_t sent = millis();
+    uint32_t sent = nowMs();
     radio_->startReceive(6400, RADIOLIB_IRQ_RX_DEFAULT_FLAGS,
                          (1UL << RADIOLIB_IRQ_RX_DONE) | (1UL << RADIOLIB_IRQ_TIMEOUT), 0);  // 6400 x 15.625 us
     bits = 0;
     xTaskNotifyWait(0, UINT32_MAX, &bits, pdMS_TO_TICKS(500));
     uint32_t flags = radio_->getIrqFlags();
     if (bits & kIrq)
-        out.printf("lora probe: DIO1 interrupt works (receive timeout after %u ms)\n", (unsigned)(millis() - sent));
+        out.printf("lora probe: DIO1 interrupt works (receive timeout after %u ms)\n", (unsigned)(nowMs() - sent));
     else
         out.printf("lora probe: DIO1 interrupt never came (IRQ status 0x%04X)\n", (unsigned)flags);
     radio_->standby();
     radio_->clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
     if (!listening_) radio_->clearPacketReceivedAction();
     receive();
-    delay(20);
+    delayMs(20);
     float sum = 0, low = 0, high = -200;
     for (int i = 0; i < 64; ++i) {
         float r = radio_->getRSSI(false);
         sum += r, low = std::min(low, r), high = std::max(high, r);
-        delay(3);
+        delayMs(3);
     }
     float mean = sum / 64;
     out.printf("lora probe: noise %.1f dBm (%.1f to %.1f) at %.3f MHz: %s\n", mean, low, high, tuned().frequencyHz / 1e6,

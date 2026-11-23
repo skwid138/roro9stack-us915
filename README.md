@@ -35,7 +35,7 @@ What it does today:
 
 ## Requirements
 
-Only **Docker** is needed. PlatformIO and the ESP32 toolchain run inside a container, and are cached in the `roro9stack-pio` Docker volume. The first build downloads about 1 GB and takes a few minutes.
+Only **Docker** is needed. The firmware is built by **ESP-IDF 5.5.5** in Espressif's own image (`espressif/idf:v5.5.5`, about 14 GB on disk once pulled), with no Arduino (ADR 0013); the host tests run with PlatformIO in a small image of ours (`docker/`). Their downloads are kept in the `roro9stack-idf-cache` and `roro9stack-pio` Docker volumes.
 
 ## Build and test (local CI)
 
@@ -43,13 +43,13 @@ Only **Docker** is needed. PlatformIO and the ESP32 toolchain run inside a conta
 scripts/ci.sh
 ```
 
-This runs the host-side unit tests (`test/`, `native` environment), then builds the firmware. The output is `.pio/build/cardputer-adv/firmware.factory.bin`.
+This runs the host-side unit tests (`test/`, `native` environment), then builds the firmware (`idf/build.sh`). The output is `idf/build/roro9stack.bin`, the image a Firmware Update carries; `idf/build.sh merge-bin` joins it with the bootloader and partition table into one image for USB. `idf/README.md` says how the build is put together, and what each part of `src/platform/` stands in for.
 
 `scripts/make_icons.py` turns the Launcher's icons (`assets/icons/<App id>.png`, and `folder-<id>.png` for its folders, 16 × 16, one colour, drawn at 2x or 3x) into the arrays in `src/ui/icons.cpp`; run it after changing a picture. CI fails when the two don't match.
 
-`scripts/coverage.sh` runs the same tests with coverage counters and writes a line-by-line report to `.pio/coverage/index.html`. The badge above is its figure for `main`: the share of the lines of `lib/` that the host tests run. `lib/` is the logic that compiles on a PC; `lib/SD` (the card's driver) and `src/` (the Apps, the Services, everything that needs the device) have no host tests and aren't in that figure.
+`scripts/coverage.sh` runs the same tests with coverage counters and writes a line-by-line report to `.pio/coverage/index.html`. The badge above is its figure for `main`: the share of the lines of `lib/` that the host tests run. `lib/` is the logic that compiles on a PC; `src/` (the Apps, the Services, everything that needs the device) has no host tests and isn't in that figure.
 
-The framework is rebuilt with the TLS settings in `platformio.ini` (`custom_sdkconfig`, ADR 0006), so the first build after a fresh checkout takes about 6 minutes; later builds take about 15 seconds when little has changed. The platform knows the framework is already rebuilt by `sdkconfig.defaults` in the project folder, which it writes and git ignores: delete it and the next build rebuilds the framework. CI keeps that file, a build cache and ccache in its volume (docs/milestones/R1.md).
+ESP-IDF's settings are `idf/sdkconfig.defaults`, each with its reason; the build fails on one that Kconfig doesn't apply. The first build after a fresh checkout takes a few minutes; later builds take seconds when little has changed. `idf/build.sh --release` builds a release (its radio capped at 10% of the time, M5) in `idf/build-release/`.
 
 ## CI and releases
 
@@ -77,7 +77,7 @@ The project's site, **roro9stack.net**, is built from `site/` with Zola (see `si
    scripts/flash.sh            # auto-detects the port; or: scripts/flash.sh /dev/ttyACM1
    ```
 
-   This uploads the firmware, then opens the serial monitor. Quit the monitor with `Ctrl+C`.
+   This builds and uploads the firmware, then opens ESP-IDF's serial monitor, which decodes a crash's backtrace as it prints it. Quit the monitor with `Ctrl+]`.
 
 **If the upload can't connect,** put the device in download mode: hold **G0** (the button next to the screen) while plugging in USB, or while pressing reset. Then retry.
 
@@ -98,7 +98,7 @@ scripts/flash.sh --ota 10.39.39.12     # build, sign and push; or set RORO_OTA_H
 
 The device shows the push address in **Settings → System → Firmware**. It installs a correctly signed update right away, restarts (waiting up to 60 s if you're typing), and runs the new firmware on **Probation**. If the new firmware crashes, or can't reconnect Wi-Fi within 3 minutes, it rolls back to the previous one and says so.
 
-To install from the SD card instead, copy the `.ota` file from `.pio/build/cardputer-adv/` into `/updates` on the card, then use **Settings → System → Firmware**. With the Cardputer on USB, the card can stay in: `scripts/sd_put.sh <file.ota>` sends it over the serial console into `/updates` (about 30 s for 1.6 MB; the SHA-256 of what arrived is checked, then the file is read back from the card and checked again before it's renamed into place; `SD_PUT_DEBUG=1` shows the console while it runs).
+To install from the SD card instead, copy the `.ota` file from `idf/build/` into `/updates` on the card, then use **Settings → System → Firmware**. With the Cardputer on USB, the card can stay in: `scripts/sd_put.sh <file.ota>` sends it over the serial console into `/updates` (about 30 s for 1.6 MB; the SHA-256 of what arrived is checked, then the file is read back from the card and checked again before it's renamed into place; `SD_PUT_DEBUG=1` shows the console while it runs).
 
 **The private key** lives in `~/.config/roro9stack/ota-key.pem` and must never be committed. If it's lost, generate a new pair and flash once over USB. (CI signs releases with a copy kept as a repository secret, ADR 0008.)
 
@@ -307,6 +307,6 @@ scripts/rdbg.py get <card path> [file]    # from the SD card
 
 So a Firmware Update can also go `rdbg.py put roro9stack-….ota` then `rdbg.py install /updates/roro9stack-….ota`: the Update from SD path, without touching the device.
 
-Every build keeps its ELF in `.pio/elves/` (version and digest in the name) for that, and `rdbg.py crash` fetches a release's ELF from Gitea when it isn't there; `scripts/decode_backtrace.sh <version|digest> <addresses>` decodes any backtrace by hand.
+Every build keeps its ELF in `idf/elves/` (version and digest in the name) for that, and `rdbg.py crash` fetches a release's ELF from Gitea when it isn't there; `scripts/decode_backtrace.sh <version|digest> <addresses>` decodes any backtrace by hand.
 
 After 3 crash restarts in a row the firmware starts in **Safe Mode** (ADR 0005): only Wi-Fi, Firmware Updates and, if it's switched on, the Debug Console, so a fix can be pushed as usual. `reboot` leaves it.

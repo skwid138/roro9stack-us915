@@ -1,8 +1,7 @@
 #include "services/gemini_service.h"
 
-#include <NetworkClientSecure.h>
-#include <SD.h>
-#include <WiFi.h>
+#include "platform/tls.h"
+#include "platform/wifi_sta.h"
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -16,6 +15,8 @@
 #include "platform/tls_heap.h"
 #include "storage_paths.h"
 #include "tls_blocklist.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -47,16 +48,16 @@ std::string hex(const uint8_t* data, size_t len) {
 void makeParents(const std::string& path) {
     for (size_t slash = path.find('/', 1); slash != std::string::npos; slash = path.find('/', slash + 1)) {
         std::string dir = path.substr(0, slash);
-        if (!SD.exists(dir.c_str())) SD.mkdir(dir.c_str());
+        if (!card::exists(dir.c_str())) card::mkdir(dir.c_str());
     }
 }
 
 // Copies `from` to `to`, optionally after a first line. On the storage task.
 bool copyFile(const char* from, const std::string& to, const std::string& firstLine) {
-    File in = SD.open(from);
+    File in = card::open(from);
     if (!in) return false;
     makeParents(to);
-    File out = SD.open(to.c_str(), FILE_WRITE);
+    File out = card::open(to.c_str(), "w");
     if (!out) return false;
     bool ok = firstLine.empty() || out.print((firstLine + "\n").c_str()) > 0;
     uint8_t buf[512];
@@ -64,7 +65,7 @@ bool copyFile(const char* from, const std::string& to, const std::string& firstL
     while (ok && (n = in.read(buf, sizeof buf)) > 0) ok = out.write(buf, n) == static_cast<size_t>(n);
     out.close();
     in.close();
-    if (!ok) SD.remove(to.c_str());
+    if (!ok) card::remove(to.c_str());
     return ok;
 }
 
@@ -74,7 +75,7 @@ struct SavedEntry {
 };
 
 void listSaved(const std::string& dir, std::vector<SavedEntry>& out) {
-    File d = SD.open(dir.c_str());
+    File d = card::open(dir.c_str());
     if (!d || !d.isDirectory()) return;
     for (File f = d.openNextFile(); f && out.size() < 200; f = d.openNextFile()) {
         std::string path = dir + "/" + f.name();
@@ -315,22 +316,22 @@ void GeminiService::run() {
         }
         case Job::Delete: {
             bool removed = false;
-            bool ran = storage_.runAndWait([&]() { removed = SD.remove(arg_.c_str()); });
+            bool ran = storage_.runAndWait([&]() { removed = card::remove(arg_.c_str()); });
             finishWithMessage(!ran ? "No SD card" : removed ? "Deleted" : "Not deleted");
             break;
         }
         case Job::Bookmark: {
             std::string line = "=> " + arg_ + (arg2_.empty() ? "" : " " + arg2_), already;
             bool ran = storage_.runAndWait([&]() {
-                File f = SD.open(kBookmarks);
+                File f = card::open(kBookmarks);
                 while (f && f.available()) {
-                    String l = f.readStringUntil('\n');
-                    if (l.startsWith(("=> " + arg_ + " ").c_str()) || l == ("=> " + arg_).c_str()) already = "yes";
+                    std::string l = f.readStringUntil('\n');
+                    if (l.starts_with("=> " + arg_ + " ") || l == "=> " + arg_) already = "yes";
                 }
                 if (f) f.close();
                 if (!already.empty()) return;
                 makeParents(kBookmarks);
-                File out = SD.open(kBookmarks, FILE_APPEND);
+                File out = card::open(kBookmarks, "a");
                 if (out) {
                     out.print((line + "\n").c_str());
                     out.close();
@@ -357,7 +358,7 @@ void GeminiService::runFetch(GeminiPage& page) {
     page.requested = arg_;
     size_t before = esp_get_free_heap_size();
     lowest_ = before;
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     const std::string& url = arg_;
     if (url == kStartUrl) composeStart(page);
     else if (url.rfind("file://", 0) == 0) openSaved(url.substr(7), page);
@@ -366,11 +367,11 @@ void GeminiService::runFetch(GeminiPage& page) {
         bool savedCopy = false;
         if (preferSaved_) {
             std::string path = gemini::savedPath(url);
-            storage_.runAndWait([&]() { savedCopy = SD.exists(path.c_str()); });
+            storage_.runAndWait([&]() { savedCopy = card::exists(path.c_str()); });
             if (savedCopy) openSaved(path, page);
         }
         if (!savedCopy) {
-            if (preferSaved_ && !WiFi.isConnected()) {
+            if (preferSaved_ && wifi::status() != wifi::Status::Connected) {
                 page.url = url;
                 page.error = "Not saved, and offline";
             } else
@@ -382,7 +383,7 @@ void GeminiService::runFetch(GeminiPage& page) {
             }
         }
     }
-    page.ms = millis() - started;
+    page.ms = nowMs() - started;
     if (toConsole_) {
         Console::As as(consoleFrom_);
         report(page, before, lowest_);
@@ -422,7 +423,7 @@ void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, b
 std::string GeminiService::savedFirstLine(const std::string& path) {
     std::string first;
     storage_.runAndWait([&]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f) return;
         char buf[600];
         size_t n = f.readBytesUntil('\n', buf, sizeof buf - 1);
@@ -447,7 +448,7 @@ void GeminiService::openSaved(const std::string& path, GeminiPage& page) {
     page.header.status = 20;
     page.header.meta = "text/gemini";
     bool found = false;
-    storage_.runAndWait([&]() { found = SD.exists(path.c_str()); });
+    storage_.runAndWait([&]() { found = card::exists(path.c_str()); });
     std::string first = found ? savedFirstLine(path) : "";
     if (!found) {
         page.error = "This Saved Page is gone";
@@ -469,10 +470,10 @@ void GeminiService::composeStart(GeminiPage& page) {
     std::string bookmarks;
     std::vector<SavedEntry> saved;
     bool card = storage_.runAndWait([&]() {
-        File f = SD.open(kBookmarks);
+        File f = card::open(kBookmarks);
         while (f && f.available() && bookmarks.size() < 8192) {
-            String l = f.readStringUntil('\n');
-            if (l.startsWith("=>")) bookmarks += std::string(l.c_str()) + "\n";
+            std::string l = f.readStringUntil('\n');
+            if (l.starts_with("=>")) bookmarks += l + "\n";
         }
         if (f) f.close();
         listSaved(kSavedRoot, saved);
@@ -530,7 +531,7 @@ std::string GeminiService::saveCached(const std::string& url) {
     replaced_ = false;
     std::string header = std::string(kSavedMark) + url + " on " + now();
     storage_.runAndWait([&]() {
-        existed = SD.exists(to.c_str());
+        existed = card::exists(to.c_str());
         ok = copyFile(from, to, header);
     });
     if (!ok) return "Writing to the SD card failed";
@@ -554,16 +555,15 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     auto track = [this]() { lowest_ = std::min<size_t>(lowest_, esp_get_free_heap_size()); };
 
     size_t freeBefore = esp_get_free_heap_size();  // what's left once the connection closes again
-    Counted<NetworkClientSecure> tls(net::User::Gemini);
+    Counted<net::TlsClient> tls(net::User::Gemini);
     tls.setInsecure();  // trust on first use: the pinned fingerprint is what counts (Q71)
-    tls.setTimeout(15);
     if (!tls.connect(u.host.c_str(), u.portOrDefault())) {
         page.error = "Cannot connect to " + u.host;
         return;
     }
     track();
     uint8_t sha[32];
-    if (!tls.getFingerprintSHA256(sha)) {
+    if (!tls.fingerprintSha256(sha)) {
         page.error = "No certificate from " + u.host;
         return;
     }
@@ -583,20 +583,20 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     tls.print((gemini::requestUrl(url) + "\r\n").c_str());
     std::string header;
     bool inBody = false;
-    uint32_t last = millis();
+    uint32_t last = nowMs();
     char buf[512];
     while (!cancel_) {
         int n = tls.available() ? tls.read(reinterpret_cast<uint8_t*>(buf), sizeof buf) : 0;
         if (n <= 0) {
             if (!tls.connected()) break;
-            if (millis() - last > kIdleTimeoutMs) {
+            if (nowMs() - last > kIdleTimeoutMs) {
                 page.error = "Timed out";
                 return;
             }
-            delay(5);
+            delayMs(5);
             continue;
         }
-        last = millis();
+        last = nowMs();
         int i = 0;
         while (!inBody && i < n) {
             char c = buf[i++];
@@ -655,15 +655,15 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
 // Streams the rest of the body to a cache file in 1 KB pieces, each written by the storage task:
 // with IRC's TLS connection and this one both open, every KB of RAM counts (Q86).
 
-bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, size_t len, GeminiPage& page, int slot) {
+bool GeminiService::receiveToCard(net::TlsClient& tls, const char* first, size_t len, GeminiPage& page, int slot) {
     struct Cache {
         File file;
     };
     auto cache = std::make_shared<Cache>();
     bool opened = storage_.runAndWait([cache, slot]() {
-        SD.mkdir("/gemini");
-        SD.mkdir("/gemini/cache");
-        cache->file = SD.open(slotPath(slot), FILE_WRITE);
+        card::mkdir("/gemini");
+        card::mkdir("/gemini/cache");
+        cache->file = card::open(slotPath(slot), "w");
     });
     if (!opened || !cache->file) {
         page.error = "Can't write to the SD card";
@@ -681,7 +681,7 @@ bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, s
         page.receivedBytes += pending.size();
         pending.clear();
     };
-    uint32_t last = millis();
+    uint32_t last = nowMs();
     char buf[512];
     while (!cancel_ && ok) {
         if (pending.size() >= kPiece) flush();
@@ -693,11 +693,11 @@ bool GeminiService::receiveToCard(NetworkClientSecure& tls, const char* first, s
         int n = tls.available() ? tls.read(reinterpret_cast<uint8_t*>(buf), sizeof buf) : 0;
         if (n <= 0) {
             if (!tls.connected()) break;
-            if (millis() - last > kIdleTimeoutMs) break;  // keep what came
-            delay(5);
+            if (nowMs() - last > kIdleTimeoutMs) break;  // keep what came
+            delayMs(5);
             continue;
         }
-        last = millis();
+        last = nowMs();
         pending.append(buf, n);
         lowest_ = std::min<size_t>(lowest_, esp_get_free_heap_size());
     }
@@ -721,7 +721,7 @@ void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std:
     page.windowStart = 0;
     bool loading = true;
     storage_.runAndWait([&]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f) return;
         std::string line;
         uint32_t offset = 0, lineStart = 0;
@@ -764,7 +764,7 @@ void GeminiService::readWindow(GeminiPage& page, size_t firstLine, size_t budget
     size_t entry = firstLine / kIndexEvery;
     if (entry >= page.lineIndex.size()) return;
     storage_.runAndWait([&]() {
-        File f = SD.open(page.backing.c_str());
+        File f = card::open(page.backing.c_str());
         if (!f || !f.seek(page.lineIndex[entry] & 0x7FFFFFFFu)) return;
         size_t lineNo = entry * kIndexEvery;
         std::string line;

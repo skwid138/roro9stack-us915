@@ -1,6 +1,5 @@
 #pragma once
 
-#include <FS.h>
 
 #include <memory>
 #include <string>
@@ -16,6 +15,7 @@
 #include "text_pager.h"
 #include "ui/canvas.h"
 #include "ui/theme.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -62,7 +62,7 @@ class FileViewer {
     std::string path_;
     uint32_t size_ = 0;
     Mode mode_ = Mode::Text, base_ = Mode::Text;
-    std::shared_ptr<fs::File> file_;  // opened and read on the storage task only
+    std::shared_ptr<File> file_;  // opened and read on the storage task only
     std::unique_ptr<files::TextPager> pager_;
     uint32_t hexTop_ = 0;  // in rows of eight bytes
     std::vector<std::string> shown_;  // the rows on screen

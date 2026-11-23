@@ -9,6 +9,7 @@
 #include "services/clock_service.h"
 #include "settings.h"
 #include "wifi_controller.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -63,7 +64,7 @@ class WifiService : public Service {
     void debugPause(bool paused) { paused_ = paused; }
 
     // A Saved Network was added: try it now rather than after the retry delay.
-    void savedNetworksChanged() { controller_.retryNow(millis()); }
+    void savedNetworksChanged() { controller_.retryNow(nowMs()); }
 
     void requestMonitor() { apply(controller_.requestMonitor()); }
     void releaseMonitor() { apply(controller_.releaseMonitor(settings_.getBool(Setting::WifiEnabled))); }

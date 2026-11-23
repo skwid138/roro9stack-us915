@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 
 #include <deque>
 #include <memory>
@@ -46,7 +46,7 @@ class CompanionService : public Service, private companion::Device, private comp
     bool forgetPhone() { return link_.forgetBond(); }
     std::string advertisedName() const;
     const std::string& startError() const { return startError_; }
-    void printStatus(Print& out) const;
+    void printStatus(Out& out) const;
 
     static constexpr uint32_t kStartFloor = 60 * 1024;  // BLE takes about 50 KB running (ADR 0012)
 

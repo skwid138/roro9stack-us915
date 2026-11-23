@@ -1,8 +1,6 @@
 #include "app_keys.h"
 #include "file_viewer.h"
 
-#include <Arduino.h>
-#include <SD.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +18,8 @@
 #include "ui/widgets.h"
 #include "update_parser.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -53,7 +53,7 @@ struct FileViewer::Scan {
     Mode what = Mode::Gpx;
     std::string path;
     // Touched by the storage task until `done`, by the viewer after.
-    fs::File file;
+    File file;
     bool opened = false;
     uint32_t at = 0, size = 0;
     std::string error;
@@ -82,10 +82,10 @@ struct FileViewer::Scan {
 };
 
 bool FileViewer::Scan::slice() {
-    uint32_t t0 = millis();
+    uint32_t t0 = nowMs();
     if (!opened) {
         opened = true;
-        file = SD.open(path.c_str(), FILE_READ);
+        file = card::open(path.c_str(), "r");
         if (!file) {
             error = "The card refused to open it";
             return true;
@@ -97,7 +97,7 @@ bool FileViewer::Scan::slice() {
         }
     }
     std::unique_ptr<uint8_t[]> piece(new uint8_t[kPiece]);
-    while (millis() - t0 < kSliceMs) {
+    while (nowMs() - t0 < kSliceMs) {
         if (stop) return true;
         if (what == Mode::Pcap) {
             if (at == 0) {
@@ -132,7 +132,7 @@ bool FileViewer::Scan::slice() {
             if (parser->state() == UpdateParser::State::Failed) break;
         }
     }
-    if (at < size && !(parser && parser->state() == UpdateParser::State::Failed) && millis() - t0 >= kSliceMs) return false;
+    if (at < size && !(parser && parser->state() == UpdateParser::State::Failed) && nowMs() - t0 >= kSliceMs) return false;
     if (parser) {
         genuine = parser->end();
         version = parser->version();
@@ -147,7 +147,7 @@ size_t FileViewer::readAt(uint32_t offset, uint8_t* into, size_t len) {
     auto file = file_;
     std::string path = path_;
     storage_.runAndWait([&, file, path]() {
-        if (!*file) *file = SD.open(path.c_str(), FILE_READ);
+        if (!*file) *file = card::open(path.c_str(), "r");
         if (!*file || !file->seek(offset)) return;
         int n = file->read(into, len);
         got = n < 0 ? 0 : n;
@@ -159,7 +159,7 @@ void FileViewer::open(const std::string& path, uint32_t size) {
     close();
     path_ = path;
     size_ = size;
-    file_ = std::make_shared<fs::File>();
+    file_ = std::make_shared<File>();
     std::string name = files::baseName(path);
     files::FileKind kind = files::kindOf(name);
     files::ImageKind picture = files::imageKindOfName(name);
@@ -229,7 +229,7 @@ void FileViewer::show(Mode mode) {
 void FileViewer::say(const std::string& text) {
     if (mode_ == Mode::Image) return image_.say(text);
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
 }
 
 std::string FileViewer::title() const { return files::fitName(files::baseName(path_), 24); }
@@ -344,7 +344,7 @@ bool FileViewer::onKey(const KeyEvent& e) {
 
 bool FileViewer::update(uint32_t nowMs) {
     if (mode_ == Mode::Image) return image_.update(nowMs);
-    if (!message_.empty() && millis() - messageMs_ >= 4000) {
+    if (!message_.empty() && roro::nowMs() - messageMs_ >= 4000) {
         message_.clear();
         return true;
     }

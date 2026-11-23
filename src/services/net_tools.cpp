@@ -1,8 +1,7 @@
 #include "services/net_tools.h"
 
-#include <Arduino.h>
 
-#include <NetworkClientSecure.h>
+#include "platform/tls.h"
 
 #include <lwip/etharp.h>
 #include <lwip/dns.h>
@@ -25,6 +24,7 @@
 #include "platform/tls_heap.h"
 #include "tls_blocklist.h"
 #include "platform/ca_roots.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -89,10 +89,10 @@ int NetTools::Job::echo(int socket, uint32_t to, uint16_t id, uint16_t seq, int 
     struct sockaddr_in dest = {};
     dest.sin_family = AF_INET;
     dest.sin_addr.s_addr = to;
-    uint32_t sent = micros();
+    uint32_t sent = nowUs();
     if (lwip_sendto(socket, packet, len, 0, reinterpret_cast<struct sockaddr*>(&dest), sizeof dest) < 0) return -2;
     while (!stopped()) {
-        uint32_t gone = (micros() - sent) / 1000;
+        uint32_t gone = (nowUs() - sent) / 1000;
         if (gone >= waitFor) break;
         waitMs(socket, std::min<uint32_t>(waitFor - gone, 200));  // short waits: `cancel` is noticed
         struct sockaddr_in who = {};
@@ -103,7 +103,7 @@ int NetTools::Job::echo(int socket, uint32_t to, uint16_t id, uint16_t seq, int 
         if (a.kind == net::IcmpAnswer::Kind::Other || a.id != id || a.seq != seq) continue;  // somebody else's
         from = who.sin_addr.s_addr;
         kind = a.kind;
-        return static_cast<int>((micros() - sent + 500) / 1000);
+        return static_cast<int>((nowUs() - sent + 500) / 1000);
     }
     return -1;
 }
@@ -117,7 +117,7 @@ void NetTools::Job::runPing() {
     uint16_t id = static_cast<uint16_t>(esp_random());
     net::PingStats stats;
     for (int seq = 1; seq <= ping.count && !stopped(); seq++) {
-        uint32_t started = millis(), from = 0;
+        uint32_t started = nowMs(), from = 0;
         net::IcmpAnswer::Kind kind = net::IcmpAnswer::Kind::Other;
         stats.sent++;
         int ms = echo(s, to, id, static_cast<uint16_t>(seq), ping.size, kPingWaitMs, from, kind);
@@ -129,7 +129,7 @@ void NetTools::Job::runPing() {
         } else {
             console.printf("ping: %d %s says %s\n", seq, text(from).c_str(), kind == net::IcmpAnswer::Kind::TimeExceeded ? "too many hops" : "unreachable");
         }
-        while (seq < ping.count && !stopped() && millis() - started < kPingEveryMs) delay(50);
+        while (seq < ping.count && !stopped() && nowMs() - started < kPingEveryMs) delayMs(50);
     }
     lwip_close(s);
     console.printf("ping: %s%s\n", stopped() ? "stopped, " : "", stats.summary().c_str());
@@ -169,10 +169,10 @@ void NetTools::Job::runPort() {
     dest.sin_family = AF_INET;
     dest.sin_port = lwip_htons(port.port);
     dest.sin_addr.s_addr = to;
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     int error = lwip_connect(s, reinterpret_cast<struct sockaddr*>(&dest), sizeof dest) == 0 ? 0 : errno;
     bool answered = error == 0;
-    while (error == EINPROGRESS && !answered && !stopped() && millis() - started < kPortWaitMs) {
+    while (error == EINPROGRESS && !answered && !stopped() && nowMs() - started < kPortWaitMs) {
         fd_set writable, failed;
         FD_ZERO(&writable);
         FD_ZERO(&failed);
@@ -185,7 +185,7 @@ void NetTools::Job::runPort() {
             answered = true;
         }
     }
-    uint32_t ms = millis() - started;
+    uint32_t ms = nowMs() - started;
     lwip_close(s);
     std::string where = text(to) + ":" + std::to_string(port.port);
     if (answered && error == 0) console.printf("port: %s open, %lu ms\n", where.c_str(), (unsigned long)ms);
@@ -215,17 +215,17 @@ void NetTools::Job::runLookup() {
     dest.sin_family = AF_INET;
     dest.sin_port = lwip_htons(53);
     dest.sin_addr.s_addr = server;
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     net::DnsAnswer result;
     bool got = false;
     if (len && lwip_sendto(s, query, len, 0, reinterpret_cast<struct sockaddr*>(&dest), sizeof dest) >= 0) {
-        while (!got && !stopped() && millis() - started < kDnsWaitMs) {
+        while (!got && !stopped() && nowMs() - started < kDnsWaitMs) {
             waitMs(s, 200);
             int n = lwip_recv(s, answer, sizeof answer, 0);
             if (n > 0) got = net::parseDnsAnswer(answer, static_cast<size_t>(n), id, result);
         }
     }
-    uint32_t ms = millis() - started;
+    uint32_t ms = nowMs() - started;
     lwip_close(s);
     if (!got) return (void)console.printf("nslookup: no answer from %s in %lu s\n", text(server).c_str(), (unsigned long)(kDnsWaitMs / 1000));
     console.printf("nslookup: %s answered in %lu ms\n", text(server).c_str(), (unsigned long)ms);
@@ -243,17 +243,17 @@ void NetTools::Job::runTls() {
     if (net::tlsBlocked(port.host)) return (void)console.printf("tls: %s\n", net::tlsBlockedReason(port.host).c_str());
     std::string shortfall = tlsShortfallNow(kTlsNeedsFree);
     if (!shortfall.empty()) return (void)console.printf("tls: not enough memory (%s): close IRC or a Gemini page\n", shortfall.c_str());
-    NetworkClientSecure tls;
+    net::TlsClient tls;
     tls.setInsecure();
-    uint32_t started = millis();
+    uint32_t started = nowMs();
     if (!tls.connect(port.host.c_str(), port.port, 8000)) {
         char why[100] = "";
         tls.lastError(why, sizeof why);
-        return (void)console.printf("tls: no handshake with %s:%u in %lu ms: %s\n", port.host.c_str(), (unsigned)port.port, (unsigned long)(millis() - started),
+        return (void)console.printf("tls: no handshake with %s:%u in %lu ms: %s\n", port.host.c_str(), (unsigned)port.port, (unsigned long)(nowMs() - started),
                                     why[0] ? why : "no connection");
     }
-    console.printf("tls: %s:%u answered in %lu ms\n", port.host.c_str(), (unsigned)port.port, (unsigned long)(millis() - started));
-    const mbedtls_x509_crt* cert = tls.getPeerCertificate();
+    console.printf("tls: %s:%u answered in %lu ms\n", port.host.c_str(), (unsigned)port.port, (unsigned long)(nowMs() - started));
+    const mbedtls_x509_crt* cert = tls.peerCertificate();
     if (!cert) {
         tls.stop();
         return (void)console.println("tls: it showed no certificate");
@@ -291,7 +291,7 @@ void NetTools::Job::runTls() {
         console.printf("tls: NOT trusted here: %s\n", why.c_str() + 2);
     }
     uint8_t sha[32];
-    if (tls.getFingerprintSHA256(sha)) {
+    if (tls.fingerprintSha256(sha)) {
         char hex[65];
         for (int i = 0; i < 32; i++) std::snprintf(hex + i * 2, 3, "%02x", sha[i]);
         console.printf("tls: sha256 %s\n", hex);
@@ -311,12 +311,12 @@ void NetTools::Job::runNtp() {
     dest.sin_family = AF_INET;
     dest.sin_port = lwip_htons(123);
     dest.sin_addr.s_addr = to;
-    uint32_t sent = micros();
+    uint32_t sent = nowUs();
     net::NtpAnswer answer;
     bool got = false;
     struct timeval own = {};
     if (lwip_sendto(s, packet, sizeof packet, 0, reinterpret_cast<struct sockaddr*>(&dest), sizeof dest) >= 0) {
-        while (!got && !stopped() && (micros() - sent) / 1000 < kDnsWaitMs) {
+        while (!got && !stopped() && (nowUs() - sent) / 1000 < kDnsWaitMs) {
             waitMs(s, 200);
             int n = lwip_recv(s, packet, sizeof packet, 0);
             if (n <= 0) continue;
@@ -324,7 +324,7 @@ void NetTools::Job::runNtp() {
             got = net::parseNtpAnswer(packet, static_cast<size_t>(n), answer);
         }
     }
-    uint32_t tripMs = (micros() - sent) / 1000;
+    uint32_t tripMs = (nowUs() - sent) / 1000;
     lwip_close(s);
     if (!got) return (void)console.printf("ntp: no answer from %s (%s) in %lu s\n", port.host.c_str(), text(to).c_str(), (unsigned long)(kDnsWaitMs / 1000));
     console.printf("ntp: %s (%s), stratum %d, %lu ms away\n", port.host.c_str(), text(to).c_str(), answer.stratum, (unsigned long)tripMs);

@@ -1,7 +1,5 @@
 #include "services/vpn_service.h"
 
-#include <Arduino.h>
-#include <SD.h>
 
 #include <esp_wireguard.h>
 #include <lwip/dns.h>
@@ -9,6 +7,8 @@
 
 #include "ipv4.h"
 #include "platform/console.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -60,7 +60,7 @@ void VpnService::start() {
 void VpnService::want(bool on, uint32_t seconds) {
     wanted_ = on && configured_;
     timed_ = wanted_ && seconds > 0;
-    untilMs_ = millis() + seconds * 1000;
+    untilMs_ = nowMs() + seconds * 1000;
     retryMs_ = 0;
     if (!wanted_) takeDown();
 }
@@ -79,7 +79,7 @@ std::string VpnService::import(const std::string& confText) {
 std::string VpnService::importFile(StorageService& storage, const std::string& path) {
     std::string text, why;
     bool ran = storage.runAndWait([&]() {
-        File f = SD.open(path.c_str(), FILE_READ);
+        File f = card::open(path.c_str(), "r");
         if (!f || f.isDirectory()) {
             why = "there is no " + path;
             return;
@@ -146,7 +146,7 @@ void VpnService::bringUp() {
         console.printf("vpn: error %s\n", error_.c_str());
         esp_wireguard_disconnect(&t.ctx);
         t = Tunnel();
-        retryMs_ = millis() + kRetryMs;
+        retryMs_ = nowMs() + kRetryMs;
         state_ = State::Trying;
         return;
     }

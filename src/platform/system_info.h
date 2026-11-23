@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 #include <esp_partition.h>
 
 #include <vector>
@@ -16,16 +16,16 @@ const char* resetReason();
 bool resetWasCrash();
 
 // Firmware, uptime and memory, one fact per line.
-void printSystem(Print& out);
+void printSystem(Out& out);
 // Both app slots: which one runs, which boots next, and each one's version and OTA state. Versions
 // come from NVS ("ver_<slot>"): the prebuilt framework stamps every image with its own version.
-void printSlots(Print& out, KeyValueStore& store);
+void printSlots(Out& out, KeyValueStore& store);
 // Remembers which version the running slot holds (call at boot), or the slot an update just wrote.
 void recordSlotVersion(KeyValueStore& store, const esp_partition_t* slot, const char* version);
 // FreeRTOS tasks: state, priority, lowest free stack, CPU share since boot.
 // The tasks' shares since `before` was sampled (with its run-time clock). The caller lets the main
 // loop run in between: sampling twice inside one command would show the loop asleep.
-void printTasks(Print& out, const std::vector<TaskSample>& before, uint32_t beforeTotal);
+void printTasks(Out& out, const std::vector<TaskSample>& before, uint32_t beforeTotal);
 // Every task as FreeRTOS reports it now; returns the run-time clock (microseconds, 32 bits), to
 // pair with the samples. Two of these make the shares the System App and `tasks` show.
 uint32_t sampleTasks(std::vector<TaskSample>& out);

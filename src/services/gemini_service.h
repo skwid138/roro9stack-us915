@@ -14,7 +14,9 @@
 #include "services/storage_service.h"
 #include "text_buffer.h"
 
-class NetworkClientSecure;
+namespace roro::net {
+class TlsClient;
+}
 
 namespace roro {
 
@@ -111,7 +113,7 @@ class GeminiService {
     void runFetch(GeminiPage& page);
     void fetchFollowing(const std::string& url, GeminiPage& page, bool loadIntoRam, int slot);
     void fetchOne(const std::string& url, GeminiPage& page, bool loadIntoRam, int slot);
-    bool receiveToCard(::NetworkClientSecure& tls, const char* first, size_t len, GeminiPage& page, int slot);
+    bool receiveToCard(net::TlsClient& tls, const char* first, size_t len, GeminiPage& page, int slot);
     void loadFromCard(GeminiPage& page, size_t freeBefore, const std::string& path);
     void readWindow(GeminiPage& page, size_t firstLine, size_t budget);
     void openSaved(const std::string& path, GeminiPage& page);

@@ -1,12 +1,12 @@
 #include "apps/vpn_page.h"
 
-#include <SD.h>
 
 #include "app_keys.h"
 #include "ipv4.h"
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -25,7 +25,7 @@ bool VpnPage::onKey(const KeyEvent& e) {
         ask_ = Ask::None;
         confirm_.reset();
         if (result == 1 && asked == Ask::DeleteFile) {
-            storage_.runJob([]() { SD.remove(kConfPath); });
+            storage_.runJob([]() { card::remove(kConfPath); });
             message_ = "Imported, and the file is deleted";
         } else if (result == 1 && asked == Ask::Forget) {
             vpn_.forget();

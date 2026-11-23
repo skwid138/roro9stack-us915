@@ -1,8 +1,8 @@
 #include "update_service.h"
 #include "platform/counted_client.h"
 
-#include <SD.h>
-#include <WiFi.h>
+#include <esp_log.h>
+
 #include <esp_ota_ops.h>
 
 #include <memory>
@@ -19,6 +19,8 @@
 #include "probation.h"
 #include "update_parser.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -39,13 +41,13 @@ constexpr size_t kChunk = 4096;
 
 class NetSource : public UpdateSource {
    public:
-    explicit NetSource(NetworkClient& c) : c_(c) {}
+    explicit NetSource(net::TcpClient& c) : c_(c) {}
     int read(uint8_t* buf, size_t len) override {
-        uint32_t since = millis();
+        uint32_t since = nowMs();
         while (!c_.available()) {
             if (!c_.connected()) return 0;  // the sender closed its side: end of file
-            if (millis() - since > kStallMs) return -1;
-            delay(5);
+            if (nowMs() - since > kStallMs) return -1;
+            delayMs(5);
         }
         return c_.read(buf, len);
     }
@@ -55,7 +57,7 @@ class NetSource : public UpdateSource {
     }
 
    private:
-    NetworkClient& c_;
+    net::TcpClient& c_;
 };
 
 class FileSource : public UpdateSource {
@@ -96,9 +98,9 @@ class GiteaSource : public UpdateSource {
         // Without a length there is no knowing what "the rest" is.
         while (total_ > 0 && pos_ < total_ && policy_.again(pos_)) {
             get_.close();
-            delay(kPauseMs);
-            uint32_t since = millis();
-            while (wifi_.state() != WifiController::State::Connected && millis() - since < kWifiWaitMs) delay(250);
+            delayMs(kPauseMs);
+            uint32_t since = nowMs();
+            while (wifi_.state() != WifiController::State::Connected && nowMs() - since < kWifiWaitMs) delayMs(250);
             if (wifi_.state() != WifiController::State::Connected) {
                 why_ = "Wi-Fi did not come back";
                 continue;
@@ -177,7 +179,7 @@ void UpdateService::start() {
         store_.putString("ota_pending", "");
     }
 
-    server_.reset(new NetworkServer(kPort));
+    server_.reset(new net::TcpServer(kPort));
 }
 
 bool UpdateService::spawn() {
@@ -236,7 +238,7 @@ void UpdateService::tick(uint32_t nowMs) {
         case Probation::Verdict::RollBack:
             // ota_pending still names this version: the previous firmware will report the failure.
             store_.putInt("ota_attempts", 0);
-            delay(200);
+            delayMs(200);
             esp_ota_mark_app_invalid_rollback_and_reboot();
             break;
     }
@@ -294,7 +296,7 @@ void UpdateService::install(UpdateSource& source, const char* via) {
 void UpdateService::installFromSd(const std::string& path) {
     if (phase_ != Phase::Idle) return;
     storage_.runJob([this, path]() {
-        File f = SD.open(path.c_str());
+        File f = card::open(path.c_str());
         if (!f) {
             notify("Can't open " + path, NotificationLevel::Warning);
             return;
@@ -357,7 +359,7 @@ bool UpdateService::makeRoom(size_t needFree) {
     if (!holdMemory) return !ircOpen() && room();
     held_ = true;
     holdMemory(true);
-    for (int i = 0; i < 40 && (ircOpen() || !room()); i++) delay(100);  // its TLS session goes
+    for (int i = 0; i < 40 && (ircOpen() || !room()); i++) delayMs(100);  // its TLS session goes
     return !ircOpen() && room();
 }
 
@@ -456,9 +458,9 @@ void UpdateService::listen() {
         listening_ = false;
     }
     if (!listening_ || working_ || phase_ != Phase::Idle) return;  // one at a time: the next waits in the backlog
-    NetworkClient client = server_->accept();
+    net::TcpClient client = server_->accept();
     if (!client) return;
-    pushed_.reset(new Counted<NetworkClient>(client, net::User::Updates));
+    pushed_.reset(new Counted<net::TcpClient>(std::move(client), net::User::Updates));
     if (!spawn()) {
         pushed_->stop();
         pushed_.reset();
@@ -472,8 +474,8 @@ void UpdateService::work() {
         // The main loop restarts into an installed update when it's safe. If it never does (stuck,
         // or waiting on someone typing for too long), restart from here: the update must not wait.
         if (phase_ == Phase::Installed) {
-            if (!installedAt) installedAt = millis();
-            if (millis() - installedAt > kForceRestartMs) {
+            if (!installedAt) installedAt = nowMs();
+            if (nowMs() - installedAt > kForceRestartMs) {
                 ESP_LOGW("update", "the main loop never restarted into the update: restarting");
                 esp_restart();
             }
@@ -485,11 +487,11 @@ void UpdateService::work() {
             continue;
         }
         if (pushed_ && phase_ == Phase::Idle) {
-            std::unique_ptr<NetworkClient> client(std::move(pushed_));
+            std::unique_ptr<net::TcpClient> client(std::move(pushed_));
             client->setNoDelay(true);
             NetSource src(*client);
             install(src, "Wi-Fi");
-            delay(50);
+            delayMs(50);
             client->stop();
             continue;
         }

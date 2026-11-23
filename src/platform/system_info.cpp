@@ -1,6 +1,5 @@
 #include "platform/system_info.h"
 
-#include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
@@ -13,6 +12,8 @@
 #include <vector>
 
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro::system_info {
 
@@ -55,15 +56,15 @@ static const char* stateName(esp_ota_img_states_t s) {
     }
 }
 
-void printSystem(Print& out) {
-    uint32_t s = millis() / 1000;
+void printSystem(Out& out) {
+    uint32_t s = nowMs() / 1000;
     out.printf("firmware: %s %s\n", kProductName, versionString());
     out.printf("uptime: %luh%02lum%02lus, last start: %s\n", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
                (unsigned long)(s % 60), resetReason());
-    out.printf("heap: %u free, %u lowest, %u largest block\n", ESP.getFreeHeap(), ESP.getMinFreeHeap(),
+    out.printf("heap: %u free, %u lowest, %u largest block\n", sys::freeHeap(), sys::minFreeHeap(),
                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-    out.printf("chip: %s rev %d, %lu MHz, %.1f C\n", ESP.getChipModel(), ESP.getChipRevision(),
-               (unsigned long)ESP.getCpuFreqMHz(), temperatureRead());
+    out.printf("chip: %s rev %d, %lu MHz, %.1f C\n", sys::chipModel(), sys::chipRevision(),
+               (unsigned long)sys::cpuMhz(), sys::chipCelsius());
 }
 
 static std::string slotKey(const esp_partition_t* slot) { return std::string("ver_") + slot->label; }
@@ -74,7 +75,7 @@ void recordSlotVersion(KeyValueStore& store, const esp_partition_t* slot, const 
         store.putString(slotKey(slot).c_str(), version);
 }
 
-void printSlots(Print& out, KeyValueStore& store) {
+void printSlots(Out& out, KeyValueStore& store) {
     const esp_partition_t* running = esp_ota_get_running_partition();
     const esp_partition_t* next = esp_ota_get_boot_partition();
     esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
@@ -114,7 +115,7 @@ uint32_t sampleTasks(std::vector<TaskSample>& out) {
 }
 
 // Shares over the interval since `before`, not since boot: the counters wrap every 71 minutes.
-void printTasks(Print& out, const std::vector<TaskSample>& before, uint32_t beforeTotal) {
+void printTasks(Out& out, const std::vector<TaskSample>& before, uint32_t beforeTotal) {
     std::vector<TaskSample> now;
     uint32_t t1 = sampleTasks(now);
     std::vector<TaskRow> rows = taskRows(before, beforeTotal, now, t1);
@@ -132,7 +133,7 @@ const char* bootOtherSlot() {
     esp_app_desc_t desc;
     if (!other || esp_ota_get_partition_description(other, &desc) != ESP_OK) return "the other slot is empty";
     if (esp_ota_set_boot_partition(other) != ESP_OK) return "the other slot doesn't hold a valid image";
-    delay(200);
+    delayMs(200);
     esp_restart();
     return "";
 }

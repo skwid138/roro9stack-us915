@@ -1,7 +1,6 @@
 #include "apps/games_app.h"
 
-#include <Arduino.h>
-#include <M5Cardputer.h>
+#include <M5Unified.h>
 #include <M5Unified.h>
 #include <esp_random.h>
 
@@ -13,6 +12,7 @@
 #include "ui/icons.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -52,7 +52,7 @@ constexpr int kTuneChannel = 0, kBeepChannel = 1;
 constexpr uint32_t kBreathMs = 25;  // of silence at the end of each note, so two alike are two
 
 void GamesApp::beep(int hz, int ms) {
-    if (settings_.getBool(Setting::Sound)) M5Cardputer.Speaker.tone(hz, ms, kBeepChannel, true);
+    if (settings_.getBool(Setting::Sound)) M5.Speaker.tone(hz, ms, kBeepChannel, true);
 }
 
 bool GamesApp::musicOn() {
@@ -83,11 +83,11 @@ void GamesApp::setVolume(int level) {
     if (level == volume()) return;
     volume_ = level;
     store_.putInt("tetris_volume", level);
-    if (masterWas_ >= 0) M5Cardputer.Speaker.setChannelVolume(kTuneChannel, kStepVolume[level - 1]);
+    if (masterWas_ >= 0) M5.Speaker.setChannelVolume(kTuneChannel, kStepVolume[level - 1]);
 }
 
 void GamesApp::loud(bool on) {
-    auto& speaker = M5Cardputer.Speaker;
+    auto& speaker = M5.Speaker;
     if (on == (masterWas_ >= 0)) return;
     if (on) {
         masterWas_ = speaker.getVolume();
@@ -102,7 +102,7 @@ void GamesApp::loud(bool on) {
 }
 
 void GamesApp::quiet() {
-    M5Cardputer.Speaker.stop(kTuneChannel);
+    M5.Speaker.stop(kTuneChannel);
     loud(false);
 }
 
@@ -115,7 +115,7 @@ int GamesApp::best(Which w) {
 }
 
 void GamesApp::onEnter() {
-    lastMs_ = millis();
+    lastMs_ = nowMs();
     requestRedraw();
 }
 
@@ -150,7 +150,7 @@ void GamesApp::begin() {
     newBest_ = false;
     tapped_ = TetrisInput();
     tapMove_ = 0;
-    lastMs_ = millis();
+    lastMs_ = nowMs();
 }
 
 // `score`: what is kept as the best if it beats it. For Minesweeper it is the seconds a cleared
@@ -174,7 +174,7 @@ bool GamesApp::onKey(const KeyEvent& e) {
             case Key::Right: chosen_ = (chosen_ + 1) % kGames; return true;
             case Key::Select:
                 which_ = static_cast<Which>(chosen_);
-                lastMs_ = millis();
+                lastMs_ = nowMs();
                 return true;
             default: return false;  // Back leaves the App
         }
@@ -216,7 +216,7 @@ bool GamesApp::onKey(const KeyEvent& e) {
     }
     if (state == State::Paused) {  // any key carries on
         state = State::Playing;
-        lastMs_ = millis();
+        lastMs_ = nowMs();
         return true;
     }
     if (e.key == Key::Char && (e.ch == 'p' || e.ch == 'P')) {
@@ -267,7 +267,7 @@ void GamesApp::readTilt() {
 }
 
 void GamesApp::levelTilt() {
-    for (int i = 0; i < 20 && !M5.Imu.update(); i++) delay(2);  // a fresh reading
+    for (int i = 0; i < 20 && !M5.Imu.update(); i++) delayMs(2);  // a fresh reading
     auto data = M5.Imu.getImuData();
     float g = std::sqrt(data.accel.x * data.accel.x + data.accel.y * data.accel.y + data.accel.z * data.accel.z);
     lean_ = level_ = g > 0.5f ? data.accel.x / g : 0;
@@ -309,7 +309,7 @@ bool GamesApp::twenty48Key(const KeyEvent& e) {
 bool GamesApp::pongKey(const KeyEvent& e) {
     if (e.key != Key::Up && e.key != Key::Down) return true;
     tapMove_ = e.key == Key::Up ? -1 : 1;
-    tapUntilMs_ = millis() + kTapMs;
+    tapUntilMs_ = nowMs() + kTapMs;
     return true;
 }
 
@@ -424,7 +424,7 @@ void GamesApp::update(uint32_t nowMs) {
         tune_.setEighthMs(korobeiniki::eighthMsAt(tetris_->level()));  // it hurries as the game does
         if (state_[Tetris] == State::Playing && musicOn() && settings_.getBool(Setting::Sound) && tune_.step(ms, note, length) && note.hz) {
             loud(true);
-            M5Cardputer.Speaker.tone(note.hz, length - kBreathMs, kTuneChannel, true);
+            M5.Speaker.tone(note.hz, length - kBreathMs, kTuneChannel, true);
         }
     }
     if (nowMs - lastDrawMs_ >= kFrameMs) {
@@ -743,7 +743,7 @@ void GamesApp::drawAsteroids(Canvas& c) {
         }
         for (auto& b : asteroids_->bullets()) c.fillRect(static_cast<int>(b.x), top + static_cast<int>(b.y), 2, 2, theme::kYellow);
         // The ship: a dart pointing where it goes. Shielded, it blinks.
-        if (asteroids_->shipShown() && (!asteroids_->shielded() || (millis() / 120) % 2)) {
+        if (asteroids_->shipShown() && (!asteroids_->shielded() || (nowMs() / 120) % 2)) {
             float a = asteroids_->shipAngle(), s = std::sin(a), co = std::cos(a);
             auto at = [&](float dx, float dy, int& x, int& y) {
                 x = static_cast<int>(std::lround(asteroids_->shipX() + dx * co - dy * s));
@@ -758,7 +758,7 @@ void GamesApp::drawAsteroids(Canvas& c) {
             c.drawLine(nx, ny, rx, ry, theme::kAccent);
             c.drawLine(lx, ly, bx, by, theme::kAccent);
             c.drawLine(rx, ry, bx, by, theme::kAccent);
-            if (asteroids_->thrusting() && (millis() / 60) % 2) {
+            if (asteroids_->thrusting() && (nowMs() / 60) % 2) {
                 int fx, fy;
                 at(0, 7, fx, fy);
                 c.drawLine(bx, by, fx, fy, theme::kWarning);
@@ -783,7 +783,7 @@ void GamesApp::drawAsteroids(Canvas& c) {
 
 void GamesApp::draw(Canvas& c) {
     c.setTextDatum(top_left);
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     switch (which_) {
         case Pong: drawPong(c); break;
         case Snake: drawSnake(c); break;

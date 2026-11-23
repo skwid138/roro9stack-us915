@@ -1,6 +1,5 @@
 #include "platform/https_get.h"
 
-#include <Arduino.h>
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -10,6 +9,7 @@
 #include "platform/tls_heap.h"
 #include "tls_blocklist.h"
 #include "version.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -17,7 +17,7 @@ namespace {
 constexpr time_t kClockSetAfter = 1700000000;  // 2023-11: anything earlier is the clock's default
 
 // What mbedTLS says in the way it says it, for the cases a person can act on.
-std::string whyNotConnected(NetworkClientSecure& tls, const std::string& host) {
+std::string whyNotConnected(net::TlsClient& tls, const std::string& host) {
     char text[100] = "";
     int err = tls.lastError(text, sizeof text);
     std::string detail = text;
@@ -46,8 +46,7 @@ std::string HttpsGet::request(const std::string& host, const std::string& path, 
     std::string shortfall = tlsShortfallNow(needFree);
     if (!shortfall.empty()) return "Not enough memory for a secure connection (" + shortfall + ")";
 
-    tls_.setCACert(kTrustedRootsPem);
-    tls_.setTimeout(15);
+    tls_.setCaCert(kTrustedRootsPem);
     if (!tls_.connect(host.c_str(), 443)) return whyNotConnected(tls_, host);
 
     raw_.reset(new (std::nothrow) uint8_t[kRaw]);
@@ -70,11 +69,11 @@ std::string HttpsGet::request(const std::string& host, const std::string& path, 
 }
 
 int HttpsGet::readRaw(uint8_t* into, size_t len) {
-    uint32_t since = millis();
+    uint32_t since = nowMs();
     while (!tls_.available()) {
         if (!tls_.connected()) return 0;
-        if (millis() - since > kStallMs) return -1;
-        delay(5);
+        if (nowMs() - since > kStallMs) return -1;
+        delayMs(5);
     }
     return tls_.read(into, len);
 }

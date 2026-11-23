@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,11 +10,10 @@ namespace roro {
 // Where the firmware's console output goes: the USB serial port, and while the Debug Console is
 // switched on (ADR 0010) also a ring buffer it sends over Wi-Fi, with what came before the connection.
 // Use `console` instead of Serial for anything a human should be able to read remotely.
-class Console : public Print {
+class Console : public Out {
    public:
-    size_t write(uint8_t c) override { return write(&c, 1); }
     size_t write(const uint8_t* data, size_t len) override;
-    using Print::write;
+    using Out::write;
 
     static constexpr size_t kRingBytes = 4096;
 

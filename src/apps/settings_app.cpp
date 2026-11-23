@@ -1,12 +1,13 @@
 #include "app_keys.h"
 #include "settings_app.h"
 
-#include <Arduino.h>
 
 #include "platform/identity.h"
 #include "ui/fonts.h"
 #include "ui/widgets.h"
 #include "version.h"
+#include "platform/clock.h"
+#include "platform/sys.h"
 
 namespace roro {
 
@@ -201,9 +202,9 @@ std::vector<std::string> SettingsApp::aboutLines() const {
     const auto& b = d_.battery.estimator();
     snprintf(buf, sizeof(buf), "Battery %d%% (%d mV)", b.percent(), b.millivolts());
     lines.push_back(buf);
-    snprintf(buf, sizeof(buf), "Memory %u KB free (min %u KB)", ESP.getFreeHeap() / 1024, ESP.getMinFreeHeap() / 1024);
+    snprintf(buf, sizeof(buf), "Memory %u KB free (min %u KB)", sys::freeHeap() / 1024, sys::minFreeHeap() / 1024);
     lines.push_back(buf);
-    uint32_t up = millis() / 1000;
+    uint32_t up = nowMs() / 1000;
     snprintf(buf, sizeof(buf), "Uptime %luh %02lum %02lus", (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60),
              (unsigned long)(up % 60));
     lines.push_back(buf);

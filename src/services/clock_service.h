@@ -1,12 +1,12 @@
 #pragma once
 
-#include <Arduino.h>
 #include <sys/time.h>
 
 #include "clock_model.h"
 #include "event_bus.h"
 #include "service.h"
 #include "settings.h"
+#include "platform/clock.h"
 
 namespace roro {
 
@@ -22,7 +22,7 @@ class ClockService : public Service {
     void start() override { applyTimezone(); }
 
     bool set(int64_t utcSeconds, TimeSource source) {
-        if (!model_.set(utcSeconds, source, millis())) return false;
+        if (!model_.set(utcSeconds, source, nowMs())) return false;
         // The system's own clock too (F1, Q137): the card's files are dated from it, and NTP was
         // the only thing setting it. NTP has just done so itself.
         if (source != TimeSource::Ntp) {
@@ -34,16 +34,16 @@ class ClockService : public Service {
     const ClockModel& model() const { return model_; }
 
     // UTC seconds, or -1 if the clock isn't set.
-    int64_t utcNow() const { return model_.isSet() ? model_.utcNow(millis()) : -1; }
+    int64_t utcNow() const { return model_.isSet() ? model_.utcNow(nowMs()) : -1; }
 
     // Local "YYYY-MM-DD" once set; otherwise empty (Logs then go to undated files).
-    std::string localDate() const { return model_.isSet() ? ClockModel::formatLocalDate(model_.utcNow(millis())) : ""; }
+    std::string localDate() const { return model_.isSet() ? ClockModel::formatLocalDate(model_.utcNow(nowMs())) : ""; }
     // Days since 1970-01-01 (UTC), or -1 if the clock isn't set.
-    int today() const { return model_.isSet() ? static_cast<int>(model_.utcNow(millis()) / 86400) : -1; }
+    int today() const { return model_.isSet() ? static_cast<int>(model_.utcNow(nowMs()) / 86400) : -1; }
 
     // "14:05" once set; otherwise "--:--".
     std::string displayTime() const {
-        return model_.isSet() ? ClockModel::formatLocalTime(model_.utcNow(millis())) : "--:--";
+        return model_.isSet() ? ClockModel::formatLocalTime(model_.utcNow(nowMs())) : "--:--";
     }
 
    private:

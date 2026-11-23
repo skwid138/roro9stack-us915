@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Print.h>
+#include "platform/out.h"
 
 #include <string>
 
@@ -46,7 +46,7 @@ class GnssService : public Service {
     // Debug aids (Q68): raw sentences to the console, a status report, and sending a command
     // ("PCAS10,0" becomes "$PCAS10,0*1C\r\n").
     void setEcho(bool echo) { echo_ = echo; }
-    void printStatus(Print& out, uint32_t nowMs) const;
+    void printStatus(Out& out, uint32_t nowMs) const;
     bool send(const std::string& body);
     // Tracks (Q63): GPX on the SD card, a point every 5 s once moved 5 m, recorded in the
     // background whatever App is open. startTrack() returns why it can't, or "".

@@ -1,16 +1,22 @@
 #include "services/gnss_service.h"
 
-#include <Arduino.h>
-#include <SD.h>
+#include <driver/uart.h>
 
 #include <algorithm>
 #include <cstdio>
 
 #include "platform/console.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
 namespace {
+// The receiver's UART (ESP-IDF's driver): 512 bytes of receive buffer, over a second of NMEA read every
+// 50 ms; nothing buffered to send (the few commands go out as they are written).
+constexpr uart_port_t kUart = UART_NUM_1;
+constexpr int kRxBuffer = 512;
+
 const char* fixName(gnss::FixType f) {
     return f == gnss::FixType::ThreeD ? "3D" : f == gnss::FixType::TwoD ? "2D" : "none";
 }
@@ -19,21 +25,29 @@ const char* fixName(gnss::FixType f) {
 GnssService::GnssService(const Settings& settings, ClockService& clock, StorageService& storage, EventBus& bus)
     : settings_(settings), clock_(clock), storage_(storage), bus_(bus) {
     parser_.onLine = [this](const std::string& line) {
-        lastLineMs_ = millis();
+        lastLineMs_ = nowMs();
         if (echo_) console.printf("nmea: %s\n", line.c_str());
     };
 }
 
 void GnssService::start() {
-    open(millis());
+    open(nowMs());
     storage_.runJob([this]() { closeUnfinishedTracks(); });
 }
 
 void GnssService::stop() { close(); }
 
 void GnssService::open(uint32_t nowMs) {
-    Serial1.setRxBufferSize(512);  // before begin(): over a second of NMEA, read every 50 ms
-    Serial1.begin(kBaud, SERIAL_8N1, kRxPin, kTxPin);
+    uart_config_t config = {};
+    config.baud_rate = kBaud;
+    config.data_bits = UART_DATA_8_BITS;
+    config.parity = UART_PARITY_DISABLE;
+    config.stop_bits = UART_STOP_BITS_1;
+    config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+    config.source_clk = UART_SCLK_DEFAULT;
+    if (uart_driver_install(kUart, kRxBuffer, 0, 0, nullptr, 0) != ESP_OK) return;
+    uart_param_config(kUart, &config);
+    uart_set_pin(kUart, kTxPin, kRxPin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     open_ = true;
     active_ = false;  // tick() wakes it or puts it to sleep, per the setting
     standbyMs_ = 0;
@@ -59,7 +73,7 @@ void GnssService::standby(uint32_t nowMs) {
 
 void GnssService::close() {
     if (!open_) return;
-    Serial1.end();
+    uart_driver_delete(kUart);
     open_ = active_ = false;
     lastLineMs_ = 0;
 }
@@ -71,9 +85,9 @@ void GnssService::tick(uint32_t nowMs) {
     if (!wanted && (active_ || !standbyMs_ || nowMs - standbyMs_ >= kStandbyRenewMs)) standby(nowMs);
 
     char buf[128];
-    for (int avail; (avail = Serial1.available()) > 0;) {
-        size_t n = Serial1.read(reinterpret_cast<uint8_t*>(buf), std::min<size_t>(avail, sizeof buf));
-        if (n == 0) break;
+    for (size_t avail; open_ && uart_get_buffered_data_len(kUart, &avail) == ESP_OK && avail > 0;) {
+        int n = uart_read_bytes(kUart, buf, std::min(avail, sizeof buf), 0);
+        if (n <= 0) break;
         bytes_ += n;
         if (active_) parser_.feed(buf, n);  // in standby: the last lines before it, discarded
     }
@@ -137,7 +151,7 @@ void GnssService::recordPoint(uint32_t nowMs) {
 
 // A Track cut short by a power loss or a crash has no footer: GPX readers refuse it. Close it.
 void GnssService::closeUnfinishedTracks() {
-    File dir = SD.open("/gnss/tracks");
+    File dir = card::open("/gnss/tracks");
     if (!dir || !dir.isDirectory()) return;
     int closed = 0;
     for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
@@ -149,7 +163,7 @@ void GnssService::closeUnfinishedTracks() {
         f.read(reinterpret_cast<uint8_t*>(tail), sizeof tail - 1);
         f.close();
         if (gnss::gpx::finished(tail)) continue;
-        File out = SD.open(("/gnss/tracks/" + name).c_str(), FILE_APPEND);
+        File out = card::open(("/gnss/tracks/" + name).c_str(), "a");
         if (out) {
             out.print(("\n" + gnss::gpx::footer() + "\n").c_str());
             out.close();
@@ -166,11 +180,11 @@ bool GnssService::send(const std::string& body) {
     char tail[8];
     std::snprintf(tail, sizeof tail, "*%02X\r\n", sum);
     std::string line = "$" + body + tail;
-    Serial1.write(reinterpret_cast<const uint8_t*>(line.data()), line.size());
+    uart_write_bytes(kUart, line.data(), line.size());
     return true;
 }
 
-void GnssService::printStatus(Print& out, uint32_t nowMs) const {
+void GnssService::printStatus(Out& out, uint32_t nowMs) const {
     if (!active_) return (void)out.println("gnss: off (receiver in standby)");
     const gnss::GnssState& s = parser_.state();
     out.printf("gnss: %s, Fix %s, %d used, %u in view, HDOP %.1f\n",

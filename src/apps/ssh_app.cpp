@@ -1,14 +1,14 @@
 #include "apps/ssh_app.h"
 
-#include <Arduino.h>
 #include <algorithm>
-#include <SD.h>
 
 #include "app_keys.h"
 #include "text_wrap.h"
 #include "ui/fonts.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/clock.h"
+#include "platform/card.h"
 
 namespace roro {
 
@@ -53,7 +53,7 @@ void SshApp::grid(int& cols, int& rows) const {
 
 void SshApp::say(const std::string& text) {
     message_ = text;
-    messageMs_ = millis();
+    messageMs_ = nowMs();
     requestRedraw();
 }
 
@@ -118,8 +118,8 @@ void SshApp::setFont(int index) {
 void SshApp::writePublicKey() {
     std::string line = ssh_.publicKey() + "\n";
     storage_.runJob([line]() {
-        if (!SD.exists("/ssh")) SD.mkdir("/ssh");
-        File f = SD.open(kPublicKeyPath, FILE_WRITE);
+        if (!card::exists("/ssh")) card::mkdir("/ssh");
+        File f = card::open(kPublicKeyPath, "w");
         if (f) {
             f.write(reinterpret_cast<const uint8_t*>(line.data()), line.size());
             f.close();
@@ -483,7 +483,7 @@ void SshApp::drawSession(Canvas& c) {
 }
 
 void SshApp::draw(Canvas& c) {
-    lastDrawMs_ = millis();
+    lastDrawMs_ = nowMs();
     const auto& area = theme::kContent;
     c.setTextDatum(top_left);
     switch (view_) {

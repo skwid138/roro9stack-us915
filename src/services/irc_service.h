@@ -2,7 +2,7 @@
 
 #include <atomic>
 
-#include <NetworkClientSecure.h>
+#include "platform/tls.h"
 #include "platform/counted_client.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -90,9 +90,9 @@ class IrcService : public Service {
     TaskHandle_t task_ = nullptr;
     std::atomic<bool> working_{false};  // the task is there: set before it is made, cleared by it as it ends
     uint32_t spawnFailedMs_ = 0;
-    Counted<NetworkClientSecure> tlsClient_{net::User::Irc};  // counted for the System App (S1, Q121)
-    Counted<NetworkClient> plainClient_{net::User::Irc};
-    NetworkClient* conn_ = &tlsClient_;  // whichever the config asks for
+    Counted<net::TlsClient> tlsClient_{net::User::Irc};  // counted for the System App (S1, Q121)
+    Counted<net::TcpClient> plainClient_{net::User::Irc};
+    net::TcpClient* conn_ = &tlsClient_;  // whichever the config asks for
     ReconnectPolicy backoff_;
     std::string partial_;
     volatile bool wanted_ = false;

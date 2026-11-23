@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds what a release publishes, from a checkout of the repository at a tag (docs/milestones/R1.md).
 # Usage: scripts/release_build.sh <checkout> <out folder>
-#   <checkout>   a clone with its tags, at the commit to release: its own sources are built, with
-#                this copy's build image and signing tools, so an old tag can be released today.
+#   <checkout>   a clone with its tags, at the commit to release: its own sources are built, by its own
+#                build (idf/build.sh), and signed with this copy's tools.
 # The signing key is read from $RORO_OTA_KEY (a file), as scripts/make_ota.py does.
 # Out: roro9stack-<version>.ota (signed, checked), -factory.bin (USB), .elf.gz (to decode crashes),
 #      SHA256SUMS, and notes.md for the release's text.
@@ -18,27 +18,22 @@ case "$VERSION" in
 esac
 git -C "$SRC" describe --tags --exact-match >/dev/null 2>&1 || { echo "release: $VERSION is not a tag" >&2; exit 1; }
 
-source "$TOOLS/_docker.sh"
-ROOT="$SRC"  # _docker.sh mounts $ROOT as /work: the checkout to build, not necessarily this copy
-DOCKER_EXTRA=()
-# A tag from before the framework was rebuilt with our settings (ADR 0006) can't link against a
-# rebuilt one left in the toolchain cache: it gets the framework's libraries as they come.
-if ! grep -q custom_sdkconfig "$SRC/platformio.ini"; then
-    run_in_container bash -c 'rm -rf "${PLATFORMIO_CORE_DIR:-/pio}/packages/framework-arduinoespressif32-libs"'
-fi
-# RORO_RELEASE_BUILD: a release may only transmit 10% of the time; any other cap doesn't compile (M5, Q305).
-run_in_container bash -c 'git config --global --add safe.directory "$PWD" && PLATFORMIO_BUILD_FLAGS=-DRORO_RELEASE_BUILD pio run -e cardputer-adv'
+# The firmware is built by the checkout's own build (idf/build.sh, ADR 0013). A tag from before it was
+# built with PlatformIO: release it with the tools of its time (a checkout of v0.30.0's scripts/).
+[ -x "$SRC/idf/build.sh" ] || { echo "release: $VERSION has no idf/build.sh: it predates the ESP-IDF build (ADR 0013)" >&2; exit 1; }
+# --release: RORO_RELEASE_BUILD, a release may only transmit 10% of the time; any other cap doesn't
+# compile (M5, Q305). The checkout is fresh: its build folder starts from nothing.
+"$SRC/idf/build.sh" --release build
+"$SRC/idf/build.sh" --release merge-bin -o roro9stack.factory.bin
 
-BUILD="$SRC/.pio/build/cardputer-adv"
+BUILD="$SRC/idf/build-release"
 NAME="roro9stack-$VERSION"
-"$TOOLS/make_ota.py" "$BUILD/firmware.bin" "$VERSION" "$OUT/$NAME.ota"
+"$TOOLS/make_ota.py" "$BUILD/roro9stack.bin" "$VERSION" "$OUT/$NAME.ota"
 # A wrong key must stop the release here, not on a device: checked against the public key the
-# sources being built carry (the tags from before Firmware Updates have none: today's, then).
-PUBLIC="$SRC/keys/ota-public.pem"
-[ -e "$PUBLIC" ] || PUBLIC="$TOOLS/../keys/ota-public.pem"
-"$TOOLS/ota_verify.py" "$OUT/$NAME.ota" "$PUBLIC"
-cp "$BUILD/firmware.factory.bin" "$OUT/$NAME-factory.bin"
-gzip -9 -c "$BUILD/firmware.elf" > "$OUT/$NAME.elf.gz"
+# sources being built carry.
+"$TOOLS/ota_verify.py" "$OUT/$NAME.ota" "$SRC/keys/ota-public.pem"
+cp "$BUILD/roro9stack.factory.bin" "$OUT/$NAME-factory.bin"
+gzip -9 -c "$BUILD/roro9stack.elf" > "$OUT/$NAME.elf.gz"
 (cd "$OUT" && sha256sum "$NAME.ota" "$NAME-factory.bin" "$NAME.elf.gz" > SHA256SUMS)
 
 # The release's text: what the tag says, then what went in since the tag before.

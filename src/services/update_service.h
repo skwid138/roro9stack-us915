@@ -1,7 +1,6 @@
 #pragma once
 
-#include <NetworkClient.h>
-#include <NetworkServer.h>
+#include "platform/tcp.h"
 #include <freertos/FreeRTOS.h>
 
 #include <atomic>
@@ -127,9 +126,9 @@ class UpdateService : public Service {
     // returns can name a task that has already ended (a request refused at once), and nothing would
     // ever be accepted again.
     std::atomic<bool> working_{false};
-    std::unique_ptr<NetworkServer> server_;
+    std::unique_ptr<net::TcpServer> server_;
     bool listening_ = false;
-    std::unique_ptr<NetworkClient> pushed_;  // accepted by listen(), for work()
+    std::unique_ptr<net::TcpClient> pushed_;  // accepted by listen(), for work()
     volatile Phase phase_ = Phase::Idle;
     volatile int percent_ = 0;
     std::string incoming_;
