@@ -722,6 +722,38 @@ void test_table_full_least_recently_heard_dropped() {  // MAX_CONTACTS: 24 (Q313
     TEST_ASSERT_EQUAL_UINT32(0, f.node.counters().sendsRefused);
 }
 
+// The list one place at a time (the companion app's contacts), and a node by its key's first bytes: the same
+// nodes nodes() copies.
+void test_nodes_by_place_and_by_prefix() {
+    Fixture f;
+    std::vector<::mesh::LocalIdentity> ids;
+    for (int i = 0; i < 3; ++i) {
+        ids.emplace_back(&f.rng);
+        f.host.now += 10;
+        f.hear(advert(ids.back(), 1000, ("Node " + std::to_string(i)).c_str()));
+    }
+    TEST_ASSERT_EQUAL_size_t(3, f.node.nodeCount());
+    TEST_ASSERT_TRUE(f.node.nodeSlots() >= 3);
+    std::vector<std::string> seen;
+    NodeRecord n;
+    for (size_t i = 0; i < f.node.nodeSlots(); ++i)
+        if (f.node.nodeAt(i, n)) seen.push_back(n.name);
+    TEST_ASSERT_EQUAL_size_t(3, seen.size());
+    TEST_ASSERT_FALSE(f.node.nodeAt(f.node.nodeSlots(), n));
+    TEST_ASSERT_TRUE(f.node.nodeByPrefix(ids[1].pub_key, 6, n));
+    TEST_ASSERT_EQUAL_STRING("Node 1", n.name.c_str());
+    TEST_ASSERT_TRUE(f.node.nodeByPrefix(ids[2].pub_key, 32, n));
+    TEST_ASSERT_EQUAL_STRING("Node 2", n.name.c_str());
+    uint8_t other[6] = {0};
+    std::memcpy(other, ids[0].pub_key, 6);
+    other[5] ^= 0xff;
+    TEST_ASSERT_FALSE(f.node.nodeByPrefix(other, 6, n));
+    TEST_ASSERT_FALSE(f.node.nodeByPrefix(other, 0, n));
+    TEST_ASSERT_TRUE(f.node.forget(ids[1].pub_key));
+    TEST_ASSERT_EQUAL_size_t(2, f.node.nodeCount());
+    TEST_ASSERT_FALSE(f.node.nodeByPrefix(ids[1].pub_key, 32, n));
+}
+
 void test_a_favourite_stays_when_the_table_is_full() {  // Q336, as upstream's contact flag
     Fixture f;
     std::vector<::mesh::LocalIdentity> ids;
@@ -1215,6 +1247,7 @@ int main() {
     RUN_TEST(test_replay_and_forgery_dropped);
     RUN_TEST(test_channels_read);
     RUN_TEST(test_table_full_least_recently_heard_dropped);
+    RUN_TEST(test_nodes_by_place_and_by_prefix);
     RUN_TEST(test_a_favourite_stays_when_the_table_is_full);
     RUN_TEST(test_restored_nodes);
     RUN_TEST(test_queue_full);

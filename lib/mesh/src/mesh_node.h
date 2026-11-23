@@ -259,6 +259,13 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // (onLogin). The password is sent, at most 15 bytes of it, never kept here. 0 on refusal, with `why`.
     bool login(const uint8_t key[32], const std::string& password, std::string* why = nullptr);
     bool node(const uint8_t key[32], NodeRecord& out) const;  // as nodes() gives it; false: not in the list
+    // The node whose key starts with `len` bytes of `prefix` (upstream's match, the first found); false if none.
+    bool nodeByPrefix(const uint8_t* prefix, size_t len, NodeRecord& out) const;
+    // The list one place at a time, in upstream's table order, without copying it (the companion app's
+    // contacts): places 0 to nodeSlots() - 1, nodeAt() false for an empty one; nodeCount() of them are nodes.
+    size_t nodeSlots() const;
+    bool nodeAt(size_t slot, NodeRecord& out) const;
+    size_t nodeCount() const;
     // The last advert's path of the node whose key starts with these 7 bytes (upstream's match); false if no
     // advert of it was heard since the start.
     bool advertRoute(const uint8_t prefix[7], AdvertRoute& out);
