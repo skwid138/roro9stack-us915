@@ -68,6 +68,6 @@ settings read back from NVS; the battery; Bluetooth advertising with the old bon
 speaker's task (its stack given 256 bytes more: 244 left after tones); the loop watchdog (a hung loop
 panics, the crash and its core dump are reported).
 
-To check with hands on the device: the keyboard (keys, modifiers), sound, the LED, the screen itself (a
-screenshot comes from the firmware's canvas, not the panel), the phone pairing and talking over Bluetooth,
-SSH and SCP, the USB console and `sd put` over USB.
+Checked by hand (2026-11-23): the keyboard, sound, the screen, SSH, pairing with the phone, and the USB
+console (Enter as a bare CR now ends a line, and a lone LF goes out as CR LF, so any terminal works).
+Still to check: the LED, SCP, `sd put` over USB.
