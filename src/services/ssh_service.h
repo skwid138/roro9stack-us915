@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "memory_room.h"
 #include "event_bus.h"
 #include "settings.h"
 #include "ssh_hosts.h"
@@ -23,7 +24,7 @@ namespace roro {
 class SshService {
    public:
     enum class State { Idle, Connecting, AskTrust, AskPassword, Open, Ended };
-    static constexpr size_t kNeedFree = 75 * 1024;  // a session peaks at about 63 KB (measured)
+    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kSsh);  // 69 KB: a session peaks at 59 (memory_room.h)
     static constexpr int kHistory = 100;
 
     explicit SshService(Settings& settings);

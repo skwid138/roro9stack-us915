@@ -33,7 +33,7 @@ namespace {
 constexpr int kMaxHops = 20;
 constexpr uint32_t kPingEveryMs = 1000, kPingWaitMs = 1000, kHopWaitMs = 2000, kPortWaitMs = 5000, kDnsWaitMs = 3000;
 // A TLS handshake peaks at about 52 KB of heap; below this it isn't tried.
-constexpr size_t kTlsNeedsFree = 70 * 1024;
+constexpr size_t kTlsNeedsFree = memory::floorFor(memory::cost::kTls);  // 47 KB (memory_room.h)
 
 struct LwipLock {
     LwipLock() { LOCK_TCPIP_CORE(); }

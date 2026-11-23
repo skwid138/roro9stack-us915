@@ -11,6 +11,23 @@
 // stay where each feature has them; the advice is made here, from what is open now.
 namespace roro::memory {
 
+// What each feature cost on the device, measured on 2026-11-23 (`mem mark`, the feature, `mem peak`, in one Debug
+// Console session; v0.30.0-122, Bluetooth off and on): the most it took below what was free when it began. Free
+// was then 105 KB without Bluetooth, 54 KB with it (largest block 60 KB and 31.7 KB). A feature's floor is its
+// cost and kMargin (ADR 0006, ADR 0012). Measure again with the same commands when one of them changes.
+constexpr size_t kMargin = 10 * 1024;  // what else moves meanwhile: up to 7 KB seen idle (mesh, Wi-Fi, the phone)
+namespace cost {
+constexpr size_t kTls = 37 * 1024;         // `tls`: a handshake and its first records; an update check took 35
+constexpr size_t kGemini = 25 * 1024;      // a fetch of a small page (23 to 25)
+constexpr size_t kIrcConnect = 44 * 1024;  // connecting; online it holds 28
+constexpr size_t kSsh = 59 * 1024;         // opening a session; open, it holds 49
+constexpr size_t kScp = 83 * 1024;         // a 33 KB download (an upload: 72); downloads grow with the file
+constexpr size_t kMeshStart = 28 * 1024;   // the node made and the card read back; running, it holds 18
+constexpr size_t kBluetooth = 50 * 1024;   // held while it runs, the stack's; a phone connecting adds about 4
+constexpr size_t kFileApp = 6 * 1024;      // Storage or Notes opening (3), and their list as it grows
+}  // namespace cost
+constexpr size_t floorFor(size_t featureCost) { return featureCost + kMargin; }
+
 // What can hold much memory, in the order advice names them: what freeing gives most first.
 enum Holder : uint16_t {
     Bluetooth = 1 << 0,  // about 50 KB running; off only by a restart (ADR 0012)

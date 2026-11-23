@@ -1,5 +1,6 @@
 #pragma once
 
+#include "memory_room.h"
 #include "platform/tls.h"
 
 #include <memory>
@@ -20,9 +21,9 @@ class HttpsGet {
     // lowest (2026-11-20, from 94.4 free: 22.5 KB left), the TLS connection, the install's buffers and full
     // 16 KB records together. It starts with at least this much free; Q86's 20 KB to spare would want 85.
     static constexpr size_t kNeedFree = 80 * 1024;
-    // A short answer (a check, a list, a probe): a check took 31.4 KB in its task (2026-11-20, 38.4 KB from rest
-    // with the task's stack), in small records; 12 more for full ones, a list's longer answer, and Q86's 20.
-    static constexpr size_t kNeedFreeForAnswer = 64 * 1024;
+    // A short answer (a check, a list, a probe): a check took 31.4 KB in its task (2026-11-20), 35.3 with its
+    // stack measured from rest (2026-11-23), `tls` 37: that and the margin (memory_room.h), 47 KB (it was 64).
+    static constexpr size_t kNeedFreeForAnswer = memory::floorFor(memory::cost::kTls);
 
     // Carrying on a download (issue #54) happens in the middle of an install, whose own buffers
     // (about 8 KB, measured: 78 KB free between two connections) are already taken out of what is
