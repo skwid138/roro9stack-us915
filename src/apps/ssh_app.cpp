@@ -13,7 +13,6 @@
 namespace roro {
 
 namespace {
-constexpr uint32_t kMessageMs = 4000;
 constexpr uint32_t kFrameMs = 60;  // a busy terminal is drawn this often at most
 
 std::string masked(size_t n) { return std::string(n, '*'); }
@@ -52,8 +51,7 @@ void SshApp::grid(int& cols, int& rows) const {
 }
 
 void SshApp::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
     requestRedraw();
 }
 
@@ -62,7 +60,7 @@ void SshApp::onEnter() {
     hosts_ = term::SshHosts(settings_.getString(Setting::SshHosts)).list();
     list_.setCount(static_cast<int>(hosts_.size()) + 2);
     dialog_.close();
-    message_.clear();
+    notice_.clear();
     scroll_ = 0;
     // A session that was left running is found again.
     SshService::State s = ssh_.state();
@@ -98,7 +96,7 @@ std::string SshApp::connectTo(const std::string& text) {
         view_ = View::Hosts;
     }
     font_ = settings_.getInt(Setting::SshFont);
-    message_.clear();
+    notice_.clear();
     return connect(target);
 }
 
@@ -313,12 +311,7 @@ bool SshApp::onKey(const KeyEvent& e) {
 }
 
 void SshApp::update(uint32_t nowMs) {
-    // nowMs was read before this pass handled its keys: a message a key just set is "later" than it,
-    // and an unsigned difference would call that 49 days old, and clear it at once.
-    if (!message_.empty() && static_cast<int32_t>(nowMs - messageMs_) >= static_cast<int32_t>(kMessageMs)) {
-        message_.clear();
-        requestRedraw();
-    }
+    if (notice_.expired(nowMs)) requestRedraw();
     if (view_ != View::Session) return;
     SshService::State state = ssh_.state();
     if (state != shownState_) {
@@ -489,12 +482,7 @@ void SshApp::draw(Canvas& c) {
         case View::Key: drawKey(c); break;
         case View::Session: drawSession(c); break;
     }
-    if (!message_.empty() && !dialog_.open()) {
-        c.setFont(&fonts::small);
-        c.fillRect(area.x, area.y + area.h - 11, area.w, 11, theme::kBackground);
-        c.setTextColor(theme::kWarning);
-        c.drawString(message_.c_str(), 4, area.y + area.h - 9);
-    }
+    if (!dialog_.open()) widgets::notice(c, notice_, area);
     if (dialog_.isAbout(Ask::Trust)) {
         std::string was = ssh_.remembered(), now = ssh_.fingerprint();
         // Three lines: one of words, and the fingerprint in two halves, since it is longer than a line.

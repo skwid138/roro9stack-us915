@@ -10,6 +10,7 @@
 #include "key_help.h"
 #include "key_event.h"
 #include "list_model.h"
+#include "notice.h"
 #include "services/storage_service.h"
 #include "services/update_service.h"
 #include "text_pager.h"
@@ -75,8 +76,7 @@ class FileViewer {
     std::vector<std::string> details_;
     int detailsTop_ = 0;
     Question<> confirm_;  // installing the Update File shown
-    std::string message_;
-    uint32_t messageMs_ = 0;
+    Notice notice_;
 };
 
 }  // namespace roro

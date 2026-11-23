@@ -5,6 +5,7 @@
 
 #include "app.h"
 #include "list_model.h"
+#include "notice.h"
 #include "services/clock_service.h"
 #include "services/lora_capture_service.h"
 #include "services/radio_service.h"
@@ -57,8 +58,7 @@ class LoraScannerApp : public App {
     std::vector<std::string> details_;
     int detailsTop_ = 0;
     uint32_t lastDrawMs_ = 0;
-    std::string message_;
-    uint32_t messageMs_ = 0;
+    Notice notice_;
     // Sweep, only while shown: peak hold per step, and the waterfall, newest row first.
     static constexpr int kWaterfallRows = 36;
     uint32_t shownSweep_ = 0;

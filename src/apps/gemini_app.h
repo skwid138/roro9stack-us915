@@ -6,6 +6,7 @@
 
 #include "app.h"
 #include "question.h"
+#include "notice.h"
 #include "gemtext.h"
 #include "line_editor.h"
 #include "services/gemini_service.h"
@@ -67,8 +68,8 @@ class GeminiApp : public App {
     long keepLine_ = -1;   // a new window: the source line to keep at the top, applied after layout
     std::vector<Visit> history_;
     bool loading_ = false;
-    std::string loadingUrl_, status_;
-    uint32_t statusMs_ = 0;
+    std::string loadingUrl_;
+    Notice status_;  // a passing message, in the URL bar
     bool addressOpen_ = false;
     LineEditor address_{1024};
     // Trusting a changed certificate (pendingCert_'s), or deleting this Saved Page. The certificate's

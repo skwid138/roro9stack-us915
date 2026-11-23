@@ -27,7 +27,7 @@ bool endsWith(const std::string& s, const std::string& suffix) {
 void FirmwarePage::enter() {
     confirm_.close();
     view_ = View::Main;
-    message_.clear();
+    notice_.clear();
     {
         std::lock_guard<std::mutex> g(lock_);
         files_.clear();
@@ -52,8 +52,7 @@ std::vector<std::string> FirmwarePage::files() {
 }
 
 void FirmwarePage::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
 }
 
 // The row for the latest release: what's known, in a few words.
@@ -152,7 +151,7 @@ bool FirmwarePage::onKey(const KeyEvent& e) {
 }
 
 void FirmwarePage::draw(Canvas& c) {
-    if (!message_.empty() && nowMs() - messageMs_ > 4000) message_.clear();
+    notice_.expired(nowMs());  // drawn twice a second while open (SettingsApp::update)
     // What the last answer left: the list of older releases.
     if (update_.gitea().seq() != olderSeq_ && !update_.giteaBusy()) {
         olderSeq_ = update_.gitea().seq();
@@ -172,12 +171,7 @@ void FirmwarePage::draw(Canvas& c) {
                               : shown_.tag + " replaces " + running + ". The device restarts once it's written.",
                         confirm_.dialog());
     }
-    if (!message_.empty() && !confirm_.open()) {
-        c.setFont(&fonts::small);
-        c.setTextColor(theme::kWarning);
-        c.setTextDatum(top_left);
-        c.drawString(message_.c_str(), 4, theme::kContent.y + theme::kContent.h - 9);
-    }
+    if (!confirm_.open()) widgets::notice(c, notice_, theme::kContent);
 }
 
 void FirmwarePage::drawRelease(Canvas& c) {

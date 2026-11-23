@@ -20,7 +20,6 @@ using files::joinPath;
 using files::parentOf;
 
 namespace {
-constexpr uint32_t kMessageMs = 4000;
 constexpr uint32_t kQuietMs = 300;  // an operation shorter than this shows no progress
 
 const char* kindText(const std::string& name) {
@@ -39,7 +38,7 @@ std::string plural(uint32_t n, const char* one) { return std::to_string(n) + " "
 void StorageApp::onEnter() {
     view_ = sys::freeHeap() < kStartFloor ? View::NoMemory : View::Browse;
     ask_.close();
-    message_.clear();
+    notice_.clear();
     cardPresent_ = storage_.state().present;
     // A copy left running is picked up where it is; anything else starts from a fresh listing.
     if (wait_ != Wait::Work && view_ == View::Browse) open(cwd_);
@@ -63,8 +62,7 @@ void StorageApp::onExit() {
 }
 
 void StorageApp::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
     requestRedraw();
 }
 
@@ -137,13 +135,9 @@ void StorageApp::update(uint32_t nowMs) {
         onFinished(s);
         requestRedraw();
     }
-    // millis(), not nowMs: a message set by a key in this same pass is newer than the pass's own time.
     uint32_t now = roro::nowMs();
     if ((wait_ != Wait::None || wantList_) && now - lastDrawMs_ >= 250) requestRedraw();
-    if (!message_.empty() && now - messageMs_ >= kMessageMs) {
-        message_.clear();
-        requestRedraw();
-    }
+    if (notice_.expired(now)) requestRedraw();
     if (view_ == View::Maintenance && now - lastDrawMs_ >= 1000) requestRedraw();
 }
 
@@ -649,13 +643,13 @@ void StorageApp::drawBrowse(Canvas& c) {
     }
 
     // Footer: a message for a few seconds, or what a paste would do. Never the keys (Fn+h).
+    if (widgets::notice(c, notice_, area)) return;
     c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
-    c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
+    c.setTextColor(theme::kMuted);
     std::string keys;
     if ((wantList_ || wait_ == Wait::List) && nowMs() - waitSinceMs_ >= kQuietMs) keys = "Reading " + files::fitName(want_, 30) + "...";
     else if (clip_) keys = std::string(cut_ ? "Cut: " : "Copied: ") + files::fitName(baseName(clip_.path), 28);
-    c.drawString(showMessage ? message_.c_str() : keys.c_str(), 4, area.y + area.h - 9);
+    c.drawString(keys.c_str(), 4, area.y + area.h - 9);
 }
 
 void StorageApp::drawProgress(Canvas& c) {

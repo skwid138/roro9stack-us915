@@ -212,7 +212,7 @@ void FileViewer::close() {
     image_.close();
     pager_.reset();
     confirm_.close();
-    message_.clear();
+    notice_.clear();
     std::vector<std::string>().swap(shown_);
     std::vector<std::string>().swap(details_);
     packets_.setCount(0);
@@ -228,8 +228,7 @@ void FileViewer::show(Mode mode) {
 
 void FileViewer::say(const std::string& text) {
     if (mode_ == Mode::Image) return image_.say(text);
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
 }
 
 std::string FileViewer::title() const { return files::fitName(files::baseName(path_), 24); }
@@ -343,10 +342,7 @@ bool FileViewer::onKey(const KeyEvent& e) {
 
 bool FileViewer::update(uint32_t nowMs) {
     if (mode_ == Mode::Image) return image_.update(nowMs);
-    if (!message_.empty() && roro::nowMs() - messageMs_ >= 4000) {
-        message_.clear();
-        return true;
-    }
+    if (notice_.expired(nowMs)) return true;
     if (!scan_) return false;
     if (scan_->done && !scanShown_) {
         scanShown_ = true;
@@ -482,8 +478,7 @@ void FileViewer::draw(Canvas& c) {
     c.setTextDatum(top_right);
     c.drawString(right.c_str(), area.w - 3, area.y + 1);
     c.setTextDatum(top_left);
-    if (!message_.empty()) c.setTextColor(theme::kWarning);
-    if (!message_.empty()) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
+    widgets::notice(c, notice_, area);
 }
 
 }  // namespace roro

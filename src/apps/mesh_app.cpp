@@ -16,7 +16,6 @@
 namespace roro {
 
 namespace {
-constexpr uint32_t kMessageMs = 4000;
 }
 
 void MeshApp::onEnter() {
@@ -39,8 +38,7 @@ void MeshApp::open(View v) {
 }
 
 void MeshApp::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
     requestRedraw();
 }
 
@@ -277,9 +275,7 @@ bool MeshApp::onAddKey(const KeyEvent& e) {
 }
 
 void MeshApp::update(uint32_t nowMs) {
-    if (mesh_.revision() != shownRevision_ || nowMs - lastDrawMs_ >= 5000 ||
-        (!message_.empty() && nowMs - messageMs_ >= kMessageMs))
-        requestRedraw();
+    if (mesh_.revision() != shownRevision_ || nowMs - lastDrawMs_ >= 5000 || notice_.expired(nowMs)) requestRedraw();
 }
 
 void MeshApp::help(std::vector<KeyHelp>& out) const {
@@ -363,14 +359,10 @@ void MeshApp::draw(Canvas& c) {
             break;
     }
     const auto& area = theme::kContent;
-    if (!message_.empty() && nowMs() - messageMs_ < kMessageMs) {
-        c.setFont(&fonts::small);
-        c.setTextColor(theme::kWarning);
-        // Above the line being written, where there is one, not over it.
-        int y = view_ == View::Messages ? area.y + area.h - (theme::kLineHeight + 4) - 10 : area.y + area.h - 9;
-        if (view_ == View::Messages) c.fillRect(0, y - 1, area.w, 10, theme::kBackground);
-        c.drawString(message_.c_str(), 4, y);
-    }
+    // Above the line being written, where there is one, not over it.
+    theme::Rect foot = area;
+    if (view_ == View::Messages) foot.h -= theme::kLineHeight + 4 + 1;
+    widgets::notice(c, notice_, foot);
     if (ask_.isAbout(Ask::Advert)) {
         widgets::dialog(c, "Advertise", "Tell the whole mesh about this device? Every repeater in range passes it on.",
                         ask_.dialog());

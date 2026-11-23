@@ -17,7 +17,6 @@
 namespace roro {
 
 namespace {
-constexpr uint32_t kMessageMs = 4000;
 }
 
 void LoraScannerApp::onEnter() {
@@ -51,8 +50,7 @@ void LoraScannerApp::showSweep(bool on) {
 lora::Protocol LoraScannerApp::protocol() const { return lora::protocolOf(radio_.config().syncWord); }
 
 void LoraScannerApp::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
     requestRedraw();
 }
 
@@ -161,9 +159,7 @@ void LoraScannerApp::update(uint32_t nowMs) {
         if (radio_.sweeps() != shownSweep_) requestRedraw();
         return;
     }
-    if (radio_.received() != shownSeq_ || nowMs - lastDrawMs_ >= 1000 ||
-        (!message_.empty() && nowMs - messageMs_ >= kMessageMs))
-        requestRedraw();
+    if (radio_.received() != shownSeq_ || nowMs - lastDrawMs_ >= 1000 || notice_.expired(nowMs)) requestRedraw();
 }
 
 void LoraScannerApp::help(std::vector<KeyHelp>& out) const {
@@ -251,11 +247,7 @@ void LoraScannerApp::drawPackets(Canvas& c) {
         });
     }
 
-    // Footer: a message for a few seconds, or the keys.
-    c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
-    c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
-    if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
+    widgets::notice(c, notice_, area);  // the footer: a message for a few seconds
 }
 
 void LoraScannerApp::drawDetails(Canvas& c) {

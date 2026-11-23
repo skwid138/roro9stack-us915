@@ -103,7 +103,6 @@ class NoteEditor::Card : public notes::NoteCard {
 };
 
 namespace {
-constexpr uint32_t kMessageMs = 4000;
 
 // One block the size of the window, and something left: without it, nothing is opened. Free
 // memory in total isn't the measure: with IRC connected the largest free block is about 31 KB.
@@ -128,8 +127,7 @@ bool readWhole(const std::string& path, std::string& into, size_t limit) {
 }  // namespace
 
 void NoteEditor::say(const std::string& text) {
-    message_ = text;
-    messageMs_ = nowMs();
+    notice_.say(text, nowMs());
     redraw_ = true;
 }
 
@@ -170,7 +168,7 @@ std::string NoteEditor::open(const std::string& path) {
     hold_ = files::inUse().hold(path_);  // open here: not deleted or replaced from elsewhere
     folder_ = files::parentOf(path);
     problem_.clear();
-    message_.clear();
+    notice_.clear();
     givenUp_ = false;
     lastKeyMs_ = nowMs();
     if (!told.empty()) say(told);
@@ -189,7 +187,7 @@ std::string NoteEditor::openNew(const std::string& folder) {
     path_.clear();
     folder_ = folder;
     problem_.clear();
-    message_.clear();
+    notice_.clear();
     givenUp_ = false;
     lastKeyMs_ = nowMs();
     return "";
@@ -364,10 +362,7 @@ bool NoteEditor::update(uint32_t) {
     if (dirty() && !ask_.open() && now - lastTryMs_ >= kSaveAfterMs &&
         (now - lastKeyMs_ >= kSaveAfterMs || power_.screen() == ScreenState::Off))
         save(false);
-    if (!message_.empty() && now - messageMs_ >= kMessageMs) {
-        message_.clear();
-        redraw_ = true;
-    }
+    if (notice_.expired(now)) redraw_ = true;
     bool r = redraw_;
     redraw_ = false;
     return r;
@@ -402,10 +397,7 @@ void NoteEditor::draw(Canvas& c) {
         c.fillRect(area.w - 2, top + (h - barH) * doc_->percent() / 100, 2, barH, theme::kMuted);
     }
 
-    c.setFont(&fonts::small);
-    bool showMessage = !message_.empty() && nowMs() - messageMs_ < kMessageMs;
-    c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
-    if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
+    widgets::notice(c, notice_, area);
 
     if (ask_.isAbout(Ask::Recover))
         widgets::dialog(c, "Unsaved copy", "A save of this note was cut short. Its copy has " + formatBytes(recovered_.size()) + ", the note " +

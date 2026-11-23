@@ -75,14 +75,12 @@ void GeminiApp::showMessage(const std::string& url, const std::string& gemtext) 
 void GeminiApp::navigate(const std::string& target, bool remember, bool preferSaved) {
     bool local = target == kStartUrl || target.rfind("file://", 0) == 0;
     if (!isGemini(target) && !local) {
-        status_ = "Not Gemini: " + target;
-        statusMs_ = nowMs();
+        status_.say("Not Gemini: " + target, nowMs());
         requestRedraw();
         return;
     }
     if (!gemini_.fetch(target, preferSaved)) {
-        status_ = "Busy: try again in a moment";
-        statusMs_ = nowMs();
+        status_.say("Busy: try again in a moment", nowMs());
         return;
     }
     if (remember && !page_.url.empty()) {
@@ -133,8 +131,7 @@ void GeminiApp::requestWindow(size_t firstLine) {
     if (windowLoading_ || !gemini_.loadWindow(page_, firstLine)) return;
     windowLoading_ = true;
     keepLine_ = static_cast<long>(topLine());
-    status_ = "Reading from the card...";
-    statusMs_ = nowMs();
+    status_.say("Reading from the card...", nowMs());
 }
 
 // A new window of the same page: same URL, history and position, other lines.
@@ -194,21 +191,16 @@ void GeminiApp::update(uint32_t nowMs) {
         }
         requestRedraw();
     }
-    // Signed: statusMs_ may be a few ms ahead of this pass's nowMs (set by a key handled after it).
     std::string message;
     if (gemini_.takeMessage(message)) {
-        status_ = message;
-        statusMs_ = roro::nowMs();
+        status_.say(message, roro::nowMs());
         if (!reopen_.empty()) {  // a refreshed Saved Page: show the new copy
             navigate(reopen_, false);
             reopen_.clear();
         } else if (message == "Deleted") navigate(kStartUrl, false);
         requestRedraw();
     }
-    if (!status_.empty() && static_cast<int32_t>(nowMs - statusMs_) > 4000) {
-        status_.clear();
-        requestRedraw();
-    }
+    if (status_.expired(nowMs)) requestRedraw();
 }
 
 int GeminiApp::rowsOnScreen() const { return (theme::kContent.h - kUrlBar) / theme::kLineHeight; }
@@ -393,11 +385,10 @@ bool GeminiApp::onKey(const KeyEvent& e) {
                     if (isGemini(page_.base())) gemini_.addBookmark(page_.base(), titleOf());
                     break;
                 case 's':  // Q82, Q73
-                    if (isSaved()) status_ = "Already saved: it can be refreshed";
-                    else if (!isGemini(page_.url)) status_ = "Only Gemini pages can be saved";
+                    if (isSaved()) status_.say("Already saved: it can be refreshed", nowMs());
+                    else if (!isGemini(page_.url)) status_.say("Only Gemini pages can be saved", nowMs());
                     else if (page_.header.mimeType().rfind("text/", 0) == 0) gemini_.save(page_.url);
                     else gemini_.download(page_.url);
-                    statusMs_ = nowMs();
                     break;
                 case 'S': {  // Q83: this page and the gemtext it links to on the same capsule
                     Url here;
@@ -446,10 +437,10 @@ void GeminiApp::draw(Canvas& c) {
     c.setFont(&fonts::small);
     c.setTextDatum(top_left);
     std::string bar = loading_ ? "Loading " + loadingUrl_
-                      : !status_.empty() ? status_
+                      : status_.shown() ? status_.text()
                       : isSaved() ? "saved " + page_.savedOn + ": " + page_.savedFrom
                                   : page_.url;
-    c.setTextColor(loading_ || !status_.empty() ? theme::kWarning : theme::kMuted);
+    c.setTextColor(loading_ || status_.shown() ? theme::kWarning : theme::kMuted);
     c.drawString(displayText(bar).substr(0, 47).c_str(), kMargin, area.y + 1);
 
     int rows = rowsOnScreen(), y0 = area.y + kUrlBar;

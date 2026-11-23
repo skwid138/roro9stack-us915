@@ -168,6 +168,17 @@ void dialog(Canvas& c, const std::string& title, const std::string& message, con
     }
 }
 
+bool notice(Canvas& c, const Notice& n, theme::Rect area) {
+    if (!n.shown()) return false;
+    int bottom = area.y + area.h;
+    c.setFont(&fonts::small);
+    c.fillRect(area.x, bottom - 10, area.w, 10, kBackground);
+    c.setTextColor(kWarning);
+    c.setTextDatum(top_left);
+    c.drawString(n.text().c_str(), area.x + 4, bottom - 9);
+    return true;
+}
+
 void toast(Canvas& c, const Toast& t) {
     uint16_t color = t.level == NotificationLevel::Warning   ? kWarning
                      : t.level == NotificationLevel::Message || t.level == NotificationLevel::Quiet ? kMessage
