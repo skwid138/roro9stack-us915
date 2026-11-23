@@ -8,6 +8,7 @@
 
 #include "platform/console.h"
 #include "event_bus.h"
+#include "fetch_rules.h"
 #include "gemini_response.h"
 #include "key_value_store.h"
 #include "services/clock_service.h"
@@ -58,11 +59,12 @@ struct GeminiPage {
 // Certificates are trusted on first use, per host and port (Q71).
 class GeminiService {
    public:
-    static constexpr size_t kMaxBody = 64 * 1024;        // Q74
-    static constexpr size_t kStartFloor = 55 * 1024;     // Q86: no fetch below this
-    static constexpr size_t kSteadyFloor = 40 * 1024;    // Q86: what must be left once the page is in
-    static constexpr size_t kTransientFloor = 20 * 1024; // Q86: while the TLS connection is open
-    static constexpr int kMaxRedirects = 5;              // Q72
+    // The rules (Q72, Q74, Q86) are lib/gemini/src/fetch_rules.h's.
+    static constexpr size_t kMaxBody = gemini::kMaxBody;
+    static constexpr size_t kStartFloor = gemini::kStartFloor;
+    static constexpr size_t kSteadyFloor = gemini::kSteadyFloor;
+    static constexpr size_t kTransientFloor = gemini::kTransientFloor;
+    static constexpr int kMaxRedirects = gemini::kMaxRedirects;
     static constexpr size_t kMaxOnCard = 1024 * 1024;    // a text page larger than this is cut
     static constexpr int kMaxLinkedPages = 30;           // Q83
     static constexpr size_t kIndexEvery = 64;            // lines between lineIndex entries
@@ -70,7 +72,7 @@ class GeminiService {
     // What a page costs per line on top of its text: TextBuffer's index (8) and the App's tables
     // (type, first row, links: about 8). Counting only the first left the steady floor 1.5 to 3 KB
     // short on a windowed page (found in M3).
-    static constexpr size_t kBytesPerLine = 16;
+    static constexpr size_t kBytesPerLine = gemini::kBytesPerLine;
     static constexpr const char* kBookmarks = "/gemini/bookmarks.gmi";
     static constexpr const char* kStartUrl = "about:start";
 
@@ -121,7 +123,9 @@ class GeminiService {
     std::string savedFrom(const std::string& path);
     void composeStart(GeminiPage& page);
     std::string saveCached(const std::string& url);  // "" or what went wrong
-    const char* cacheOf(const std::string& url) const;  // the cache file holding url's body, or nullptr
+    // The cache file holding `url`'s body, or -1: `url` as fetched, or as asked for before its redirects.
+    int slotOf(const std::string& url) const;
+    const char* cacheOf(const std::string& url) const;  // its path, or nullptr
     void finishWithMessage(const std::string& text);
     void notify(const std::string& text);
     void report(const GeminiPage& page, size_t heapBefore, size_t heapLowest);
@@ -139,7 +143,9 @@ class GeminiService {
     bool preferSaved_ = false;
     GeminiPage result_;
     std::string message_;
-    std::string slotUrl_[3];  // the URL whose body each cache file holds
+    std::string slotUrl_[3];      // the URL whose body each cache file holds (the last of its redirects)
+    std::string slotAsked_[3];    // the URL asked for, which redirected there
+    std::string slotCutWhy_[3];   // why its body is cut short, "" if it is whole: it isn't saved as a whole
     int nextDisplay_ = 0;
     size_t windowLine_ = 0, windowReleasing_ = 0;
     GeminiPage windowPage_;
