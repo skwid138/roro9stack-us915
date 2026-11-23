@@ -11,7 +11,8 @@ namespace {
 enum class Kind : uint8_t { Bool, Int, String };
 
 struct Definition {
-    const char* key;
+    Setting setting;  // which one: its place in the table must be its place in the enum (checked below)
+    const char* key;  // in NVS: never renamed, or devices lose it (test_settings pins every one)
     Kind kind;
     int32_t defaultInt;
     const char* defaultString;
@@ -19,55 +20,62 @@ struct Definition {
     int32_t max;  // for strings: max length in bytes
 };
 
-// Order must match the Setting enum.
-const Definition kDefinitions[] = {
-    {"setup_done", Kind::Bool, 0, nullptr, 0, 1},
-    {"long_name", Kind::String, 0, "", 1, 39},
-    {"short_name", Kind::String, 0, "", 1, 4},
-    {"region", Kind::String, 0, "EU868", 1, 8},
-    {"region_ok", Kind::Bool, 0, nullptr, 0, 1},
-    {"timezone", Kind::String, 0, "CET-1CEST,M3.5.0,M10.5.0/3", 1, 63},
-    {"brightness", Kind::Int, 60, nullptr, 10, 100},
-    {"dim_s", Kind::Int, 30, nullptr, 5, 600},
-    {"off_s", Kind::Int, 60, nullptr, 10, 3600},
-    {"sound", Kind::Bool, 1, nullptr, 0, 1},
-    {"probe_mac_raw", Kind::Bool, 1, nullptr, 0, 1},
-    {"wifi_on", Kind::Bool, 1, nullptr, 0, 1},
-    {"gnss_on", Kind::Bool, 1, nullptr, 0, 1},
-    {"coord_dms", Kind::Bool, 0, nullptr, 0, 1},
-    {"lora_preset", Kind::Int, 7, nullptr, 0, 7},  // MeshCore, after the 7 Meshtastic ones
-    {"dns1", Kind::String, 0, "9.9.9.9", 7, 15},  // Quad9
-    {"dns2", Kind::String, 0, "1.1.1.1", 0, 15},  // Cloudflare
-    {"dns_always", Kind::Bool, 0, nullptr, 0, 1},
-    {"ntp1", Kind::String, 0, "pool.ntp.org", 1, 63},
-    {"ntp2", Kind::String, 0, "time.cloudflare.com", 0, 63},
-    {"gnss_quiet", Kind::Bool, 0, nullptr, 0, 1},  // off: GNSS stays on, as decided in M2 (Q58)
-    {"check_updates", Kind::Bool, 1, nullptr, 0, 1},  // on: it only looks, and says so (R1, Q165)
-    {"debug_on", Kind::Bool, 0, nullptr, 0, 1},  // off: nothing listens until the owner says so (Q189)
-    {"debug_token", Kind::String, 0, "", 0, 64},  // empty, or a valid token
-    {"help_told", Kind::Bool, 0, nullptr, 0, 1},
-    {"vpn_config", Kind::String, 0, "", 0, 900},  // empty, or a .conf that parses
-    {"vpn_auto", Kind::Bool, 0, nullptr, 0, 1},
-    {"ssh_hosts", Kind::String, 0, "", 0, 800},
-    {"ssh_known", Kind::String, 0, "", 0, 2400},
-    {"ssh_key", Kind::String, 0, "", 0, 800},
-    {"ssh_public", Kind::String, 0, "", 0, 200},
-    {"ssh_font", Kind::Int, 1, nullptr, 0, 4},
-    {"launcher_list", Kind::Bool, 0, nullptr, 0, 1},  // off: the grid
-    {"theme", Kind::Int, 0, nullptr, 0, 6},  // roro9stack's own; ui::kThemeCount of them
-    {"theme_light", Kind::Bool, 0, nullptr, 0, 1},
-    {"auto_install", Kind::Bool, 0, nullptr, 0, 1},  // off: what runs here changes only when someone says so
-    {"mesh_on", Kind::Bool, 1, nullptr, 0, 1},  // on: it only listens (M4, Q290)
-    {"mesh_channels", Kind::String, 0, "", 0, 480},  // checked by the Mesh Service; 7 private channels with long names fit
-    {"mesh_sound", Kind::Bool, 0, nullptr, 0, 1},  // off: a channel can be busy (Q301)
-    {"mesh_send", Kind::Bool, 0, nullptr, 0, 1},  // off: nothing transmits until the owner says so (Q316)
-    {"mesh_key", Kind::String, 0, "", 0, 192},  // empty until the mesh first sends; checked by the Mesh Service
-    {"mesh_pos", Kind::Int, 0, nullptr, 0, 2},  // nowhere (Q307)
-    {"ble_on", Kind::Bool, 0, nullptr, 0, 1},  // off (Q322); src/platform/ble_link.cpp reads it under this name before setup()
-    {"mesh_rooms", Kind::String, 0, "", 0, 400},  // 12 rooms (Q341); checked by mesh_rooms.h
+// In the Setting enum's order; each row says which it is, and the build checks it (architecture review #7:
+// a row moved in one list and not the other compiled, and gave a setting another's default).
+constexpr Definition kDefinitions[] = {
+    {Setting::SetupDone, "setup_done", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::LongName, "long_name", Kind::String, 0, "", 1, 39},
+    {Setting::ShortName, "short_name", Kind::String, 0, "", 1, 4},
+    {Setting::Region, "region", Kind::String, 0, "EU868", 1, 8},
+    {Setting::RegionConfirmed, "region_ok", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::Timezone, "timezone", Kind::String, 0, "CET-1CEST,M3.5.0,M10.5.0/3", 1, 63},
+    {Setting::Brightness, "brightness", Kind::Int, 60, nullptr, 10, 100},
+    {Setting::DimTimeoutS, "dim_s", Kind::Int, 30, nullptr, 5, 600},
+    {Setting::OffTimeoutS, "off_s", Kind::Int, 60, nullptr, 10, 3600},
+    {Setting::Sound, "sound", Kind::Bool, 1, nullptr, 0, 1},
+    {Setting::ProbeMacRaw, "probe_mac_raw", Kind::Bool, 1, nullptr, 0, 1},
+    {Setting::WifiEnabled, "wifi_on", Kind::Bool, 1, nullptr, 0, 1},
+    {Setting::GnssEnabled, "gnss_on", Kind::Bool, 1, nullptr, 0, 1},
+    {Setting::CoordinatesDms, "coord_dms", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::LoraPreset, "lora_preset", Kind::Int, 7, nullptr, 0, 7},  // MeshCore, after the 7 Meshtastic ones
+    {Setting::Dns1, "dns1", Kind::String, 0, "9.9.9.9", 7, 15},  // Quad9
+    {Setting::Dns2, "dns2", Kind::String, 0, "1.1.1.1", 0, 15},  // Cloudflare
+    {Setting::DnsAlways, "dns_always", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::Ntp1, "ntp1", Kind::String, 0, "pool.ntp.org", 1, 63},
+    {Setting::Ntp2, "ntp2", Kind::String, 0, "time.cloudflare.com", 0, 63},
+    {Setting::GnssQuietForLora, "gnss_quiet", Kind::Bool, 0, nullptr, 0, 1},  // off: GNSS stays on, as decided in M2 (Q58)
+    {Setting::CheckUpdates, "check_updates", Kind::Bool, 1, nullptr, 0, 1},  // on: it only looks, and says so (R1, Q165)
+    {Setting::DebugConsole, "debug_on", Kind::Bool, 0, nullptr, 0, 1},  // off: nothing listens until the owner says so (Q189)
+    {Setting::DebugToken, "debug_token", Kind::String, 0, "", 0, 64},  // empty, or a valid token
+    {Setting::HelpTold, "help_told", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::VpnConfig, "vpn_config", Kind::String, 0, "", 0, 900},  // empty, or a .conf that parses
+    {Setting::VpnAuto, "vpn_auto", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::SshHosts, "ssh_hosts", Kind::String, 0, "", 0, 800},
+    {Setting::SshKnown, "ssh_known", Kind::String, 0, "", 0, 2400},
+    {Setting::SshKey, "ssh_key", Kind::String, 0, "", 0, 800},
+    {Setting::SshPublic, "ssh_public", Kind::String, 0, "", 0, 200},
+    {Setting::SshFont, "ssh_font", Kind::Int, 1, nullptr, 0, 4},
+    {Setting::LauncherList, "launcher_list", Kind::Bool, 0, nullptr, 0, 1},  // off: the grid
+    {Setting::Theme, "theme", Kind::Int, 0, nullptr, 0, 6},  // roro9stack's own; ui::kThemeCount of them
+    {Setting::ThemeLight, "theme_light", Kind::Bool, 0, nullptr, 0, 1},
+    {Setting::InstallUpdates, "auto_install", Kind::Bool, 0, nullptr, 0, 1},  // off: what runs here changes only when someone says so
+    {Setting::MeshEnabled, "mesh_on", Kind::Bool, 1, nullptr, 0, 1},  // on: it only listens (M4, Q290)
+    {Setting::MeshChannels, "mesh_channels", Kind::String, 0, "", 0, 480},  // checked by the Mesh Service; 7 private channels with long names fit
+    {Setting::MeshSound, "mesh_sound", Kind::Bool, 0, nullptr, 0, 1},  // off: a channel can be busy (Q301)
+    {Setting::MeshSend, "mesh_send", Kind::Bool, 0, nullptr, 0, 1},  // off: nothing transmits until the owner says so (Q316)
+    {Setting::MeshKey, "mesh_key", Kind::String, 0, "", 0, 192},  // empty until the mesh first sends; checked by the Mesh Service
+    {Setting::MeshPosition, "mesh_pos", Kind::Int, 0, nullptr, 0, 2},  // nowhere (Q307)
+    {Setting::Bluetooth, "ble_on", Kind::Bool, 0, nullptr, 0, 1},  // off (Q322); src/platform/ble_link.cpp reads it before setup(), by Settings::key()
+    {Setting::MeshRooms, "mesh_rooms", Kind::String, 0, "", 0, 400},  // 12 rooms (Q341); checked by mesh_rooms.h
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");
+constexpr bool inEnumOrder() {
+    for (size_t i = 0; i < static_cast<size_t>(Setting::Count); i++)
+        if (kDefinitions[i].setting != static_cast<Setting>(i)) return false;
+    return true;
+}
+static_assert(inEnumOrder(), "kDefinitions must be in the Setting enum's order: a row is out of place");
 
 const char* const kKnownRegions[] = {"EU868"};
 
@@ -173,6 +181,15 @@ bool Settings::setString(Setting s, const std::string& value) {
     changed(s);
     return true;
 }
+
+bool Settings::setStrings(std::initializer_list<std::pair<Setting, std::string>> values) {
+    for (const auto& v : values)
+        if (!validString(v.first, v.second)) return false;
+    for (const auto& v : values) setString(v.first, v.second);
+    return true;
+}
+
+int32_t Settings::maxLength(Setting s) { return def(s).kind == Kind::String ? def(s).max : 0; }
 
 void Settings::changed(Setting s) {
     bus_.publish(Event::withText(EventType::SettingChanged, key(s), static_cast<int32_t>(s)));

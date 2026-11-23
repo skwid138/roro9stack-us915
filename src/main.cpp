@@ -1608,9 +1608,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
             size_t space = args.find(' ');
             std::string first = args.substr(0, space), second = space == std::string::npos ? "" : args.substr(space + 1);
             Setting a = dns ? Setting::Dns1 : Setting::Ntp1, b = dns ? Setting::Dns2 : Setting::Ntp2;
-            std::string oldFirst = settings.getString(a);
-            // Both or neither: a refused second entry leaves the first as it was.
-            bool ok = settings.setString(a, first) && (settings.setString(b, second) || (settings.setString(a, oldFirst), false));
+            bool ok = settings.setStrings({{a, first}, {b, second}});  // both or neither
             if (!ok) console.printf("wifi %s: %s\n", dns ? "dns" : "ntp", dns ? "an IPv4 address, then a second one if you like" : "a host name or an IPv4 address, then a second one if you like");
             else {
                 console.printf("wifi %s: %s %s\n", dns ? "dns" : "ntp", first.c_str(), second.c_str());

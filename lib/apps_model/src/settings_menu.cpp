@@ -250,7 +250,7 @@ void SettingsMenu::adjust(int i, int direction) {
 }
 
 int SettingsMenu::maxBytes(int i) const {
-    return row(i) == Row::ShortName ? 4 : row(i) == Row::LongName ? 39 : 0;
+    return row(i) == Row::ShortName ? Settings::maxLength(Setting::ShortName) : row(i) == Row::LongName ? Settings::maxLength(Setting::LongName) : 0;  // the table's limits
 }
 
 std::string SettingsMenu::setText(int i, const std::string& text) {

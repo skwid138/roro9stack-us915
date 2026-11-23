@@ -1,4 +1,5 @@
 #include "platform/ble_link.h"
+#include "settings.h"
 
 #include <esp_bt.h>
 #include <esp_random.h>
@@ -215,7 +216,7 @@ bool BleLink::wanted() {
     nvs_handle_t h;
     int32_t on = 0;
     if (nvs_open("roro", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_i32(h, "ble_on", &on);
+        nvs_get_i32(h, Settings::key(Setting::Bluetooth), &on);  // Settings isn't loaded yet: its key, read here
         nvs_close(h);
     }
     return on == 1;

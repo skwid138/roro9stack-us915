@@ -322,6 +322,29 @@ void test_dim_30_off_60_dim_30_reaches_30_60_from_every_pair() {
 // Values are stored under these keys, and kDefinitions is matched to the enum by position: a row
 // moved or missing in one of the two lists would read another setting's stored value. Every key, in
 // enum order; a new Setting adds its key here. src/platform/ble_link.cpp reads "ble_on" itself.
+// Both or neither (review #7): a refused second server leaves the first as it was, and nothing is written.
+void test_several_strings_are_set_together_or_not_at_all() {
+    MemoryStore store;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_FALSE(s.setStrings({{Setting::Dns1, "8.8.8.8"}, {Setting::Dns2, "not an address"}}));
+    TEST_ASSERT_EQUAL_STRING("9.9.9.9", s.getString(Setting::Dns1).c_str());
+    TEST_ASSERT_EQUAL_STRING("1.1.1.1", s.getString(Setting::Dns2).c_str());
+    TEST_ASSERT_TRUE(s.setStrings({{Setting::Dns1, "8.8.8.8"}, {Setting::Dns2, "8.8.4.4"}}));
+    TEST_ASSERT_EQUAL_STRING("8.8.8.8", s.getString(Setting::Dns1).c_str());
+    TEST_ASSERT_EQUAL_STRING("8.8.4.4", s.getString(Setting::Dns2).c_str());
+    Settings again(store, bus);
+    again.load();
+    TEST_ASSERT_EQUAL_STRING("8.8.4.4", again.getString(Setting::Dns2).c_str());
+}
+
+void test_a_strings_length_comes_from_the_table() {
+    TEST_ASSERT_EQUAL(4, Settings::maxLength(Setting::ShortName));
+    TEST_ASSERT_EQUAL(39, Settings::maxLength(Setting::LongName));
+    TEST_ASSERT_EQUAL(0, Settings::maxLength(Setting::Brightness));  // not a string
+}
+
 void test_every_setting_keeps_its_storage_key() {
     const char* const keys[] = {
         "setup_done", "long_name", "short_name", "region", "region_ok", "timezone", "brightness",
@@ -366,5 +389,7 @@ int main() {
     RUN_TEST(test_a_stored_pair_out_of_order_keeps_screen_off_when_it_can);
     RUN_TEST(test_dim_30_off_60_dim_30_reaches_30_60_from_every_pair);
     RUN_TEST(test_every_setting_keeps_its_storage_key);
+    RUN_TEST(test_several_strings_are_set_together_or_not_at_all);
+    RUN_TEST(test_a_strings_length_comes_from_the_table);
     return UNITY_END();
 }
