@@ -252,6 +252,26 @@ File File::openNextFile() {
     return File();
 }
 
+Walk forEachEntry(const std::string& folder, size_t limit, const std::function<bool(File& entry)>& each) {
+    Walk w;
+    File dir = open(folder.c_str());
+    if (!dir || !dir.isDirectory()) return w;
+    w.opened = true;
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        if (w.seen >= limit) {
+            w.cut = true;
+            f.close();
+            break;
+        }
+        w.seen++;
+        bool more = each(f);
+        f.close();
+        if (!more) break;
+    }
+    dir.close();
+    return w;
+}
+
 File open(const char* path, const char* mode, bool createFolders) {
     if (!card_ || !path) return File();
     auto impl = std::make_shared<File::Impl>();

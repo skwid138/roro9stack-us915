@@ -11,6 +11,7 @@ std::string PartFile::begin() {
     for (size_t slash = path_.find('/', 1); slash != std::string::npos; slash = path_.find('/', slash + 1))
         if (!card_.makeFolder(path_.substr(0, slash))) return "the card refused the folder " + path_.substr(0, slash);
     if (!card_.create(partPath())) return "the card refused " + partPath();
+    hold_ = inUse().hold(partPath());
     written_ = readBack_ = 0;
     readFailed_ = checked_ = false;
     sha_ = Sha256();
@@ -71,10 +72,12 @@ std::string PartFile::place() {
     if (!checked_) return "not checked";
     if (card_.exists(path_)) card_.remove(path_);
     if (!card_.rename(partPath(), path_)) return "the card refused the name: the checked copy is " + partPath();
+    hold_.release();
     return "";
 }
 
 void PartFile::abandon() {
+    hold_.release();
     if (!checked_) card_.remove(partPath());
 }
 

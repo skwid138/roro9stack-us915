@@ -5,6 +5,7 @@
 #include <string>
 
 #include "card_port.h"
+#include "in_use.h"
 #include "sha256.h"
 
 namespace roro::files {
@@ -13,7 +14,7 @@ namespace roro::files {
 // Console, Web Share's upload and scp each did it with its own rules. Written to <path>.part, read back from
 // the card (its size, and its SHA-256 when the sender gave one), and only then put in <path>'s place.
 //
-//   begin()  room for it (its size and 64 KB), the folders above it, an empty .part
+//   begin()  room for it (its size and 64 KB), the folders above it, an empty .part, held in use (InUse)
 //   append() each piece, tried up to three times; a failed try is cut back to what was there before, so
 //            a write that half happened never leaves stray bytes; and if the card lost earlier bytes, it
 //            gives up rather than fill the gap (M3: 3 KB came back as zeros)
@@ -62,6 +63,7 @@ class PartFile {
     uint32_t written_ = 0, readBack_ = 0;
     bool readFailed_ = false, checked_ = false, lost_ = false;
     Sha256 sha_;
+    InUse::Hold hold_;  // the .part, in use from begin() until placed or abandoned
     uint8_t digest_[32] = {};
     uint8_t buf_[512];  // the read-back's: not on the storage task's stack, which has little to spare
 };

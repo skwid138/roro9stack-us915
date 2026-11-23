@@ -246,11 +246,14 @@ void StorageService::writePending() {
 }
 
 namespace {
-void walk(File dir, std::vector<StoredFile>& out) {
-    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-        if (f.isDirectory()) walk(f, out);
+// Clean-up's list: at most kMaxListed files a category (each costs its path in RAM, kept by the page too).
+constexpr size_t kMaxListed = 1000;
+void walk(const std::string& folder, std::vector<StoredFile>& out) {
+    card::forEachEntry(folder, kMaxListed, [&](File& f) {
+        if (f.isDirectory()) walk(f.path(), out);
         else out.push_back({f.path(), f.size()});
-    }
+        return out.size() < kMaxListed;
+    });
 }
 }  // namespace
 
@@ -258,10 +261,7 @@ void StorageService::list() {
     std::vector<std::vector<StoredFile>> result;
     for (auto& category : kCleanupCategories) {
         std::vector<StoredFile> files;
-        if (mounted_) {
-            File dir = card::open(category.folder);
-            if (dir && dir.isDirectory()) walk(dir, files);
-        }
+        if (mounted_) walk(category.folder, files);
         result.push_back(std::move(files));
     }
     lock();

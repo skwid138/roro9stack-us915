@@ -92,23 +92,18 @@ esp_err_t list(httpd_req_t* req) {
     std::string json, why;
     bool ran = share.storage().runAndWait([&]() {
         File dir = card::open(path.c_str());
-        if (!dir || !dir.isDirectory()) {
+        bool folder = dir && dir.isDirectory();
+        if (dir) dir.close();
+        if (!folder) {
             why = "No such folder";
             return;
         }
         files::ShareListing listing(path);
-        bool more = false;
-        for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-            if (listing.count() >= kMaxListed) {
-                more = true;
-                f.close();
-                break;
-            }
+        card::Walk w = card::forEachEntry(path, kMaxListed, [&](File& f) {
             listing.add(f.name(), static_cast<uint32_t>(f.size()), f.isDirectory(), static_cast<int64_t>(f.getLastWrite()));
-            f.close();
-        }
-        dir.close();
-        json = listing.json(more);
+            return true;
+        });
+        json = listing.json(w.cut);
     });
     if (!ran) return noCard(req);
     if (!why.empty()) return reply(req, "404 Not Found", why);

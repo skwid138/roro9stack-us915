@@ -1,5 +1,6 @@
 #pragma once
 
+#include "in_use.h"
 #include "platform/out.h"
 
 #include <string>
@@ -81,6 +82,7 @@ class GnssService : public Service {
     uint32_t openedMs_ = 0, lastLineMs_ = 0, firstFixMs_ = 0, clockSetMs_ = 0;
     gnss::FixType lastFix_ = gnss::FixType::None;
     std::string trackPath_;
+    files::InUse::Hold trackHold_;
     int trackPoints_ = 0;
     uint32_t trackStartMs_ = 0;
     gnss::TrackRule trackRule_;

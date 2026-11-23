@@ -330,18 +330,15 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
     // The private conversations most recently written to, as many as are kept in RAM; each named by the
     // node on the card whose key starts as its file's name.
     std::vector<std::pair<time_t, std::string>> files;
-    File dir = loaded.directToo ? card::open(kFolder) : File();
-    if (dir && dir.isDirectory()) {
-        for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
+    if (loaded.directToo)
+        card::forEachEntry(kFolder, 500, [&](File& e) {  // more than the nodes kept: the newest are what's wanted
             std::string name = e.name();
             size_t slash = name.rfind('/');
             if (slash != std::string::npos) name = name.substr(slash + 1);
             if (name.size() == 15 && name.rfind("dm-", 0) == 0 && name.substr(11) == ".log")
                 files.emplace_back(e.getLastWrite(), name);
-            e.close();
-        }
-    }
-    if (dir) dir.close();
+            return true;
+        });
     std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     if (files.size() > mesh::DirectHistory::kThreads) files.resize(mesh::DirectHistory::kThreads);
     for (const auto& file : files) {

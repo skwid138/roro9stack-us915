@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <functional>
 #include <string>
 
 #include "platform/out.h"
@@ -93,6 +94,16 @@ inline bool remove(const std::string& p) { return remove(p.c_str()); }
 inline bool mkdir(const std::string& p) { return mkdir(p.c_str()); }
 inline bool rmdir(const std::string& p) { return rmdir(p.c_str()); }
 inline bool rename(const std::string& a, const std::string& b) { return rename(a.c_str(), b.c_str()); }
+
+// A folder's entries, at most `limit` of them; `each` stops the walk early by returning false. Every folder read
+// on the card goes through here with a limit of its own (architecture review #8: 14 loops, five without one,
+// and a folder of thousands of files held the storage task for seconds). Each entry is closed after `each`.
+struct Walk {
+    bool opened = false;  // the folder was there, and a folder
+    size_t seen = 0;      // entries given to `each`
+    bool cut = false;     // the limit was reached with entries left
+};
+Walk forEachEntry(const std::string& folder, size_t limit, const std::function<bool(File& entry)>& each);
 
 }  // namespace roro::card
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "in_use.h"
 #include <string>
 
 #include "event_bus.h"
@@ -35,6 +36,7 @@ class LoraCaptureService : public Service {
     ClockService& clock_;
     EventBus& bus_;
     std::string path_;
+    files::InUse::Hold hold_;
     uint32_t written_ = 0;  // the radio's seq last written
     uint32_t packets_ = 0;
     int64_t startUtc_ = 0;  // the Clock and millis() when it started: packet times follow from both
