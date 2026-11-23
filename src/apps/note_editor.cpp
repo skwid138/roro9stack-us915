@@ -297,10 +297,17 @@ bool NoteEditor::onKey(const KeyEvent& e) {
         auto a = ask_.answer();
         if (!a) return true;
         if (a->what == Ask::Recover) {
+            // Back: neither. The note isn't opened and the copy stays, to be asked about next time (the owner,
+            // 2026-11-23). It couldn't stay with the note open: a save goes through that same .tmp file.
+            if (a->cancelled) {
+                std::string().swap(recovered_);
+                givenUp_ = true;  // nothing saved on the way out
+                return false;
+            }
             if (a->confirmed()) {
                 if (text_->setText(recovered_)) say("The unsaved copy is back");  // different from the card: saved in five seconds
                 else say("That copy is too big to edit");
-            } else {  // Back too: the owner hasn't decided otherwise (review #4)
+            } else {  // Keep the note: the copy goes
                 std::string tmp = path_ + ".tmp";
                 storage_.runJob([tmp]() { card::remove(tmp.c_str()); });
             }
