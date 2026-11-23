@@ -35,7 +35,8 @@ run_in_container() {
         "$IMAGE" "$@"
 }
 
-# The image's entrypoint sets ESP-IDF's environment up (export.sh); a CI job in that image does it once.
+# ESP-IDF's environment (export.sh) set up as the image's entrypoint does, its report shown only if it
+# fails: it would mix with what the command prints. A CI job in that image does it once.
 run_in_idf() {
     if [ -n "${RORO_NO_DOCKER:-}" ]; then
         (cd "$ROOT" && RORO_DEBUG_TOKEN="$(cat "$DEBUG_TOKEN_FILE")" "$@")
@@ -49,5 +50,6 @@ run_in_idf() {
         -v "$ROOT:/project" -w /project \
         -v roro9stack-idf-cache:/cache \
         "${DOCKER_EXTRA[@]}" \
-        "$IDF_IMAGE" "$@"
+        --entrypoint bash "$IDF_IMAGE" \
+        -c '. "$IDF_PATH/export.sh" >/tmp/export.log 2>&1 || { cat /tmp/export.log >&2; exit 1; }; exec "$@"' bash "$@"
 }
