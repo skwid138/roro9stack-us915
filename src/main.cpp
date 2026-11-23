@@ -171,7 +171,7 @@ static StatusInfo currentStatus() {
     if (radioService && radioService->sweeping()) s.radio = StatusInfo::Radio::Sweep;
     else if (radioService && radioService->listening()) {
         uint32_t last = radioService->lastPacketMs();
-        s.radio = last && nowMs() - last < 400 ? StatusInfo::Radio::Packet : StatusInfo::Radio::Listening;
+        s.radio = status::packetFlash(last, nowMs()) ? StatusInfo::Radio::Packet : StatusInfo::Radio::Listening;
     }
     s.capturing = loraCapture && loraCapture->capturing();
     s.meshUnread = meshService && meshService->totalUnread() > 0;
@@ -185,7 +185,7 @@ static StatusInfo currentStatus() {
         case WifiState::Connected: {
             s.wifi = StatusInfo::Wifi::Connected;
             int rssi = wifi->rssi();
-            s.wifiBars = rssi >= -60 ? 3 : rssi >= -70 ? 2 : rssi >= -80 ? 1 : 0;
+            s.wifiBars = status::wifiBars(rssi);
             break;
         }
         case WifiState::Monitoring: s.wifi = StatusInfo::Wifi::Monitoring; break;
