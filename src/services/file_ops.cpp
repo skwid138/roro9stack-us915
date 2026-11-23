@@ -49,23 +49,42 @@ FileOps::Status FileOps::status() const {
     return s;
 }
 
-bool FileOps::finished(Status& out) {
+bool FileOps::finished(uint32_t ticket, Status& out) {
+    if (ticket == 0) return false;
     // The storage task drops its jobs when the card goes: nothing would ever end this one.
     if (busy_ && !storage_.state().present) {
         fail("The card went away");
+        keepResult();
         busy_ = false;
-        done_ = true;
     }
-    if (!done_.exchange(false)) return false;
-    out = status();
-    out.running = false;
+    Guard g(lock_);
+    for (Kept& k : kept_)
+        if (k.ticket == ticket) {
+            out = k.status;
+            k.ticket = 0;
+            return true;
+        }
+    if (busy_ && ticket == ticket_) return false;  // still running
+    out = Status();
+    out.error = "It ended while nobody was looking: look again";
     return true;
 }
 
-void FileOps::takeListing(files::FileList& out) {
+bool FileOps::takeListing(uint32_t ticket, files::FileList& out) {
     Guard g(lock_);
+    out.clear();
+    if (ticket == 0 || ticket != listingTicket_) return false;
     out = std::move(listing_);
     listing_.clear();
+    listingTicket_ = 0;
+    return true;
+}
+
+void FileOps::keepResult() {
+    Status s = status();
+    s.running = false;
+    Guard g(lock_);
+    kept_[nextKept_++ % kept_.size()] = {ticket_, s};
 }
 
 bool FileOps::isFolder(const std::string& path, bool& exists) {
@@ -98,7 +117,9 @@ std::string FileOps::start(Op op, const std::string& path) {
     phase_ = 0;
     undo_ = false;
     cancel_ = false;
-    done_ = false;
+    if (++lastTicket_ == 0) lastTicket_ = 1;  // never 0: that's "none"
+    ticket_ = lastTicket_;
+    if (op == Op::List) listingTicket_ = lastTicket_;
     doneBytes_ = 0;
     files_ = 0;
     countBytes_ = 0;
@@ -197,9 +218,9 @@ void FileOps::finish() {
         status_.bytes = countBytes_;
         status_.ms = nowMs() - startMs_;
     }
+    keepResult();
     op_ = Op::None;
     busy_ = false;
-    done_ = true;
 }
 
 bool FileOps::enter(const std::string& path) {

@@ -94,9 +94,10 @@ void NotesApp::update(uint32_t nowMs) {
     if (wantList_ && present && wait_ == Wait::None && !ops_.busy() && ops_.list(kFolder).empty()) {
         wantList_ = false;
         wait_ = Wait::List;
+        ticket_ = ops_.ticket();
     }
     FileOps::Status s;
-    if (wait_ != Wait::None && ops_.finished(s)) {
+    if (wait_ != Wait::None && ops_.finished(ticket_, s)) {
         onFinished(s);
         requestRedraw();
     }
@@ -117,7 +118,7 @@ void NotesApp::onFinished(const FileOps::Status& s) {
     list_.clear();
     notes_.clear();
     if (s.error.empty()) {  // no /notes yet is an empty list, not an error
-        ops_.takeListing(list_);
+        if (!ops_.takeListing(ticket_, list_)) return reload(selectAfter_);  // another listing took its place meanwhile
         list_.sort(sort_);
     }
     // A save cut between its two last steps left "x.txt.tmp" and no "x.txt": the whole note, under
@@ -207,7 +208,10 @@ bool NotesApp::onKey(const KeyEvent& e) {
             std::string why = ops_.remove(target_, false);
             std::string side = target_ + ".edit";  // a long note's unsaved edits go with it (issue #47)
             if (why.empty()) storage_.runJob([side]() { card::remove(side.c_str()); });
-            if (why.empty()) wait_ = Wait::Work;
+            if (why.empty()) {
+                wait_ = Wait::Work;
+                ticket_ = ops_.ticket();
+            }
             else say(why);
         }
         return true;
@@ -233,6 +237,7 @@ bool NotesApp::onNameKey(const KeyEvent& e) {
                     std::string side = target_ + ".edit", sideTo = joinPath(kFolder, name) + ".edit";
                     storage_.runJob([side, sideTo]() { card::rename(side.c_str(), sideTo.c_str()); });
                     wait_ = Wait::Work;
+                    ticket_ = ops_.ticket();
                     selectAfter_ = name;
                 }
             }

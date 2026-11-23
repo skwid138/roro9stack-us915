@@ -572,6 +572,7 @@ static std::vector<std::string> filesInUse(const std::string& path, bool folder)
 
 // `cp`, `mv`, `rm`, `mkdir`, `du` run as the Storage App's operations do; the result prints here.
 static bool consoleFileOp = false;
+static uint32_t consoleFileTicket = 0;  // its FileOps operation
 
 // A pattern in a path (issue #67): `rm /notes/*.txt` is one `rm` for each name it matches, run one
 // after the other, each when the one before is done. 64 at most: more is refused, not started.
@@ -617,7 +618,7 @@ static void fileQueueStep() {
 
 static void fileOpsStep() {
     FileOps::Status s;
-    if (!consoleFileOp || !fileOps->finished(s)) return;
+    if (!consoleFileOp || !fileOps->finished(consoleFileTicket, s)) return;
     consoleFileOp = false;
     Console::As as(fileOpFrom);
     static const char* const kNames[] = {"", "ls", "du", "cp", "mv", "rm", "mkdir"};
@@ -767,6 +768,7 @@ static void fileCommand(const std::string& line) {
     }
     if (!why.empty()) return (void)console.printf("%s: error %s\n", command.c_str(), why.c_str());
     consoleFileOp = true;
+    consoleFileTicket = fileOps->ticket();
     fileOpFrom = console.origin();
 }
 

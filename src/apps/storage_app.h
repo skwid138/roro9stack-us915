@@ -17,6 +17,7 @@
 #include "services/file_ops.h"
 #include "services/storage_service.h"
 #include "services/web_share.h"
+#include "storage_mode.h"
 #include "ui/theme.h"
 
 namespace roro {
@@ -41,7 +42,7 @@ class StorageApp : public App {
     const char* helpTitle() const override;
 
    private:
-    enum class View { Browse, Details, Name, Viewer, Editor, Maintenance, NoMemory, Share };
+    using View = storage::View;  // lib/storage_model: and which of them is on top, layer()
     enum class Ask { Delete, Replace, Maintenance };
     enum class Wait { None, List, CountToDelete, CountForDetails, Work };  // what the running operation is for
     static constexpr int kRows = 8;
@@ -57,7 +58,9 @@ class StorageApp : public App {
     void onFinished(const FileOps::Status& s);
     bool onBrowseKey(const KeyEvent& e);
     bool onNameKey(const KeyEvent& e);
+    bool onViewerKey(const KeyEvent& e);
     void onAnswer(const Question<Ask>::Answer& answer);
+    storage::Layer layer() const;
     Item selected() const;  // empty on the Maintenance row or in an empty folder
     bool onMaintenanceRow() const { return cwd_ == "/" && rows_.selected() == static_cast<int>(list_.count()); }
     void paste(bool replace);
@@ -87,6 +90,7 @@ class StorageApp : public App {
     int selectIndex_ = 0;
 
     Wait wait_ = Wait::None;
+    uint32_t ticket_ = 0;  // the FileOps operation waited for
     uint32_t waitSinceMs_ = 0, lastDrawMs_ = 0;
     Item clip_, target_;  // the clipboard; what a dialog, the editor or the details are about
     bool cut_ = false;

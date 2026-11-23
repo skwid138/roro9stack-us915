@@ -4,6 +4,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -54,8 +55,17 @@ class FileOps {
 
     bool busy() const { return busy_; }
     Status status() const;        // while it runs
-    bool finished(Status& out);   // true once, when it has ended
-    void takeListing(files::FileList& out);  // after a List finished without error
+    // The operation last started: whoever started it keeps this, and asks for its result with it. The
+    // Storage App, the Notes App and the console share one FileOps: a result goes to its own asker only,
+    // and waits for it while another's operation runs (architecture review #4: a copy left running in
+    // Storage, then a listing in Notes, used to leave Storage waiting for good).
+    uint32_t ticket() const { return ticket_; }
+    // True once, when `ticket`'s operation has ended, with how. One whose result was lost (four others
+    // ended meanwhile, unasked) ends too, with an error saying so.
+    bool finished(uint32_t ticket, Status& out);
+    // A List's names, after it finished without error: false when that listing is gone (another one
+    // since), and `out` is left empty.
+    bool takeListing(uint32_t ticket, files::FileList& out);
 
     // For the console, which has no listing to know from: is `path` a folder? Waits for the card.
     bool isFolder(const std::string& path, bool& exists);
@@ -73,6 +83,7 @@ class FileOps {
     bool sliceDelete();
     void fail(const std::string& why);
     void finish();
+    void keepResult();  // the operation's Status, kept under its ticket
     bool enter(const std::string& path);  // push a folder onto the walk
     void closeAll();
 
@@ -81,7 +92,15 @@ class FileOps {
     mutable SemaphoreHandle_t lock_;  // status_, listing_
     Status status_;
     files::FileList listing_;
-    std::atomic<bool> busy_{false}, done_{false}, cancel_{false};
+    std::atomic<bool> busy_{false}, cancel_{false};
+    std::atomic<uint32_t> ticket_{0}, listingTicket_{0};
+    uint32_t lastTicket_ = 0;
+    struct Kept {
+        uint32_t ticket = 0;
+        Status status;
+    };
+    std::array<Kept, 4> kept_;  // the last results not yet asked for (under lock_)
+    size_t nextKept_ = 0;
     std::atomic<uint32_t> doneBytes_{0}, files_{0};
 
     // The operation in hand: only the storage task touches these while it runs.
