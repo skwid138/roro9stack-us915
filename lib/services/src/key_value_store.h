@@ -13,6 +13,7 @@ class KeyValueStore {
     virtual bool getString(const char* key, std::string& out) = 0;
     virtual void putInt(const char* key, int32_t value) = 0;
     virtual void putString(const char* key, const std::string& value) = 0;
+    virtual void remove(const char* key) = 0;  // gone, as if never written
 };
 
 }  // namespace roro

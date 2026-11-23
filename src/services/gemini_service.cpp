@@ -112,7 +112,7 @@ std::string GeminiService::pinKey(const std::string& host, int port) const {
 }
 
 void GeminiService::trust(const std::string& host, int port, const std::string& fingerprint) {
-    store_.putString(pinKey(host, port).c_str(), fingerprint);
+    gemini::setPin(store_, pinKey(host, port), fingerprint);
 }
 
 std::string GeminiService::now() const {

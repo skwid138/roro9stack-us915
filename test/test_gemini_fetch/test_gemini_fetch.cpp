@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <cstdio>
 #include <map>
 #include <string>
 
@@ -24,6 +25,7 @@ class MapStore : public KeyValueStore {
     }
     void putInt(const char*, int32_t) override {}
     void putString(const char* k, const std::string& v) override { strings[k] = v; }
+    void remove(const char* k) override { strings.erase(k); }
 };
 
 void test_the_budget_leaves_the_floor_and_a_chunk() {
@@ -71,6 +73,36 @@ void test_trust_on_first_use() {
     TEST_ASSERT_EQUAL_STRING("aa", s.strings["gm1"].c_str());  // a changed one isn't taken by itself
 }
 
+static std::string keyOf(int i) {
+    char k[16];
+    snprintf(k, sizeof k, "gm%012d", i);  // as long as a real one: "gm" and 12 hex digits
+    return k;
+}
+
+// One NVS entry per capsule ever visited filled the space shared with every setting (review #5).
+void test_pins_are_kept_for_the_capsules_used_last() {
+    MapStore s;
+    std::string pinned;
+    for (int i = 0; i < (int)kMaxPins; i++) checkPin(s, keyOf(i), "fp", pinned);
+    TEST_ASSERT_EQUAL((int)kMaxPins + 1, (int)s.strings.size());  // the pins and their order
+    checkPin(s, keyOf(0), "fp", pinned);  // visited again: kept longest now
+    checkPin(s, keyOf(100), "fp", pinned);  // one more: the least recently used goes
+    TEST_ASSERT_EQUAL((int)kMaxPins + 1, (int)s.strings.size());
+    TEST_ASSERT_TRUE(s.strings.count(keyOf(0)));
+    TEST_ASSERT_FALSE(s.strings.count(keyOf(1)));
+    TEST_ASSERT_TRUE(s.strings.count(keyOf(100)));
+}
+
+void test_an_accepted_certificate_is_pinned_as_used() {
+    MapStore s;
+    std::string pinned;
+    checkPin(s, keyOf(1), "old", pinned);
+    TEST_ASSERT_EQUAL((int)Pin::Changed, (int)checkPin(s, keyOf(1), "new", pinned));
+    setPin(s, keyOf(1), "new");  // gemini trust
+    TEST_ASSERT_EQUAL((int)Pin::Same, (int)checkPin(s, keyOf(1), "new", pinned));
+    TEST_ASSERT_EQUAL_STRING(keyOf(1).c_str(), s.strings[kPinOrder].c_str());  // once in the order
+}
+
 void test_redirects() {
     Hop h = nextHop("gemini://host/dir", "/dir/", 0);
     TEST_ASSERT_EQUAL_STRING("gemini://host/dir/", h.next.c_str());
@@ -109,6 +141,8 @@ int main() {
     RUN_TEST(test_the_header_as_its_bytes_come);
     RUN_TEST(test_a_header_too_long_stops);
     RUN_TEST(test_trust_on_first_use);
+    RUN_TEST(test_pins_are_kept_for_the_capsules_used_last);
+    RUN_TEST(test_an_accepted_certificate_is_pinned_as_used);
     RUN_TEST(test_redirects);
     RUN_TEST(test_a_saved_pages_first_line);
     RUN_TEST(test_a_very_long_line_is_cut);

@@ -30,6 +30,10 @@ class MapStore : public KeyValueStore {
     }
     void putInt(const char* k, int32_t v) override { ints[k] = v; }
     void putString(const char* k, const std::string& v) override { strings[k] = v; }
+    void remove(const char* k) override {
+        ints.erase(k);
+        strings.erase(k);
+    }
 };
 
 // The keys a device already has keep their names: an update to this firmware reads what the one before wrote.

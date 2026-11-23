@@ -45,6 +45,9 @@ class NvsStore : public KeyValueStore {
     void putString(const char* key, const std::string& value) override {
         if (handle_ && nvs_set_str(handle_, key, value.c_str()) == ESP_OK) nvs_commit(handle_);
     }
+    void remove(const char* key) override {
+        if (handle_ && nvs_erase_key(handle_, key) == ESP_OK) nvs_commit(handle_);
+    }
 
    private:
     bool isKey(const char* key) const {

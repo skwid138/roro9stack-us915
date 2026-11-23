@@ -23,4 +23,8 @@ struct MemoryStore : roro::KeyValueStore {
     }
     void putInt(const char* key, int32_t v) override { ints[key] = v; }
     void putString(const char* key, const std::string& v) override { strings[key] = v; }
+    void remove(const char* key) override {
+        ints.erase(key);
+        strings.erase(key);
+    }
 };
