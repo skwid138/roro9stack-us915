@@ -63,6 +63,7 @@ class PartFile {
     bool readFailed_ = false, checked_ = false, lost_ = false;
     Sha256 sha_;
     uint8_t digest_[32] = {};
+    uint8_t buf_[512];  // the read-back's: not on the storage task's stack, which has little to spare
 };
 
 }  // namespace roro::files

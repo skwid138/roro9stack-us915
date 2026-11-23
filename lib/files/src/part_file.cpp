@@ -39,12 +39,11 @@ bool PartFile::append(const uint8_t* data, size_t len) {
 
 bool PartFile::checkSome(size_t budget) {
     if (readFailed_) return true;
-    uint8_t buf[512];
     while (budget > 0) {
-        size_t want = budget < sizeof buf ? budget : sizeof buf;
-        size_t n = card_.read(partPath(), readBack_, buf, want);
+        size_t want = budget < sizeof buf_ ? budget : sizeof buf_;
+        size_t n = card_.read(partPath(), readBack_, buf_, want);
         if (n == 0) return true;  // the end
-        sha_.update(buf, n);
+        sha_.update(buf_, n);
         readBack_ += n;
         budget -= n;
     }

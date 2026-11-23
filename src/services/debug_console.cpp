@@ -298,12 +298,21 @@ void DebugConsole::put(net::TcpClient& client, const std::string& args) {
     if (error.empty() && !storage_.state().present) error = "no SD card";
     if (!error.empty()) return (void)client.printf("put: error %s\n", error.c_str());
 
-    bool ran = onStorage([&]() {
+    // On the heap, not the storage task's stack, which has little to spare.
+    struct Incoming {
         SdCardPort port;
-        files::PartFile part(port, r.path(), r.size());
+        files::PartFile part;
+        uint8_t buf[1024];
+        Incoming(const std::string& path, uint32_t size) : part(port, path, size) {}
+    };
+    std::unique_ptr<Incoming> in(new (std::nothrow) Incoming(r.path(), r.size()));
+    if (!in) return (void)client.print("put: error not enough memory\n");
+    bool ran = onStorage([&]() {
+        files::PartFile& part = in->part;
+        uint8_t* buf = in->buf;
+        constexpr size_t kBuf = sizeof Incoming::buf;
         if (std::string why = part.begin(); !why.empty()) return (void)client.printf("put: error %s\n", why.c_str());
         client.printf("put: ready %u\n", (unsigned)r.size());
-        uint8_t buf[1024];
         using S = FileReceiver::State;
         while (r.state() == S::Receiving || r.state() == S::Writing) {
             if (r.state() == S::Writing) {
@@ -321,7 +330,7 @@ void DebugConsole::put(net::TcpClient& client, const std::string& args) {
                 if (r.state() == S::Writing) r.chunkWritten(ok, nowMs());
                 continue;
             }
-            int n = client.read(buf, std::min(sizeof buf, r.wanted()));
+            int n = client.read(buf, std::min(kBuf, r.wanted()));
             if (n > 0) r.feed(buf, n, nowMs());
             else if (!client.connected()) break;
             else {
@@ -346,6 +355,7 @@ void DebugConsole::put(net::TcpClient& client, const std::string& args) {
             client.flush();
             client.stop();
         }
+        in.reset();  // its file closed here, on the storage task
     });
     if (!ran) client.print("put: error no SD card\n");
 }
