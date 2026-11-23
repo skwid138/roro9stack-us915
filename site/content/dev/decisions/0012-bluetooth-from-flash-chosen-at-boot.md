@@ -49,5 +49,5 @@ With Bluetooth on, Wi-Fi, the VPN and the mesh (ADR 0006's *Later* of this date 
 
 With the thresholds now measured (ADR 0006), item 4's "a TLS connection finds too little memory" is no longer the rule: beside Bluetooth, a Gemini page (a small one to 29 KB at the lowest, a 165 KB one to 18.6 KB), `tls`, an update check, the mesh, Storage and Notes work; IRC (48 KB in its task, 45 free), SSH and SCP don't. What is refused says so and names Bluetooth, "switch Bluetooth off (Settings > Network; it takes a restart)" (`memory::advice`), where it named things that weren't open.
 
-The Consequences' pushed Update File with Bluetooth on running out of memory did not happen again: v0.30.0-119, -121, -122 and -123 were each pushed with Bluetooth on and the phone connected, and installed. It has no threshold of its own yet; one waits for a measurement of a push.
+The Consequences' pushed Update File with Bluetooth on still runs out of memory, now and then: of six pushed with Bluetooth on and the phone connected on 2026-11-23, five installed and one was refused ("update file too short", 51.7 KB free at the start, the device carrying on with the version it had). An install took 65 KB in its task (ADR 0006, 2026-11-20), more than there is beside Bluetooth, so the five went through on what the heap happened to have. A push has no threshold of its own yet.
 
