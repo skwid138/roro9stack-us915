@@ -266,6 +266,10 @@ void UpdateService::install(UpdateSource& source, const char* via) {
         source.reply("OK " + parser.version() + (parser.isDowngrade() ? " (older than the installed one)" : ""));
         notify("Update " + parser.version() + " installed (" + via + "), restarting", NotificationLevel::Info);
         phase_ = Phase::Installed;
+        // The task's kForceRestartMs restart, should the main loop never restart into it. A push or a download
+        // runs on the task already; an install from the card runs on the storage task, and had none (ADR 0005).
+        // Without the memory for it, the main loop's own restart is left.
+        if (!spawn()) ESP_LOGW("update", "no task to restart from if the main loop doesn't");
     } else {
         std::string why = parser.error().empty() ? "transfer interrupted" : parser.error();
         source.reply("ERR " + why);
