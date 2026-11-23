@@ -63,9 +63,7 @@ class GnssApp : public App {
     uint32_t imuUs_ = 0, imuMs_ = 0;
     int courseSecond_ = -1;      // the Fix whose course was last given to the filter
     float shownHeading_ = -1, shownTiltX_ = 0, shownTiltY_ = 0;
-    std::vector<gnss::Place> places_;
-    bool placesLoaded_ = false;
-    int target_ = -1;  // in places_; -1: none
+    gnss::PlaceBook book_;  // the Places and the target (lib/gnss)
     ListModel list_{6};
     LineEditor name_{gnss::kPlaceNameBytes};
     Question<> remove_;  // remove the selected Place?
