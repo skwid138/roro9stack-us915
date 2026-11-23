@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <utility>
+#include <initializer_list>
 #include <string>
 
 #include "event_bus.h"
@@ -72,10 +74,13 @@ class Settings {
     bool setInt(Setting s, int32_t value);
     bool setBool(Setting s, bool value);
     bool setString(Setting s, const std::string& value);
+    // Several strings together: each checked first, then all set, or none (DNS's and NTP's two servers).
+    bool setStrings(std::initializer_list<std::pair<Setting, std::string>> values);
 
     bool canTransmit() const { return getBool(Setting::RegionConfirmed); }
 
     static const char* key(Setting s);
+    static int32_t maxLength(Setting s);  // a string setting's, in bytes
 
    private:
     struct Value {
