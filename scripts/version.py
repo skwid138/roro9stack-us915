@@ -1,4 +1,5 @@
-# Injects the firmware version from `git describe` (semver tags like v0.1.0).
+# The version from `git describe` (semver tags like v0.1.0), for the host tests (platformio.ini); the
+# firmware's build writes the same header (idf/build.sh).
 import subprocess
 
 Import("env")  # noqa: F821  (provided by PlatformIO)
@@ -20,19 +21,3 @@ _text = '#define RORO_VERSION "%s"\n' % version
 if not os.path.exists(_header) or open(_header).read() != _text:
     open(_header, "w").write(_text)
 
-
-# Keep every build's ELF, named by version and the first 16 hex digits of its SHA-256 (the core dump
-# names the crashed firmware by the same digest), so a crash can be decoded after later builds.
-def archive_elf(source, target, env):
-    import hashlib
-    import os
-    import shutil
-
-    elf = str(target[0])
-    digest = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
-    folder = os.path.join(env.subst("$PROJECT_DIR"), ".pio", "elves")
-    os.makedirs(folder, exist_ok=True)
-    shutil.copy(elf, os.path.join(folder, "%s.%s.elf" % (version, digest)))
-
-
-env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", archive_elf)  # noqa: F821

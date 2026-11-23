@@ -1,34 +1,32 @@
-# Our libraries in lib/ but SD (a component of its own), with upstream MeshCore (lib/meshcore_upstream,
+# Our libraries in lib/, with upstream MeshCore (lib/meshcore_upstream,
 # its library.json: -I port): one component, as lib/mesh uses MeshCore and MeshCore's port uses our
-# SHA-256 and AES. The version header is written as scripts/version.py writes it.
+# SHA-256 and AES.
 set(root ${CMAKE_CURRENT_LIST_DIR}/../../..)
-file(GLOB libs LIST_DIRECTORIES true ${root}/lib/*)
+# CONFIGURE_DEPENDS: a file added or removed is found by the next build. Not in ESP-IDF's first pass over
+# this file (script mode, where it is refused).
+set(configure_depends CONFIGURE_DEPENDS)
+if(CMAKE_SCRIPT_MODE_FILE)
+    set(configure_depends)
+endif()
+file(GLOB libs ${configure_depends} LIST_DIRECTORIES true ${root}/lib/*)
 set(srcs)
 set(incs)
 foreach(dir ${libs})
     get_filename_component(name ${dir} NAME)
-    if(name STREQUAL "SD" OR NOT IS_DIRECTORY ${dir}/src)
+    if(NOT IS_DIRECTORY ${dir}/src)
         continue()
     endif()
-    file(GLOB_RECURSE found ${dir}/src/*.cpp ${dir}/src/*.c)
+    file(GLOB_RECURSE found ${configure_depends} ${dir}/src/*.cpp ${dir}/src/*.c)
     list(APPEND srcs ${found})
     list(APPEND incs ${dir}/src)
 endforeach()
 list(APPEND incs ${root}/lib/meshcore_upstream/port ${root}/lib/meshcore_upstream/arduino_shim)
 
-execute_process(COMMAND git describe --tags --always --dirty WORKING_DIRECTORY ${root}
-                OUTPUT_VARIABLE version OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(NOT version)
-    set(version unknown)
-endif()
-string(APPEND version "-idf")  # the trial's builds, told apart from PlatformIO's
+# The version header: idf/build.sh writes it from `git describe` before each build, as scripts/version.py
+# does for the host tests. A build without it says so.
 set(header ${root}/lib/version/src/version_generated.h)
-set(text "#define RORO_VERSION \"${version}\"\n")
-if(EXISTS ${header})
-    file(READ ${header} old)
-endif()
-if(NOT old STREQUAL text)
-    file(WRITE ${header} "${text}")
+if(NOT EXISTS ${header})
+    file(WRITE ${header} "#define RORO_VERSION \"unknown\"\n")
 endif()
 
 idf_component_register(SRCS ${srcs}

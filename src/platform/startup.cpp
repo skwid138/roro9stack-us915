@@ -15,7 +15,9 @@ void loop();
 
 namespace {
 
-constexpr uint32_t kLoopStack = 8192;  // Arduino's loopTask (CONFIG_ARDUINO_LOOP_STACK_SIZE)
+// 8 KB, Arduino's default. Arduino's build here had 6 KB (M2: a 3 KB peak); 3.7 KB was seen on 2026-11-23,
+// so 6 KB would leave 2.4 KB: to measure under the heaviest Apps (SSH, Gemini) before going back to it.
+constexpr uint32_t kLoopStack = 8192;
 constexpr BaseType_t kLoopCore = 1;    // ARDUINO_RUNNING_CORE
 TaskHandle_t loopHandle = nullptr;
 volatile bool watched = false;

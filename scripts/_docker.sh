@@ -1,10 +1,15 @@
-# Shared helper: run a command inside the roro9stack build container.
+# Shared helper: run a command in one of the two build containers. No toolchain is needed on the host.
+#   run_in_container   the host tests' image (docker/Dockerfile): PlatformIO and gcc, the checkout at /work,
+#                      PlatformIO's packages in the roro9stack-pio volume.
+#   run_in_idf         Espressif's ESP-IDF image: the firmware's build, its tools (esptool, the monitor,
+#                      addr2line, GDB, esp-coredump, pyserial); the checkout at /project, the component
+#                      manager's downloads and ccache in the roro9stack-idf-cache volume.
 # With RORO_NO_DOCKER set, the caller is in such a container already (a CI job): the command runs
 # right here, in the checkout.
+# The callers set DOCKER_EXTRA (an array) for docker run's options of their own.
 IMAGE=roro9stack-build
+IDF_IMAGE=espressif/idf:v5.5.5
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-[ -n "${RORO_NO_DOCKER:-}" ] || docker build -q -t "$IMAGE" "$ROOT/docker" >/dev/null
 
 # The Debug Console token of the developer's device (ADR 0010): made once, kept with the OTA key, never
 # committed and never compiled in. scripts/flash.sh --debug gives it to a device over USB, and
@@ -20,6 +25,7 @@ run_in_container() {
         (cd "$ROOT" && RORO_DEBUG_TOKEN="$(cat "$DEBUG_TOKEN_FILE")" "$@")
         return
     fi
+    docker build -q -t "$IMAGE" "$ROOT/docker" >/dev/null
     docker run --rm \
         -u "$(id -u):$(id -g)" -e HOME=/tmp \
         -e RORO_DEBUG_TOKEN="$(cat "$DEBUG_TOKEN_FILE")" \
@@ -27,4 +33,21 @@ run_in_container() {
         -v roro9stack-pio:/pio \
         "${DOCKER_EXTRA[@]}" \
         "$IMAGE" "$@"
+}
+
+# The image's entrypoint sets ESP-IDF's environment up (export.sh); a CI job in that image does it once.
+run_in_idf() {
+    if [ -n "${RORO_NO_DOCKER:-}" ]; then
+        (cd "$ROOT" && RORO_DEBUG_TOKEN="$(cat "$DEBUG_TOKEN_FILE")" "$@")
+        return
+    fi
+    docker run --rm \
+        -u "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e RORO_DEBUG_TOKEN="$(cat "$DEBUG_TOKEN_FILE")" \
+        -e IDF_COMPONENT_CACHE_PATH=/cache/components \
+        -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/cache/ccache \
+        -v "$ROOT:/project" -w /project \
+        -v roro9stack-idf-cache:/cache \
+        "${DOCKER_EXTRA[@]}" \
+        "$IDF_IMAGE" "$@"
 }

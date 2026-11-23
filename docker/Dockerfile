@@ -1,4 +1,4 @@
-# Build/test/flash environment for roro9stack. No toolchain needed on the host.
+# The host tests' environment (PlatformIO, gcc, gcovr). The firmware is built in Espressif's image (idf/build.sh).
 FROM python:3.12-slim
 
 RUN apt-get update \

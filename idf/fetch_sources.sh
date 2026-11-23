@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The sources of the libraries built by our own components/ (their CMakeLists.txt), at the versions
-# platformio.ini pins, into idf/third_party/ (git ignores it).
+# we pin, into idf/third_party/ (git ignores it).
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p third_party

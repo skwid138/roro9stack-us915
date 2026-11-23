@@ -1,7 +1,13 @@
 # The firmware's own code: everything in src/. Our libraries come first in REQUIRES, so that their headers
-# are found before the framework's (bt has a settings.h of its own), as PlatformIO orders them.
+# are found before the framework's (bt has a settings.h of its own).
 set(root ${CMAKE_CURRENT_LIST_DIR}/../..)
-file(GLOB_RECURSE srcs ${root}/src/*.cpp ${root}/src/*.c)
+# CONFIGURE_DEPENDS: a file added or removed is found by the next build. Not in ESP-IDF's first pass over
+# this file (script mode, where it is refused).
+set(configure_depends CONFIGURE_DEPENDS)
+if(CMAKE_SCRIPT_MODE_FILE)
+    set(configure_depends)
+endif()
+file(GLOB_RECURSE srcs ${configure_depends} ${root}/src/*.cpp ${root}/src/*.c)
 
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS ${root}/src

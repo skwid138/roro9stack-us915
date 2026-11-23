@@ -189,13 +189,6 @@ static StatusInfo currentStatus() {
     return s;
 }
 
-// Arduino-ESP32 marks a new image valid before setup() unless this returns true. Probation
-// (UpdateService::tick) decides instead, and an unconfirmed image stays PENDING_VERIFY.
-extern "C" bool verifyRollbackLater() { return true; }  // C linkage, or the weak default wins
-
-// The main loop's stack: Arduino's default is 8 KB; the measured peak is 3 KB (M2).
-size_t getArduinoLoopTaskStackSize() { return 6144; }
-
 static void setupSafeMode(int crashes);
 static const char* helpText();
 static void shellRun(const std::string& line);
