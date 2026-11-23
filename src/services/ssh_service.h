@@ -24,7 +24,7 @@ namespace roro {
 class SshService {
    public:
     enum class State { Idle, Connecting, AskTrust, AskPassword, Open, Ended };
-    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kSsh);  // 69 KB: a session peaks at 59 (memory_room.h)
+    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kSsh);  // 71 KB: a session peaks at 61 (memory_room.h)
     static constexpr int kHistory = 100;
 
     explicit SshService(Settings& settings);

@@ -22,7 +22,7 @@ namespace roro {
 // together).
 class ScpService {
    public:
-    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kScp);  // 93 KB: a download peaked at 83 (memory_room.h)
+    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kScp);  // 88 KB: a download peaks at 78 (memory_room.h)
 
     ScpService(Settings& settings, StorageService& storage, FileOps& files) : settings_(settings), storage_(storage), files_(files) {}
 
