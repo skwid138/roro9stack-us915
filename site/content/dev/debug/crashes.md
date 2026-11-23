@@ -29,7 +29,7 @@ crash: elf sha256 3c6a185e5
 
 ## Decode it: `rdbg.py crash` and `rdbg.py coredump`
 
-An address is no use without the **exact build** that crashed. Every build archives its ELF in **`.pio/elves/`**, named by version and the first 16 hex digits of its SHA-256 (`scripts/version.py`); the core dump names the crashed firmware by the same digest. So a crash can be decoded **after later builds**, including a build you have since replaced:
+An address is no use without the **exact build** that crashed. Every build archives its ELF in **`idf/elves/`**, named by version and the first 16 hex digits of its SHA-256 (`idf/build.sh`); the core dump names the crashed firmware by the same digest. So a crash can be decoded **after later builds**, including a build you have since replaced:
 
 ```sh
 scripts/rdbg.py crash              # the crash report, with the backtrace turned into functions and source lines
@@ -40,12 +40,12 @@ scripts/rdbg.py coredump my.bin    # ...to a file you name
 - **`crash`** runs the device's `crash`, finds the ELF by digest (or by version), and passes the backtrace to `scripts/decode_backtrace.sh`, which runs `addr2line` from the build container: one line for each frame, with function and file:line.
 - **`coredump`** fetches the raw dump over the console (it works when the main loop is stuck) and runs `scripts/decode_coredump.sh`: `esp-coredump` and GDB, giving **every task's backtrace, the registers, and the crashed task's stack**.
 - By hand: `scripts/decode_backtrace.sh <version|digest> <address>...`, and `scripts/decode_coredump.sh <core.bin> <version|digest>`. Both say which ELF they used.
-- **A release's ELF is fetched for you.** When the crash names a released version (`v0.12.0`) and no local ELF matches, `rdbg.py` downloads `roro9stack-<version>.elf.gz` from the release on Gitea into `.pio/elves/`, so a crash on a firmware you did not build can be decoded. Decoding itself still runs in the build container.
-- If nothing matches, the scripts say so: an unreleased build made on another machine, or `.pio/` was cleaned.
+- **A release's ELF is fetched for you.** When the crash names a released version (`v0.12.0`) and no local ELF matches, `rdbg.py` downloads `roro9stack-<version>.elf.gz` from the release on Gitea into `idf/elves/`, so a crash on a firmware you did not build can be decoded. Decoding itself runs in Espressif's ESP-IDF image, with its addr2line, GDB and esp-coredump.
+- If nothing matches, the scripts say so: an unreleased build made on another machine, or `idf/elves/` was cleaned.
 
 ## The main loop is watched
 
-Arduino-ESP32 puts only core 0's idle task on the task watchdog, and the main loop runs on core 1: a stuck loop used to hang the device for good, with a frozen screen and a console that could not run commands. Now **a loop stuck for 5 seconds is a panic**, with a core dump, counted towards Safe Mode. The rule that follows: **nothing in the main loop may block for 5 seconds.** Network and card work already run on their own tasks.
+ESP-IDF's task watchdog watches only core 0's idle task here, and the main loop runs on core 1: a stuck loop used to hang the device for good, with a frozen screen and a console that could not run commands. Now the loop task is on the watchdog too (`src/platform/startup.cpp`): **a loop stuck for 5 seconds is a panic**, with a core dump, counted towards Safe Mode. The rule that follows: **nothing in the main loop may block for 5 seconds.** Network and card work already run on their own tasks.
 
 An installed update no longer depends on the main loop either: the Update Service restarts into it by itself after 90 seconds.
 

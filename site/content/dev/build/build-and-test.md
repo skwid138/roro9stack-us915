@@ -10,7 +10,7 @@ tag = "Build"
 +++
 ## Requirements
 
-Only **Docker** is needed. PlatformIO and the ESP32 toolchain run inside a container, and are cached in the `roro9stack-pio` Docker volume. The first build downloads about 1 GB and takes a few minutes.
+Only **Docker** is needed. The firmware is built by **ESP-IDF 5.5.5** in Espressif's own image (`espressif/idf:v5.5.5`, about 14 GB on disk once pulled), with no Arduino (ADR 0013); the host tests run with PlatformIO in a small image of ours (`docker/`). Their downloads are kept in the `roro9stack-idf-cache` and `roro9stack-pio` Docker volumes.
 
 ## Build and test (local CI)
 
@@ -18,13 +18,13 @@ Only **Docker** is needed. PlatformIO and the ESP32 toolchain run inside a conta
 scripts/ci.sh
 ```
 
-This runs the host-side unit tests (`test/`, `native` environment), then builds the firmware. The output is `.pio/build/cardputer-adv/firmware.factory.bin`.
+This runs the host-side unit tests (`test/`, `native` environment), then builds the firmware (`idf/build.sh`). The output is `idf/build/roro9stack.bin`, the image a Firmware Update carries; `idf/build.sh merge-bin` joins it with the bootloader and partition table into one image for USB. `idf/README.md` says how the build is put together, and what each part of `src/platform/` stands in for.
 
 `scripts/make_icons.py` turns the Launcher's icons (`assets/icons/<App id>.png`, and `folder-<id>.png` for its folders, 16 × 16, one colour, drawn at 2x or 3x) into the arrays in `src/ui/icons.cpp`; run it after changing a picture. CI fails when the two don't match.
 
-`scripts/coverage.sh` runs the same tests with coverage counters and writes a line-by-line report to `.pio/coverage/index.html`. The badge above is its figure for `main`: the share of the lines of `lib/` that the host tests run. `lib/` is the logic that compiles on a PC; `lib/SD` (the card's driver) and `src/` (the Apps, the Services, everything that needs the device) have no host tests and aren't in that figure.
+`scripts/coverage.sh` runs the same tests with coverage counters and writes a line-by-line report to `.pio/coverage/index.html`. The badge above is its figure for `main`: the share of the lines of `lib/` that the host tests run. `lib/` is the logic that compiles on a PC; `src/` (the Apps, the Services, everything that needs the device) has no host tests and isn't in that figure.
 
-The framework is rebuilt with the TLS settings in `platformio.ini` (`custom_sdkconfig`, ADR 0006), so the first build after a fresh checkout takes about 6 minutes; later builds take about 15 seconds when little has changed. The platform knows the framework is already rebuilt by `sdkconfig.defaults` in the project folder, which it writes and git ignores: delete it and the next build rebuilds the framework. CI keeps that file, a build cache and ccache in its volume (docs/milestones/R1.md).
+ESP-IDF's settings are `idf/sdkconfig.defaults`, each with its reason; the build fails on one that Kconfig doesn't apply. The first build after a fresh checkout takes a few minutes; later builds take seconds when little has changed. `idf/build.sh --release` builds a release (its radio capped at 10% of the time, M5) in `idf/build-release/`.
 
 ## CI and releases
 

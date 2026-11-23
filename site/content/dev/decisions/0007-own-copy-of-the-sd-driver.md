@@ -1,6 +1,6 @@
 +++
 title = "Our own copy of the SD driver, for one missing byte"
-description = "Arduino-ESP32's SD library talks to the card over SPI through sd_diskio.cpp. That driver gives up on a write without saying why, and about once in 1,500 multi-block writes it gave up on one that had worked (issue #21). A 1.7 MB…"
+description = "Superseded by ADR 0013 (2026-11-23): without Arduino, the card is ESP-IDF's own SD-over-SPI driver (sdspi) under FatFs. After the Stop Tran token it clocks one more byte, then waits for two \"not busy\" reads in a row before…"
 weight = 7
 
 [extra]
@@ -8,6 +8,8 @@ docs = true
 source = "docs/adr/0007-own-copy-of-the-sd-driver.md"
 tag = "ADR 0007"
 +++
+**Superseded by [ADR 0013](/dev/decisions/0013-esp-idf-without-arduino/) (2026-11-23):** without Arduino, the card is ESP-IDF's own SD-over-SPI driver (`sdspi`) under FatFs. After the Stop Tran token it clocks one more byte, then waits for two "not busy" reads in a row before anything else (`esp_driver_sdspi/src/sdspi_host.c`): the fix this record made. `lib/SD` is gone. Its fault count is kept (`card::faults()`, `--wrap=sdmmc_write_sectors`).
+
 Arduino-ESP32's `SD` library talks to the card over SPI through `sd_diskio.cpp`. That driver gives up on a write without saying why, and about once in 1,500 multi-block writes it gave up on one that had worked (issue #21). A 1.7 MB upload failed about three times in ten; before M3, the retry on top of it then filled the gap with zeros.
 
 The cause, measured with a driver that records where it stops: after the "Stop Tran" token that ends a multi-block write, a card takes about a byte of clock to signal busy. The driver deselects, selects again, and reads one byte to see whether the card is ready. Read too early, that byte is 0xFF, "ready"; the status check (CMD13) then goes out while the card is still programming, and its answer (0xFF, 0x1F) is taken for an error. Every failure seen was this one: all blocks accepted, then a status that isn't one. ChaN's reference driver, which FatFs ships as its example, sends a dummy byte after selecting the card for this reason. Arduino's doesn't.

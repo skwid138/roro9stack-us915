@@ -1,6 +1,6 @@
 +++
 title = "The framework is rebuilt with our own SDK settings, for smaller TLS buffers"
-description = "Arduino-ESP32 ships its ESP-IDF libraries prebuilt, with one sdkconfig for every ESP32-S3 board. Its TLS settings give every connection a 16 KB receive buffer and a 16 KB send buffer for its whole life. On a device with no PSRAM…"
+description = "Superseded in part by ADR 0013 (2026-11-23): the firmware is built by ESP-IDF itself, so nothing is rebuilt: the settings are idf/sdkconfig.defaults, applied at the next build and checked by idf/check_sdkconfig.py. The TLS…"
 weight = 6
 
 [extra]
@@ -8,6 +8,8 @@ docs = true
 source = "docs/adr/0006-framework-rebuilt-for-smaller-tls-buffers.md"
 tag = "ADR 0006"
 +++
+**Superseded in part by [ADR 0013](/dev/decisions/0013-esp-idf-without-arduino/) (2026-11-23):** the firmware is built by ESP-IDF itself, so nothing is rebuilt: the settings are `idf/sdkconfig.defaults`, applied at the next build and checked by `idf/check_sdkconfig.py`. The TLS choices below, and what *Later* says of the dynamic buffers, still hold.
+
 Arduino-ESP32 ships its ESP-IDF libraries prebuilt, with one `sdkconfig` for every ESP32-S3 board. Its TLS settings give every connection a 16 KB receive buffer and a 16 KB send buffer for its whole life. On a device with no PSRAM and about 340 KB of RAM, an IRC connection over TLS left a 12.6 KB low in M2, against a 40 KB floor.
 
 Those settings are compiled into the libraries, so changing them means rebuilding them. pioarduino supports this as a "hybrid compile": `custom_sdkconfig` in `platformio.ini` lists the settings, and the build regenerates the framework's libraries from ESP-IDF (the same 5.5.5 the prebuilt ones come from) before building the app. We set:

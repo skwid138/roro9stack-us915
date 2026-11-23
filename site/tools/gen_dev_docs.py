@@ -132,12 +132,12 @@ def help_text():
 
 def safe_mode_commands():
     src = (REPO / "src" / "main.cpp").read_text()
-    m = re.search(r"static bool safeModeCommand\(const String& line\) \{(.*?)\n\}", src, re.S)
+    m = re.search(r"static bool safeModeCommand\(const std::string& line\) \{(.*?)\n\}", src, re.S)
     if not m:
         sys.exit("gen_dev_docs: safeModeCommand not found in src/main.cpp")
     body = m.group(1)
     exact = re.findall(r'line == "([^"]+)"', body)
-    prefix = re.findall(r'line\.startsWith\("([^"]+)"\)', body)
+    prefix = re.findall(r'line\.starts_with\("([^"]+)"\)', body)
     return exact, prefix
 
 

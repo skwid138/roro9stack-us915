@@ -54,7 +54,7 @@ A new image is **not trusted** at first:
 
 If it crashes or restarts first, the bootloader marks the image *aborted* and boots the **previous firmware** again, which says the update failed. Meanwhile that previous firmware stayed in its slot: it is the way back.
 
-**Two lines of defence.** The bootloader's rollback is the first. The firmware counts its own boots on Probation, very first thing in `setup()`, and reverts itself on the second unconfirmed start, as a second line. And Arduino-ESP32 normally marks an image valid *before* `setup()` runs, which once hid the bootloader's rollback entirely; the firmware overrides `verifyRollbackLater()` so an image stays pending until Probation confirms it.
+**Two lines of defence.** The bootloader's rollback is the first. The firmware counts its own boots on Probation, very first thing in `setup()`, and reverts itself on the second unconfirmed start, as a second line. Nothing marks an image valid but Probation: ESP-IDF leaves a new image pending until the firmware says so. (Arduino-ESP32, up to v0.30.0, marked it valid *before* `setup()` ran, which once hid the bootloader's rollback entirely, until the firmware overrode `verifyRollbackLater()`.)
 
 ## Who signs releases
 
