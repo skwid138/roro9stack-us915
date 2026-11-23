@@ -1369,12 +1369,12 @@ static void runCommand(std::string line, bool fromSerial = false) {
             if (name == "lora sweep dump") radioService->printSweep(console);
             else if (name == "lora sweep off") {
                 radioService->setSweepEcho(false);
-                radioService->sweep(false);
+                radioService->sweep(RadioService::ConsoleSweep, false);  // the console's own: not the App's
             } else {
                 double from = 863, to = 870, step = 100;
                 sscanf(args.c_str(), "%lf %lf %lf", &from, &to, &step);
                 radioService->setSweepEcho(true);
-                radioService->sweep(true, from * 1e6 + 0.5, to * 1e6 + 0.5, step * 1e3 + 0.5);
+                radioService->sweep(RadioService::ConsoleSweep, true, from * 1e6 + 0.5, to * 1e6 + 0.5, step * 1e3 + 0.5);
             }
             break;
         case Cmd::LoraCapture:
@@ -1845,7 +1845,7 @@ static void loopPass() {
     static uint32_t lastLog = 0;
     uint32_t now = nowMs();
     // Nothing transmits until the region is confirmed, and only EU868's mesh setting exists (M5).
-    if (radioService) radioService->allowTransmit(settings.canTransmit() && settings.getString(Setting::Region) == "EU868");
+    if (radioService) radioService->allowTransmit(settings.canTransmit());
 
     serialCommands();
     remoteCommands();
@@ -1873,8 +1873,8 @@ static void loopPass() {
 
     // Issue #20: the GNSS receiver costs the LoRa radio 8 dB while it runs. If the user chose so,
     // it waits in standby while the radio listens or sweeps; never while a Track is recording.
-    gnssService->holdForLora(settings.getBool(Setting::GnssQuietForLora) && !gnssService->tracking() &&
-                             (radioService->listening() || radioService->sweeping()));
+    gnssService->holdForLora(lora::gnssHoldsForLora(settings.getBool(Setting::GnssQuietForLora), gnssService->tracking(),
+                                                    radioService->listening() || radioService->sweeping()));
     services.tick(now);
     bus.dispatch();
     notifier->update(now);

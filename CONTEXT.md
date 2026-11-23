@@ -104,7 +104,7 @@ News from a Service that reaches the user while another App is in the foreground
 _Avoid_: alert, popup
 
 **Sniffer**:
-The LoRa Scanner mode that passively listens with the Mesh Service's own radio settings. It never interrupts mesh participation.
+The LoRa Scanner mode that passively listens. On the Mesh Service's own radio settings both hear the same packets; on any other settings the Sniffer has the radio and the mesh is paused, visibly, until it is done (M4, Q291).
 _Avoid_: monitor (that word belongs to Wi-Fi)
 
 **Sweep**:

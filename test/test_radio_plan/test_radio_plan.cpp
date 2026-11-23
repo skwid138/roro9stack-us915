@@ -74,6 +74,58 @@ void test_a_sweep_takes_the_radio_and_pauses_the_mesh() {
     TEST_ASSERT_FALSE(p.listen);
     TEST_ASSERT_TRUE(p.meshPaused);
     TEST_ASSERT_FALSE(planRadio(true, false, true, meshSettings()).meshPaused);
+    TEST_ASSERT_TRUE(p.sweep);  // RadioService runs the Sweep on this, the plan's word
+    TEST_ASSERT_TRUE(planRadio(false, false, true, meshSettings()).sweep);  // a Sweep with nobody listening
+    TEST_ASSERT_FALSE(planRadio(true, true, false, meshSettings()).sweep);
+}
+
+// Transmit admission, the one test (re-check item 11).
+static TxState onTheMesh() {
+    TxState s;
+    s.present = s.allowed = s.meshClient = s.listening = true;
+    s.tuned = meshSettings();
+    return s;
+}
+
+void test_a_packet_goes_only_while_the_mesh_listens_on_its_own_settings() {
+    TxState s = onTheMesh();
+    TEST_ASSERT_EQUAL((int)TxVerdict::Ok, (int)admitTransmit(s, 100, 255));
+    TEST_ASSERT_TRUE(onMesh(s));
+    TxState sweeping = s;
+    sweeping.sweeping = true;
+    TEST_ASSERT_EQUAL((int)TxVerdict::NotOnMesh, (int)admitTransmit(sweeping, 100, 255));
+    TxState paused = s;
+    paused.meshPaused = true;
+    TEST_ASSERT_EQUAL((int)TxVerdict::NotOnMesh, (int)admitTransmit(paused, 100, 255));
+    TxState elsewhere = s;
+    elsewhere.tuned = longFast();  // the Scanner's settings
+    TEST_ASSERT_EQUAL((int)TxVerdict::NotOnMesh, (int)admitTransmit(elsewhere, 100, 255));
+    TxState asleep = s;
+    asleep.listening = false;
+    TEST_ASSERT_FALSE(onMesh(asleep));
+    TxState noMesh = s;
+    noMesh.meshClient = false;
+    TEST_ASSERT_FALSE(onMesh(noMesh));
+}
+
+void test_admission_says_the_first_reason_in_order() {
+    TxState s = onTheMesh();
+    s.pending = true;
+    TEST_ASSERT_EQUAL((int)TxVerdict::Busy, (int)admitTransmit(s, 100, 255));
+    TEST_ASSERT_EQUAL((int)TxVerdict::BadLength, (int)admitTransmit(s, 0, 255));
+    TEST_ASSERT_EQUAL((int)TxVerdict::BadLength, (int)admitTransmit(s, 256, 255));
+    s.allowed = false;  // the Region not confirmed comes before the length
+    TEST_ASSERT_EQUAL((int)TxVerdict::NotAllowed, (int)admitTransmit(s, 0, 255));
+    s.present = false;
+    TEST_ASSERT_EQUAL((int)TxVerdict::NoRadio, (int)admitTransmit(s, 100, 255));
+}
+
+// Issue #20, as main.cpp had it: unchanged here (issue #23 is the owner's open question).
+void test_gnss_waits_for_lora_only_if_chosen_and_never_while_tracking() {
+    TEST_ASSERT_TRUE(gnssHoldsForLora(true, false, true));
+    TEST_ASSERT_FALSE(gnssHoldsForLora(false, false, true));
+    TEST_ASSERT_FALSE(gnssHoldsForLora(true, true, true));
+    TEST_ASSERT_FALSE(gnssHoldsForLora(true, false, false));
 }
 
 int main() {
@@ -86,5 +138,8 @@ int main() {
     RUN_TEST(test_custom_settings_equal_to_the_mesh_share);
     RUN_TEST(test_scanner_without_the_mesh);
     RUN_TEST(test_a_sweep_takes_the_radio_and_pauses_the_mesh);
+    RUN_TEST(test_a_packet_goes_only_while_the_mesh_listens_on_its_own_settings);
+    RUN_TEST(test_admission_says_the_first_reason_in_order);
+    RUN_TEST(test_gnss_waits_for_lora_only_if_chosen_and_never_while_tracking);
     return UNITY_END();
 }

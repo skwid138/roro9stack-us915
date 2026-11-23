@@ -140,7 +140,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     // mesh::CardSink: a conversation's line, to the card
     void append(const std::string& path, const std::string& line) override { storage_.appendLine(path, line); }
     std::string authorName(const uint8_t prefix[4]) const;  // a room post's author: from the node list, or hex
-    std::string sendable() const;  // "" when a message can go now
+    std::string sendable() const;  // "" when a message or an advert can go now, otherwise why not
     void notify(const std::string& text);
 
     void enable(uint32_t nowMs);
