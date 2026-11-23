@@ -1,6 +1,5 @@
 #include "services/scp_service.h"
 
-
 #include <algorithm>
 
 #include <libssh/libssh.h>
@@ -8,6 +7,7 @@
 #include "platform/libssh_util.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "tls_room.h"
 #include "platform/card.h"
 
 namespace roro {
@@ -39,7 +39,7 @@ struct ScpService::Job {
 std::string ScpService::start(const term::ScpArgs& args, bool sshOpen) {
     if (busy_) return "A copy is running: `cancel` stops it";
     if (sshOpen) return "An SSH session is open: close it first, there isn't memory for both";
-    if (sys::freeHeap() < kNeedFree) return "Not enough memory: close IRC or a Gemini page";
+    if (std::string why = net::roomBesideIrc(sys::freeHeap(), kNeedFree, ircConnected && ircConnected()); !why.empty()) return why;
     std::string key = settings_.getString(Setting::SshKey);
     if (!args.upload) {
         if (std::string why = files_.whyReadOnly(args.local, false); !why.empty()) return why;

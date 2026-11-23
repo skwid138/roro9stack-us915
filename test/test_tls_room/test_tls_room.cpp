@@ -26,11 +26,34 @@ void test_a_full_record_fits_the_block() {
     TEST_ASSERT_TRUE(kTlsRecordBlock >= 16749 + 64);  // the record's buffer, and room for the allocator's header
 }
 
+// SSH and SCP (75 KB, a session's 63 KB peak and some) beside IRC: IRC's next record is kept free too.
+void test_beside_irc_needs_a_record_more() {
+    constexpr size_t kSsh = 75 * 1024;
+    TEST_ASSERT_EQUAL_UINT32(kSsh, needBesideIrc(kSsh, false));
+    TEST_ASSERT_EQUAL_UINT32(kSsh + kTlsRecordBlock, needBesideIrc(kSsh, true));
+}
+
+void test_room_beside_irc_says_what_to_close() {
+    constexpr size_t kSsh = 75 * 1024;
+    TEST_ASSERT_EQUAL_STRING("", roomBesideIrc(kSsh, kSsh, false).c_str());
+    TEST_ASSERT_EQUAL_STRING("", roomBesideIrc(kSsh + kTlsRecordBlock, kSsh, true).c_str());
+    // Enough alone, not beside IRC: IRC is what to close.
+    TEST_ASSERT_EQUAL_STRING("Not enough memory beside IRC (84 KB free, 92 needed): close IRC first",
+                             roomBesideIrc(84 * 1024 + 500, kSsh, true).c_str());
+    // Not enough even alone.
+    TEST_ASSERT_EQUAL_STRING("Not enough memory (60 KB free, 92 needed): close IRC or a Gemini page",
+                             roomBesideIrc(60 * 1024, kSsh, true).c_str());
+    TEST_ASSERT_EQUAL_STRING("Not enough memory (60 KB free, 75 needed): close a Gemini page or the Scanner",
+                             roomBesideIrc(60 * 1024, kSsh, false).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_enough_of_both);
     RUN_TEST(test_too_little_free_is_said_first);
     RUN_TEST(test_a_block_too_small);
     RUN_TEST(test_a_full_record_fits_the_block);
+    RUN_TEST(test_beside_irc_needs_a_record_more);
+    RUN_TEST(test_room_beside_irc_says_what_to_close);
     return UNITY_END();
 }

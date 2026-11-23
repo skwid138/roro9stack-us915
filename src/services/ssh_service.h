@@ -28,6 +28,10 @@ class SshService {
 
     explicit SshService(Settings& settings);
 
+    // True while IRC is connected, or connecting: a session then also leaves IRC's next TLS record room
+    // (lib/net/src/tls_room.h, needBesideIrc).
+    std::function<bool()> ircConnected;
+
     // "" when the connection is on its way, or why not.
     std::string connect(const term::SshTarget& target, int cols, int rows);
     void disconnect();  // from any state; the terminal stays to be read until the next connect

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -23,6 +24,10 @@ class ScpService {
     static constexpr size_t kNeedFree = 75 * 1024;
 
     ScpService(Settings& settings, StorageService& storage, FileOps& files) : settings_(settings), storage_(storage), files_(files) {}
+
+    // True while IRC is connected, or connecting: a copy then also leaves IRC's next TLS record room
+    // (lib/net/src/tls_room.h, needBesideIrc).
+    std::function<bool()> ircConnected;
 
     // "" when it started, or why not.
     std::string start(const term::ScpArgs& args, bool sshOpen);

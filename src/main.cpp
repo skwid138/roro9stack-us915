@@ -192,6 +192,13 @@ static StatusInfo currentStatus() {
 }
 
 static void setupSafeMode(int crashes);
+
+// IRC holds a TLS connection, or is getting one: what else wants much memory leaves its next record room.
+static bool ircConnected() {
+    if (!irc) return false;
+    auto s = irc->status();
+    return s == IrcService::Status::Connecting || s == IrcService::Status::Registering || s == IrcService::Status::Online;
+}
 static const char* helpText();
 static void shellRun(const std::string& line);
 static ShellApp::Target shellProbe(const std::string& path);
@@ -230,10 +237,7 @@ void setup() {
     fileOps = new FileOps(*storageService, filesInUse);
     update->enableDailyCheck();
     update->holdMemory = [](bool hold) { irc->holdForUpdate(hold); };  // see UpdateService::holdMemory
-    update->ircConnected = []() {  // see UpdateService::ircConnected
-        auto s = irc->status();
-        return s == IrcService::Status::Connecting || s == IrcService::Status::Registering || s == IrcService::Status::Online;
-    };
+    update->ircConnected = ircConnected;  // see UpdateService::ircConnected
     irc = new IrcService(nvs, "roro_" + identity::defaultShortName(), *wifi, *storageService, *clockService, bus);
     statusLed = new StatusLed(*power);
     notifier = new Notifier(bus, settings, *statusLed);
@@ -264,8 +268,10 @@ void setup() {
     launcher.setManager(*apps);
     launcher.setSettings(settings);
     sshService = new SshService(settings);
+    sshService->ircConnected = ircConnected;  // SSH and SCP leave IRC's next record room (tls_room.h)
     sshApp = new SshApp(*sshService, settings, *storageService);
     scpService = new ScpService(settings, *storageService, *fileOps);
+    scpService->ircConnected = ircConnected;
     shellApp = new ShellApp(shellRun, shellProbe, shellList, shellCount, helpText(), *apps);
     shellApp->asking = [] { return scpService->asking(); };
     shellApp->answer = [](const std::string& password) { scpService->answer(password); };
