@@ -77,7 +77,6 @@ use); WireGuard; the card (150 KB put and got back identical, listings, its CID)
 received; a room server's login answered); GNSS; the IMU; the chip's temperature; the settings read back
 from NVS; the battery; Bluetooth advertising with the old bond, on and off twice; the speaker's task (its
 stack given 256 bytes more: 244 left after tones); the loop watchdog (a hung loop panics, the crash and its
-core dump are reported). By hand (2026-11-23): the keyboard, sound, the screen, SSH, pairing with the phone,
-the USB console.
-
-Not yet checked by hand: the LED, SCP, `sd put` over USB.
+core dump are reported). By hand (2026-11-23): the keyboard, sound, the screen, SSH and SCP, pairing with the phone, the USB
+console and `sd put` over it, and the LED (once the backlight is held at 100% while it is lit: it is
+powered through the backlight's switch, docs/milestones/M0.md).
