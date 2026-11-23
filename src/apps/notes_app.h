@@ -6,7 +6,7 @@
 
 #include "app.h"
 #include "apps/note_editor.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "file_list.h"
 #include "line_editor.h"
 #include "list_model.h"
@@ -63,7 +63,7 @@ class NotesApp : public App {
     Wait wait_ = Wait::None;
     std::vector<std::string> titles_;  // of the rows on screen
     int titlesFrom_ = -1;
-    std::unique_ptr<DialogModel> dialog_;
+    Question<> ask_;  // deleting target_
     std::string target_, question_;
     LineEditor name_{40};
     std::string message_;

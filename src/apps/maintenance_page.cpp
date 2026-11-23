@@ -13,7 +13,7 @@ constexpr int kCategories = sizeof(kCleanupCategories) / sizeof(kCleanupCategori
 
 void MaintenancePage::enter() {
     view_ = View::Main;
-    dialog_.reset();
+    ask_.close();
     main_.setCount(kRows);
     main_.select(kCleanUp);
 }
@@ -42,16 +42,15 @@ CleanupPlan::Live MaintenancePage::live() const {
 }
 
 void MaintenancePage::help(std::vector<KeyHelp>& out) const {
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (ask_.open()) return keys::add(out, keys::kDialog);
     keys::add(out, keys::kMaintenance);
 }
 
 bool MaintenancePage::onKey(const KeyEvent& e) {
-    if (dialog_) {
-        dialog_->onKey(e);
-        int result = dialog_->result();
-        if (result == 1) {
-            if (view_ == View::Main) {
+    if (ask_.onKey(e)) {
+        auto answer = ask_.answer();
+        if (answer && answer->confirmed()) {
+            if (answer->what == Ask::Erase) {
                 storage_.requestFormat();
             } else {
                 // What the question named, asked again: something may have started writing meanwhile.
@@ -61,7 +60,6 @@ bool MaintenancePage::onKey(const KeyEvent& e) {
                 enter();
             }
         }
-        if (result != DialogModel::kPending) dialog_.reset();
         return true;
     }
 
@@ -80,7 +78,7 @@ bool MaintenancePage::onKey(const KeyEvent& e) {
                         categories_.setCount(kCategories);
                         view_ = View::Categories;
                     } else if (main_.selected() == kErase) {
-                        dialog_.reset(new DialogModel({"Cancel", "Erase"}));
+                        ask_.ask(Ask::Erase, {"Cancel", "Erase"});
                     }
                     break;
                 default: break;
@@ -115,7 +113,7 @@ bool MaintenancePage::onKey(const KeyEvent& e) {
                     if (pending_.paths.empty() && pending_.inUse) warn("Those files are being written right now");
                     else if (pending_.paths.empty()) warn(clock_.today() < 0 ? "Clock not set: only Everything works"
                                                                              : "No files that old");
-                    else dialog_.reset(new DialogModel({"Cancel", "Delete"}));
+                    else ask_.ask(Ask::CleanUp, {"Cancel", "Delete"});
                     break;
                 default: break;
             }
@@ -150,9 +148,9 @@ void MaintenancePage::draw(Canvas& c) {
                         default: return ">";
                     }
                 });
-            if (dialog_)
+            if (ask_.isAbout(Ask::Erase))
                 widgets::dialog(c, "Erase SD card?", "Everything on the card is deleted. It becomes one FAT32 partition.",
-                                *dialog_);
+                                ask_.dialog());
             break;
         }
         case View::Categories:
@@ -173,14 +171,14 @@ void MaintenancePage::draw(Canvas& c) {
                     auto plan = planFor(i);
                     return plan.paths.empty() ? std::string("-") : formatBytes(plan.bytes);
                 });
-            if (dialog_) {
+            if (ask_.isAbout(Ask::CleanUp)) {
                 std::string message = "Delete " + std::to_string(pending_.paths.size()) + " files from " +
                                       kCleanupCategories[categories_.selected()].label + ", freeing " +
                                       formatBytes(pending_.bytes) + "?";
                 // Three lines of 32 characters: "Delete 123 files from Wi-Fi scan logs, freeing 12.3 MB?" fits with this.
                 if (pending_.inUse == 1) message += " 1 being written is kept.";
                 else if (pending_.inUse) message += " " + std::to_string(pending_.inUse) + " being written are kept.";
-                widgets::dialog(c, "Clean up", message, *dialog_);
+                widgets::dialog(c, "Clean up", message, ask_.dialog());
             }
             break;
     }

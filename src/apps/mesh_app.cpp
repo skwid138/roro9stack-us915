@@ -26,8 +26,7 @@ void MeshApp::onEnter() {
 void MeshApp::onExit() {
     mesh_.viewing(-1);
     mesh_.viewingDirect(nullptr);
-    dialog_.reset();
-    advertDialog_ = false;  // with its question: left set, the next "Remove?" sent a flood advert
+    ask_.close();
 }
 
 void MeshApp::open(View v) {
@@ -68,20 +67,17 @@ std::string MeshApp::timeOf(uint32_t utc) const {
 
 bool MeshApp::onKey(const KeyEvent& e) {
     requestRedraw();
-    if (dialog_) {
-        dialog_->onKey(e);
-        int result = dialog_->result();
-        if (result == DialogModel::kPending) return true;
-        dialog_.reset();
-        if (advertDialog_) {
-            advertDialog_ = false;
-            if (result == 1) {
+    if (ask_.onKey(e)) {
+        auto a = ask_.answer();
+        if (!a) return true;
+        if (a->what == Ask::Advert) {
+            if (a->confirmed()) {
                 std::string why = mesh_.advertise(true);
                 say(why.empty() ? "Advert sent to the whole mesh" : why);
             }
             return true;
         }
-        if (result == 1) {
+        if (a->confirmed()) {
             std::vector<mesh::ChannelSpec> list = mesh_.channels();
             int i = channels_.selected();
             if (i > 0 && i < static_cast<int>(list.size())) {
@@ -111,10 +107,7 @@ bool MeshApp::onKey(const KeyEvent& e) {
             else if (e.key == Key::Tab) open(View::Channels);
             else if (e.key == Key::Char && (e.ch == 'a' || e.ch == 'A')) {  // Q309: a flood advert, asked first
                 if (!mesh_.sending()) say("Mesh is Listening: Settings > GNSS and radio > Mesh");
-                else {
-                    advertDialog_ = true;
-                    dialog_.reset(new DialogModel({"Cancel", "Send"}));
-                }
+                else ask_.ask(Ask::Advert, {"Cancel", "Send"});
             } else if (e.key == Key::Select) {
                 int i = nodes_.selected();
                 if (i < 0 || i >= static_cast<int>(nodeList_.size())) return true;
@@ -153,10 +146,7 @@ bool MeshApp::onChannelsKey(const KeyEvent& e) {
         std::vector<mesh::ChannelSpec> list = mesh_.channels();
         int i = channels_.selected();
         if (i <= 0) say("Public stays");
-        else if (i < static_cast<int>(list.size())) {
-            advertDialog_ = false;  // this question is Remove's, whatever came before
-            dialog_.reset(new DialogModel({"Cancel", "Remove"}));
-        }
+        else if (i < static_cast<int>(list.size())) ask_.ask(Ask::Remove, {"Cancel", "Remove"});
         else say("A conversation stays: its messages go when newer ones come");
     } else return false;  // Back leaves the App
     return true;
@@ -380,14 +370,14 @@ void MeshApp::draw(Canvas& c) {
         if (view_ == View::Messages) c.fillRect(0, y - 1, area.w, 10, theme::kBackground);
         c.drawString(message_.c_str(), 4, y);
     }
-    if (dialog_ && advertDialog_) {
+    if (ask_.isAbout(Ask::Advert)) {
         widgets::dialog(c, "Advertise", "Tell the whole mesh about this device? Every repeater in range passes it on.",
-                        *dialog_);
-    } else if (dialog_) {
+                        ask_.dialog());
+    } else if (ask_.open()) {
         std::vector<mesh::ChannelSpec> list = mesh_.channels();
         int i = channels_.selected();
         std::string name = i >= 0 && i < static_cast<int>(list.size()) ? list[i].name : "";
-        widgets::dialog(c, "Remove", "Stop following " + name + "? Its history stays on the card.", *dialog_);
+        widgets::dialog(c, "Remove", "Stop following " + name + "? Its history stays on the card.", ask_.dialog());
     }
 }
 

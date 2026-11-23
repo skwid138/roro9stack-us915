@@ -175,8 +175,7 @@ std::string NoteEditor::open(const std::string& path) {
     if (!told.empty()) say(told);
     if (!left.empty()) {
         recovered_ = std::move(left);
-        ask_ = Ask::Recover;
-        dialog_.reset(new DialogModel({"Keep the note", "Use the copy"}));
+        ask_.ask(Ask::Recover, {"Keep the note", "Use the copy"});
     }
     return "";
 }
@@ -201,8 +200,7 @@ void NoteEditor::close() {
     if (doc_ && !givenUp_ && owed()) save(!power_.poweringOff());
     doc_.reset();
     card_.reset();
-    dialog_.reset();
-    ask_ = Ask::None;
+    ask_.close();
     std::string().swap(recovered_);
 }
 
@@ -287,7 +285,7 @@ bool NoteEditor::jump(bool toEnd) {
 }
 
 void NoteEditor::help(std::vector<KeyHelp>& out) const {
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (ask_.open()) return keys::add(out, keys::kDialog);
     keys::add(out, keys::kNotesEditor);
 }
 
@@ -295,25 +293,21 @@ bool NoteEditor::onKey(const KeyEvent& e) {
     if (!doc_) return false;
     NoteText* text_ = &doc_->text();
     redraw_ = true;
-    if (dialog_) {
-        dialog_->onKey(e);
-        int result = dialog_->result();
-        if (result == DialogModel::kPending) return true;
-        Ask asked = ask_;
-        ask_ = Ask::None;
-        dialog_.reset();
-        if (asked == Ask::Recover) {
-            if (result == 1) {
+    if (ask_.onKey(e)) {
+        auto a = ask_.answer();
+        if (!a) return true;
+        if (a->what == Ask::Recover) {
+            if (a->confirmed()) {
                 if (text_->setText(recovered_)) say("The unsaved copy is back");  // different from the card: saved in five seconds
                 else say("That copy is too big to edit");
-            } else {
+            } else {  // Back too: the owner hasn't decided otherwise (review #4)
                 std::string tmp = path_ + ".tmp";
                 storage_.runJob([tmp]() { card::remove(tmp.c_str()); });
             }
             std::string().swap(recovered_);
             return true;
         }
-        if (asked == Ask::LeaveUnsaved && result == 1) {
+        if (a->what == Ask::LeaveUnsaved && a->confirmed()) {
             givenUp_ = true;
             return false;
         }
@@ -345,8 +339,7 @@ bool NoteEditor::onKey(const KeyEvent& e) {
         case Key::Down: e.ctrl ? void(jump(true)) : page ? text_->pageDown() : text_->down(); break;
         case Key::Back:
             if (!owed() || save(true)) return false;
-            ask_ = Ask::LeaveUnsaved;
-            dialog_.reset(new DialogModel({"Stay", "Leave"}));
+            ask_.ask(Ask::LeaveUnsaved, {"Stay", "Leave"});
             break;
         default: break;
     }
@@ -358,7 +351,7 @@ bool NoteEditor::update(uint32_t) {
     if (!doc_) return false;
     uint32_t now = nowMs();
     // A save that failed is tried again every five seconds, not at every pass.
-    if (dirty() && !dialog_ && now - lastTryMs_ >= kSaveAfterMs &&
+    if (dirty() && !ask_.open() && now - lastTryMs_ >= kSaveAfterMs &&
         (now - lastKeyMs_ >= kSaveAfterMs || power_.screen() == ScreenState::Off))
         save(false);
     if (!message_.empty() && now - messageMs_ >= kMessageMs) {
@@ -404,12 +397,12 @@ void NoteEditor::draw(Canvas& c) {
     c.setTextColor(showMessage ? theme::kWarning : theme::kMuted);
     if (showMessage) c.drawString(message_.c_str(), 4, area.y + area.h - 9);
 
-    if (dialog_ && ask_ == Ask::Recover)
+    if (ask_.isAbout(Ask::Recover))
         widgets::dialog(c, "Unsaved copy", "A save of this note was cut short. Its copy has " + formatBytes(recovered_.size()) + ", the note " +
                                                formatBytes(text_->text().size()) + ".",
-                        *dialog_);
-    else if (dialog_)
-        widgets::dialog(c, "Not saved", "The note couldn't be saved: " + problem_ + ". Leave and lose what was typed?", *dialog_);
+                        ask_.dialog());
+    else if (ask_.open())
+        widgets::dialog(c, "Not saved", "The note couldn't be saved: " + problem_ + ". Leave and lose what was typed?", ask_.dialog());
 }
 
 }  // namespace roro

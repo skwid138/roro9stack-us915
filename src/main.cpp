@@ -74,6 +74,7 @@
 #include "storage_paths.h"
 #include "ui/icons.h"
 #include "ui/notifier.h"
+#include "question.h"
 #include "ui/screen.h"
 #include "scp_args.h"
 #include "version.h"
@@ -97,7 +98,7 @@ static FileOps* fileOps;
 static WebShare* webShare;
 // Installing a release by itself (issue #52): see autoUpdateStep().
 static release::AutoUpdate autoUpdate;
-static std::unique_ptr<DialogModel> autoDialog;
+static Question<> autoQuestion;  // install the release offered?
 static uint32_t lastKeyMs = 0;
 static bool autoRedraw = false;
 static std::vector<std::string> filesInUse(const std::string& path, bool folder);
@@ -108,7 +109,7 @@ static RadioService* radioService;
 static LoraCaptureService* loraCapture;
 static MeshService* meshService;
 static CompanionService* companionService;  // the MeshCore app over Bluetooth (M6)
-static std::unique_ptr<DialogModel> pinDialog;  // the PIN, while a phone pairs (Q322)
+static Question<> pinQuestion;  // the PIN, while a phone pairs (Q322)
 static uint32_t pinHidden = 0;  // the PIN whose dialog was put away
 static uint32_t pinShown = 0;   // the one the dialog shows
 static NoiseTest* noiseTest;
@@ -942,20 +943,20 @@ static void autoUpdateStep(uint32_t now) {
     if (!settings.getBool(Setting::InstallUpdates) && (autoUpdate.waiting() || autoUpdate.asking())) autoUpdate.withdraw();
     std::string tag;
     if (update->takeOffer(tag)) autoUpdate.offer(tag);
-    if (autoDialog && autoDialog->result() != DialogModel::kPending) autoUpdate.answer(autoDialog->result() == 1);
+    if (auto answer = autoQuestion.answer()) autoUpdate.answer(answer->confirmed());
     switch (autoUpdate.step(now, busyForRestart(), now - lastKeyMs)) {
         case release::AutoUpdate::Action::None: break;
         case release::AutoUpdate::Action::Ask:
-            autoDialog.reset(new DialogModel({"Cancel", "Accept"}));
+            autoQuestion.ask(Asked::It, {"Cancel", "Accept"});
             power->onNotification(now, now + release::AutoUpdate::kAskMs);  // a screen that is off lights up for it
             autoRedraw = true;
             break;
         case release::AutoUpdate::Action::Dismiss:
-            autoDialog.reset();
+            autoQuestion.close();
             autoRedraw = true;
             break;
         case release::AutoUpdate::Action::Install: {
-            autoDialog.reset();
+            autoQuestion.close();
             autoRedraw = true;
             std::string why = update->requestInstall(autoUpdate.tag(), true);
             if (!why.empty())
@@ -973,33 +974,26 @@ static void autoUpdateStep(uint32_t now) {
 // The PIN, while a phone pairs (Q322): over everything, until the pairing ends or it is put away.
 static void pinStep() {
     uint32_t pin = companionService ? companionService->pin() : 0;
-    if (pinDialog && pinDialog->result() != DialogModel::kPending) {
+    if (pinQuestion.answer()) {  // put away
         pinHidden = pin;
-        pinDialog.reset();
         autoRedraw = true;
     }
-    if (pin && pin != pinHidden && !pinDialog) {
-        pinDialog.reset(new DialogModel({"OK"}));
+    if (pin && pin != pinHidden && !pinQuestion.open()) {
+        pinQuestion.ask(Asked::It, {"OK"});
         pinShown = pin;
         power->onNotification(nowMs(), nowMs() + 60000);  // a screen that is off lights up for it
         autoRedraw = true;
     }
-    if (!pin && pinDialog) {
-        pinDialog.reset();
+    if (!pin && pinQuestion.open()) {
+        pinQuestion.close();
         autoRedraw = true;
     }
 }
 
 static void handleKey(const KeyEvent& e) {
     if (e.key == Key::Screenshot) return screenshotKey();
-    if (pinDialog) {
-        pinDialog->onKey(e);
-        return;
-    }
-    if (autoDialog) {  // the question takes every key until it is answered
-        autoDialog->onKey(e);
-        return;
-    }
+    if (pinQuestion.onKey(e)) return;
+    if (autoQuestion.onKey(e)) return;  // the question takes every key until it is answered
     apps->handleKey(e);
 }
 
@@ -1951,14 +1945,14 @@ static void loopPass() {
         lastStatus = status;
         redrawAfterUpdate = false;
         autoRedraw = false;
-        if (pinDialog) {
+        if (pinQuestion.open()) {
             std::string pin = std::to_string(pinShown);
-            Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", pinDialog.get(),
+            Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", &pinQuestion.dialog(),
                                       pin.substr(0, 3) + " " + pin.substr(3)};
             screen.render(*apps, status, toast, &question);
-        } else if (autoDialog) {
+        } else if (autoQuestion.open()) {
             Screen::Question question{"Update to " + autoUpdate.tag() + "?",
-                                      "It installs in " + std::to_string(autoUpdate.secondsLeft(now)) + " s unless you cancel, and the device restarts.", autoDialog.get()};
+                                      "It installs in " + std::to_string(autoUpdate.secondsLeft(now)) + " s unless you cancel, and the device restarts.", &autoQuestion.dialog()};
             screen.render(*apps, status, toast, &question);
         } else screen.render(*apps, status, toast);
         update->firstFrameDrawn();

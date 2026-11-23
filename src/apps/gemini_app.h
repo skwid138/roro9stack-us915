@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "app.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "gemtext.h"
 #include "line_editor.h"
 #include "services/gemini_service.h"
@@ -71,9 +71,11 @@ class GeminiApp : public App {
     uint32_t statusMs_ = 0;
     bool addressOpen_ = false;
     LineEditor address_{1024};
-    std::unique_ptr<DialogModel> certDialog_;
+    // Trusting a changed certificate (pendingCert_'s), or deleting this Saved Page. The certificate's
+    // question, coming with a page, takes the place of a Delete still unanswered.
+    enum class Ask { Certificate, Delete };
+    Question<Ask> ask_;
     GeminiPage pendingCert_;
-    std::unique_ptr<DialogModel> deleteDialog_;
     bool inputOpen_ = false, inputSensitive_ = false;
     std::string inputPrompt_, inputUrl_;
     LineEditor input_{1024};

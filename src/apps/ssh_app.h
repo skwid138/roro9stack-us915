@@ -5,9 +5,9 @@
 #include <vector>
 
 #include "app.h"
-#include "dialog_model.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "question.h"
 #include "services/ssh_service.h"
 #include "services/storage_service.h"
 #include "settings.h"
@@ -25,7 +25,7 @@ class SshApp : public App {
 
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
-    bool textEntryActive() const override { return view_ == View::Entry || (view_ == View::Session && !dialog_); }
+    bool textEntryActive() const override { return view_ == View::Entry || (view_ == View::Session && !dialog_.open()); }
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
     bool badge() const override { return ssh_.active(); }
@@ -61,8 +61,8 @@ class SshApp : public App {
     ListModel list_{8};
     std::vector<std::string> hosts_;
     LineEditor entry_{96}, password_{96};
-    std::unique_ptr<DialogModel> dialog_;
-    enum class Ask { None, Trust, NewKey, Forget } ask_ = Ask::None;
+    enum class Ask { Trust, NewKey, Forget };
+    Question<Ask> dialog_;
     SshService::State shownState_ = SshService::State::Idle;
     std::string message_;
     uint32_t messageMs_ = 0, shownRevision_ = 0, lastDrawMs_ = 0;

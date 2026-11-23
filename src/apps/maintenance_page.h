@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "cleanup_plan.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "key_help.h"
 #include "event_bus.h"
 #include "key_event.h"
@@ -32,6 +32,7 @@ class MaintenancePage {
 
    private:
     enum class View { Main, Categories, Ages };
+    enum class Ask { Erase, CleanUp };  // erase the card, or delete pending_
     enum Row { kCard, kLogs, kCaptures, kCleanUp, kErase, kRows };
 
     // `inUse`: leave out the files being written (asked per file, so only when confirming).
@@ -50,7 +51,7 @@ class MaintenancePage {
     ListModel ages_{theme::kContent.h / theme::kLineHeight};
     std::vector<std::vector<StoredFile>> listing_;
     bool haveListing_ = false;
-    std::unique_ptr<DialogModel> dialog_;
+    Question<Ask> ask_;
     CleanupPlan pending_;
 };
 

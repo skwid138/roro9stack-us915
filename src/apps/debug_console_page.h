@@ -3,11 +3,11 @@
 #include <memory>
 #include <string>
 
-#include "dialog_model.h"
 #include "key_event.h"
 #include "key_help.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "question.h"
 #include "services/wifi_service.h"
 #include "settings.h"
 #include "ui/canvas.h"
@@ -31,13 +31,12 @@ class DebugConsolePage {
 
    private:
     enum Row { kSwitch, kAddress, kNewToken, kTypeToken, kRows };
-    enum class Ask { None, SwitchOn, NewToken };
+    enum class Ask { SwitchOn, NewToken };
 
     Settings& settings_;
     WifiService& wifi_;
     ListModel list_{kRows};
-    std::unique_ptr<DialogModel> confirm_;
-    Ask ask_ = Ask::None;
+    Question<Ask> confirm_;
     bool typing_ = false;
     LineEditor editor_{64};
     std::string refusal_;

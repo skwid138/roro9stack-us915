@@ -38,8 +38,7 @@ std::string plural(uint32_t n, const char* one) { return std::to_string(n) + " "
 
 void StorageApp::onEnter() {
     view_ = sys::freeHeap() < kStartFloor ? View::NoMemory : View::Browse;
-    ask_ = Ask::None;
-    dialog_.reset();
+    ask_.close();
     message_.clear();
     cardPresent_ = storage_.state().present;
     // A copy left running is picked up where it is; anything else starts from a fresh listing.
@@ -108,6 +107,9 @@ void StorageApp::update(uint32_t nowMs) {
     }
     if (present != cardPresent_) {  // taken out, put in, or erased: back to the top
         cardPresent_ = present;
+        // A question was about a file on the card that went: "Delete" mustn't then delete the same path on
+        // another card (architecture review #4).
+        ask_.close();
         cwd_ = want_ = "/";
         selectAfter_.clear();
         loaded_ = false;
@@ -185,8 +187,7 @@ void StorageApp::onFinished(const FileOps::Status& s) {
             std::string name = files::fitName(baseName(target_.path), 20);
             if (s.exists && pasting_) {
                 question_ = name + " exists already in this folder. Replace it?";
-                ask_ = Ask::Replace;
-                dialog_.reset(new DialogModel({"Cancel", "Replace"}));
+                ask_.ask(Ask::Replace, {"Cancel", "Replace"});
                 return;
             }
             if (!s.error.empty()) say(s.error);
@@ -234,17 +235,13 @@ void StorageApp::askDelete(const Item& item, uint32_t count, uint32_t bytes) {
     else question_ = "Delete " + name + " and its " + plural(count, "file") + " (" + formatBytes(bytes) + ")?";
     question_ += " It can't be undone.";
     target_ = item;
-    ask_ = Ask::Delete;
-    dialog_.reset(new DialogModel({"Cancel", "Delete"}));
+    ask_.ask(Ask::Delete, {"Cancel", "Delete"});
     requestRedraw();
 }
 
-void StorageApp::onAnswer(int button) {
-    Ask asked = ask_;
-    ask_ = Ask::None;
-    dialog_.reset();
-    if (button != 1) return;
-    switch (asked) {
+void StorageApp::onAnswer(const Question<Ask>::Answer& answer) {
+    if (!answer.confirmed()) return;
+    switch (answer.what) {
         case Ask::Delete:
             selectIndex_ = rows_.selected();
             pasting_ = false;
@@ -255,7 +252,6 @@ void StorageApp::onAnswer(int button) {
             view_ = View::Maintenance;
             maintenance_.enter();
             break;
-        default: break;
     }
 }
 
@@ -294,7 +290,7 @@ void StorageApp::help(std::vector<KeyHelp>& out) const {
         case View::Share: return keys::add(out, keys::kStorageShare);
         default: break;
     }
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (ask_.open()) return keys::add(out, keys::kDialog);
     if (wantList_ || wait_ != Wait::None) return keys::add(out, keys::kStorageBusy);
     if (view_ == View::Name) return keys::add(out, keys::kStorageName);
     keys::add(out, keys::kStorage);
@@ -362,9 +358,8 @@ bool StorageApp::onKey(const KeyEvent& e) {
         }
         return true;
     }
-    if (dialog_) {
-        dialog_->onKey(e);
-        if (dialog_->result() != DialogModel::kPending) onAnswer(dialog_->result());
+    if (ask_.onKey(e)) {
+        if (auto answer = ask_.answer()) onAnswer(*answer);
         return true;
     }
     if (view_ == View::Details) {
@@ -423,8 +418,7 @@ bool StorageApp::onNameKey(const KeyEvent& e) {
 bool StorageApp::onBrowseKey(const KeyEvent& e) {
     auto askMaintenance = [this]() {
         question_ = "Clean-up and Erase delete files for good: there is no undo.";
-        ask_ = Ask::Maintenance;
-        dialog_.reset(new DialogModel({"Back", "Go on"}));
+        ask_.ask(Ask::Maintenance, {"Back", "Go on"});
     };
     if (e.key == Key::Back) {
         if (cwd_ == "/" || !cardPresent_) return false;  // leaves the App
@@ -558,9 +552,9 @@ void StorageApp::draw(Canvas& c) {
         c.drawString(renaming_ ? "Rename" : "New folder", box.x + 6, box.y + 4);
         widgets::lineEditor(c, editor_, {box.x + 6, box.y + 22, box.w - 12, theme::kLineHeight + 4});
     }
-    if (dialog_) {
-        const char* title = ask_ == Ask::Delete ? "Delete" : ask_ == Ask::Replace ? "Replace" : "Maintenance";
-        widgets::dialog(c, title, question_, *dialog_);
+    if (ask_.open()) {
+        const char* title = ask_.what() == Ask::Delete ? "Delete" : ask_.what() == Ask::Replace ? "Replace" : "Maintenance";
+        widgets::dialog(c, title, question_, ask_.dialog());
     } else if ((wait_ == Wait::Work || wait_ == Wait::CountToDelete) && nowMs() - waitSinceMs_ >= kQuietMs) {
         drawProgress(c);
     }

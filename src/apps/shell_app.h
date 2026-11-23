@@ -7,7 +7,7 @@
 
 #include "app.h"
 #include "app_manager.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "input_history.h"
 #include "line_editor.h"
 #include "shell_log.h"
@@ -45,7 +45,7 @@ class ShellApp : public App {
     void onEnter() override;
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
-    bool textEntryActive() const override { return !confirm_; }
+    bool textEntryActive() const override { return !confirm_.open(); }
     void update(uint32_t nowMs) override;
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
@@ -64,7 +64,7 @@ class ShellApp : public App {
     std::string ownHelp_;  // the Shell's own commands and the keys `key` takes, in the form of `help`'s text
     LineEditor input_{240};
     InputHistory history_{16};
-    std::unique_ptr<DialogModel> confirm_;
+    Question<> confirm_;  // run the `rm` in pending_?
     std::string pending_, question_;  // the `rm` being asked about, and what's asked
     uint32_t ringPos_ = 0, seenRevision_ = 0;
     int scroll_ = 0;  // wrapped lines scrolled back from the bottom

@@ -160,7 +160,7 @@ void GeminiApp::update(uint32_t nowMs) {
         switch (result.outcome) {
             case GeminiPage::Outcome::CertificateChanged:
                 pendingCert_ = std::move(result);
-                certDialog_.reset(new DialogModel({"Cancel", "Trust it"}));
+                ask_.ask(Ask::Certificate, {"Cancel", "Trust it"});
                 break;
             case GeminiPage::Outcome::Failed:
                 showMessage(url, "# Can't open this page\n" + result.error + "\n=> " + url + " Try again\n");
@@ -304,7 +304,7 @@ void GeminiApp::selectLink(int direction) {
 }
 
 void GeminiApp::help(std::vector<KeyHelp>& out) const {
-    if (certDialog_ || deleteDialog_) return keys::add(out, keys::kDialog);
+    if (ask_.open()) return keys::add(out, keys::kDialog);
     if (inputOpen_) return keys::add(out, keys::kGeminiAnswer);
     if (addressOpen_) return keys::add(out, keys::kGeminiAddress);
     if (isSaved()) keys::add(out, keys::kGeminiSaved);
@@ -317,21 +317,13 @@ const char* GeminiApp::helpTitle() const {
 
 bool GeminiApp::onKey(const KeyEvent& e) {
     requestRedraw();
-    if (certDialog_) {
-        certDialog_->onKey(e);
-        if (certDialog_->result() == DialogModel::kPending) return true;
-        if (certDialog_->result() == 1) {
+    if (ask_.onKey(e)) {
+        auto a = ask_.answer();
+        if (a && a->confirmed() && a->what == Ask::Certificate) {
             gemini_.trust(pendingCert_.host, pendingCert_.port, pendingCert_.presented);
             navigate(pendingCert_.requested, false);
         }
-        certDialog_.reset();
-        return true;
-    }
-    if (deleteDialog_) {
-        deleteDialog_->onKey(e);
-        if (deleteDialog_->result() == DialogModel::kPending) return true;
-        if (deleteDialog_->result() == 1) gemini_.deleteSaved(savedPathOf());
-        deleteDialog_.reset();
+        if (a && a->confirmed() && a->what == Ask::Delete) gemini_.deleteSaved(savedPathOf());
         return true;
     }
     if (inputOpen_) {
@@ -426,7 +418,7 @@ bool GeminiApp::onKey(const KeyEvent& e) {
                     if (isSaved() && gemini_.refresh(savedPathOf())) reopen_ = page_.url;
                     break;
                 case 'd':  // Q85
-                    if (isSaved()) deleteDialog_.reset(new DialogModel({"Keep", "Delete"}));
+                    if (isSaved()) ask_.ask(Ask::Delete, {"Keep", "Delete"});
                     break;
                 default: break;
             }
@@ -516,12 +508,12 @@ void GeminiApp::draw(Canvas& c) {
             widgets::lineEditor(c, masked, box);
         } else widgets::lineEditor(c, input_, box);
     }
-    if (deleteDialog_) widgets::dialog(c, "Delete this Saved Page?", page_.savedFrom, *deleteDialog_);
-    if (certDialog_)
+    if (ask_.isAbout(Ask::Delete)) widgets::dialog(c, "Delete this Saved Page?", page_.savedFrom, ask_.dialog());
+    if (ask_.isAbout(Ask::Certificate))
         widgets::dialog(c, "Certificate changed",
                         pendingCert_.host + " now shows a different certificate. Was " + pendingCert_.pinned.substr(0, 16) +
                             "..., now " + pendingCert_.presented.substr(0, 16) + "...",
-                        *certDialog_);
+                        ask_.dialog());
 }
 
 void GeminiApp::drawLine(Canvas& c, size_t i, int firstRow, int y, int rowsLeft) {

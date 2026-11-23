@@ -211,7 +211,7 @@ void FileViewer::close() {
     file_.reset();
     image_.close();
     pager_.reset();
-    confirm_.reset();
+    confirm_.close();
     message_.clear();
     std::vector<std::string>().swap(shown_);
     std::vector<std::string>().swap(details_);
@@ -275,7 +275,7 @@ void FileViewer::openPacket(int index) {
 }
 
 void FileViewer::help(std::vector<KeyHelp>& out) const {
-    if (confirm_) return keys::add(out, keys::kDialog);
+    if (confirm_.open()) return keys::add(out, keys::kDialog);
     switch (mode_) {
         case Mode::Text: keys::add(out, keys::kViewerText); break;
         case Mode::Hex: keys::add(out, keys::kViewerHex); break;
@@ -288,10 +288,9 @@ void FileViewer::help(std::vector<KeyHelp>& out) const {
 }
 
 bool FileViewer::onKey(const KeyEvent& e) {
-    if (confirm_) {
-        confirm_->onKey(e);
-        if (confirm_->result() == 1) update_.installFromSd(path_);
-        if (confirm_->result() != DialogModel::kPending) confirm_.reset();
+    if (confirm_.onKey(e)) {
+        auto a = confirm_.answer();
+        if (a && a->confirmed()) update_.installFromSd(path_);
         return true;
     }
     if (mode_ == Mode::Packet) {
@@ -335,7 +334,7 @@ bool FileViewer::onKey(const KeyEvent& e) {
             else if (e.key == Key::Select) openPacket(packets_.selected());
             break;
         case Mode::Ota:
-            if (e.key == Key::Select && scan_ && scan_->done && scan_->genuine) confirm_.reset(new DialogModel({"Cancel", "Install"}));
+            if (e.key == Key::Select && scan_ && scan_->done && scan_->genuine) confirm_.ask(Asked::It, {"Cancel", "Install"});
             break;
         default: break;
     }
@@ -468,8 +467,8 @@ void FileViewer::draw(Canvas& c) {
             }
             widgets::textLines(c, lines, 0, body);
             right = formatBytes(size_);
-            if (confirm_) {
-                widgets::dialog(c, "Install update?", "The device restarts into " + scan_->version + " once it's written.", *confirm_);
+            if (confirm_.open()) {
+                widgets::dialog(c, "Install update?", "The device restarts into " + scan_->version + " once it's written.", confirm_.dialog());
                 return;
             }
             break;

@@ -8,7 +8,7 @@
 #include "apps/file_viewer.h"
 #include "apps/maintenance_page.h"
 #include "apps/note_editor.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "event_bus.h"
 #include "file_list.h"
 #include "line_editor.h"
@@ -42,7 +42,7 @@ class StorageApp : public App {
 
    private:
     enum class View { Browse, Details, Name, Viewer, Editor, Maintenance, NoMemory, Share };
-    enum class Ask { None, Delete, Replace, Maintenance };
+    enum class Ask { Delete, Replace, Maintenance };
     enum class Wait { None, List, CountToDelete, CountForDetails, Work };  // what the running operation is for
     static constexpr int kRows = 8;
     static constexpr size_t kStartFloor = 55 * 1024;  // Q86, Q136
@@ -57,7 +57,7 @@ class StorageApp : public App {
     void onFinished(const FileOps::Status& s);
     bool onBrowseKey(const KeyEvent& e);
     bool onNameKey(const KeyEvent& e);
-    void onAnswer(int button);
+    void onAnswer(const Question<Ask>::Answer& answer);
     Item selected() const;  // empty on the Maintenance row or in an empty folder
     bool onMaintenanceRow() const { return cwd_ == "/" && rows_.selected() == static_cast<int>(list_.count()); }
     void paste(bool replace);
@@ -90,9 +90,8 @@ class StorageApp : public App {
     uint32_t waitSinceMs_ = 0, lastDrawMs_ = 0;
     Item clip_, target_;  // the clipboard; what a dialog, the editor or the details are about
     bool cut_ = false;
-    Ask ask_ = Ask::None;
-    std::unique_ptr<DialogModel> dialog_;
-    std::string question_;
+    Question<Ask> ask_;
+    std::string question_;  // what ask_ says
     LineEditor editor_{60};
     bool renaming_ = false;  // Name view: renaming target_, or else a new folder
     bool pasting_ = false;   // the operation running came from v: it may ask to replace

@@ -4,12 +4,12 @@
 #include <string>
 #include <vector>
 
-#include "dialog_model.h"
 #include "key_help.h"
 #include "key_event.h"
 #include <functional>
 
 #include "note_document.h"
+#include "question.h"
 #include "services/clock_service.h"
 #include "services/power_service.h"
 #include "services/storage_service.h"
@@ -47,7 +47,7 @@ class NoteEditor {
     void draw(Canvas& c);
 
    private:
-    enum class Ask { None, Recover, LeaveUnsaved };
+    enum class Ask { Recover, LeaveUnsaved };
 
     class Card;
     bool dirty() const { return doc_ && doc_->dirty(); }
@@ -68,8 +68,7 @@ class NoteEditor {
     uint32_t lastKeyMs_ = 0, lastTryMs_ = 0;
     bool givenUp_ = false;  // "Leave" after a save that failed
     std::string recovered_;  // what a temporary file left behind holds, until the user has chosen
-    Ask ask_ = Ask::None;
-    std::unique_ptr<DialogModel> dialog_;
+    Question<Ask> ask_;
     std::string message_, problem_;
     uint32_t messageMs_ = 0;
     bool redraw_ = false;

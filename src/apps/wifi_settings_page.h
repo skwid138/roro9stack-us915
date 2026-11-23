@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-#include "dialog_model.h"
+#include "question.h"
 #include "event_bus.h"
 #include "key_event.h"
 #include "key_help.h"
@@ -67,7 +67,7 @@ class WifiSettingsPage {
     LineEditor editor_{63};
     std::string newSsid_;
     bool newHidden_ = false;
-    std::unique_ptr<DialogModel> forgetDialog_;
+    Question<> forget_;  // forget netSsid_?
     // The Saved Network whose page is open, and its IP setting as being typed (a draft: applied on
     // leaving the page, so a half-typed address is never used).
     std::string netSsid_;

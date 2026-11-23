@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "app.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "event_bus.h"
 #include "line_editor.h"
 #include "list_model.h"
@@ -19,7 +19,7 @@ class DemoApp : public App {
     explicit DemoApp(EventBus& bus) : bus_(bus) {}
     void onEnter() override;
     bool onKey(const KeyEvent& e) override;
-    bool textEntryActive() const override { return page_ == Page::Editor && !dialog_; }
+    bool textEntryActive() const override { return page_ == Page::Editor && !dialog_.open(); }
     void draw(Canvas& c) override;
     void help(std::vector<KeyHelp>& out) const override;
 
@@ -34,7 +34,7 @@ class DemoApp : public App {
     int textScroll_ = 0;
     int textLineCount_ = 0;
     LineEditor editor_{39};
-    std::unique_ptr<DialogModel> dialog_;
+    Question<> dialog_;
 };
 
 }  // namespace roro

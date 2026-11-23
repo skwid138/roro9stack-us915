@@ -25,8 +25,7 @@ bool endsWith(const std::string& s, const std::string& suffix) {
 }  // namespace
 
 void FirmwarePage::enter() {
-    confirm_.reset();
-    ask_ = Ask::None;
+    confirm_.close();
     view_ = View::Main;
     message_.clear();
     {
@@ -89,13 +88,12 @@ bool FirmwarePage::installable(std::string& why) const {
 
 bool FirmwarePage::onKey(const KeyEvent& e) {
     if (view_ != View::Main) {
-        if (confirm_) {
-            confirm_->onKey(e);
-            if (confirm_->result() == 1 && ask_ == Ask::Release) {
+        if (confirm_.onKey(e)) {
+            auto a = confirm_.answer();
+            if (a && a->confirmed() && a->what == Ask::Release) {
                 std::string why = update_.requestInstall(shown_.tag);
                 if (!why.empty()) say(why);
             }
-            if (confirm_->result() != DialogModel::kPending) confirm_.reset();
             return true;
         }
         if (view_ == View::Release) {
@@ -106,8 +104,7 @@ bool FirmwarePage::onKey(const KeyEvent& e) {
             else if (e.key == Key::Select) {
                 std::string why;
                 if (!installable(why)) return say(why), true;
-                ask_ = Ask::Release;
-                confirm_.reset(new DialogModel({"Cancel", "Install"}));
+                confirm_.ask(Ask::Release, {"Cancel", "Install"});
             }
             return true;
         }
@@ -122,11 +119,10 @@ bool FirmwarePage::onKey(const KeyEvent& e) {
     }
 
     auto found = files();
-    if (confirm_) {
-        confirm_->onKey(e);
+    if (confirm_.onKey(e)) {
+        auto a = confirm_.answer();
         int pick = list_.selected() - kFixed;
-        if (confirm_->result() == 1 && pick >= 0 && pick < static_cast<int>(found.size())) update_.installFromSd(found[pick]);
-        if (confirm_->result() != DialogModel::kPending) confirm_.reset();
+        if (a && a->confirmed() && pick >= 0 && pick < static_cast<int>(found.size())) update_.installFromSd(found[pick]);
         return true;
     }
     list_.setCount(kFixed + static_cast<int>(found.size()));
@@ -147,8 +143,7 @@ bool FirmwarePage::onKey(const KeyEvent& e) {
                 view_ = View::Older;
                 if (olderReleases_.empty() && !update_.giteaBusy()) update_.requestList();
             } else if (list_.selected() >= kFixed) {
-                ask_ = Ask::SdFile;
-                confirm_.reset(new DialogModel({"Cancel", "Install"}));
+                confirm_.ask(Ask::SdFile, {"Cancel", "Install"});
             }
             break;
         default: break;
@@ -169,15 +164,15 @@ void FirmwarePage::draw(Canvas& c) {
         case View::Release: drawRelease(c); break;
         case View::Older: drawOlder(c); break;
     }
-    if (confirm_ && view_ != View::Main) {
+    if (confirm_.open() && view_ != View::Main) {
         std::string running = update_.runningVersion();
         bool older = versionOlder(shown_.tag, running);
         widgets::dialog(c, older ? "Go back?" : "Install update?",
                         older ? shown_.tag + " is older than " + running + ". Install it anyway? The device restarts."
                               : shown_.tag + " replaces " + running + ". The device restarts once it's written.",
-                        *confirm_);
+                        confirm_.dialog());
     }
-    if (!message_.empty() && !confirm_) {
+    if (!message_.empty() && !confirm_.open()) {
         c.setFont(&fonts::small);
         c.setTextColor(theme::kWarning);
         c.setTextDatum(top_left);
@@ -237,7 +232,7 @@ void FirmwarePage::drawOlder(Canvas& c) {
 }
 
 void FirmwarePage::help(std::vector<KeyHelp>& out) const {
-    if (confirm_) return keys::add(out, keys::kDialog);
+    if (confirm_.open()) return keys::add(out, keys::kDialog);
     switch (view_) {
         case View::Main: keys::add(out, keys::kFirmware); break;
         case View::Release: keys::add(out, keys::kFirmwareRelease); break;
@@ -285,10 +280,10 @@ void FirmwarePage::drawMain(Canvas& c) {
                 default: return "install >";
             }
         });
-    if (confirm_) {
+    if (confirm_.open()) {
         int pick = list_.selected() - kFixed;
         std::string name = pick >= 0 && pick < static_cast<int>(found.size()) ? found[pick] : "";
-        widgets::dialog(c, "Install update?", name + " is checked before anything is written. The device restarts after.", *confirm_);
+        widgets::dialog(c, "Install update?", name + " is checked before anything is written. The device restarts after.", confirm_.dialog());
     }
 }
 

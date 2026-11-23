@@ -24,7 +24,7 @@ void ShellApp::onEnter() {
     console.shellShowsAll(false);  // its own replies only, each time it's opened
     ringPos_ = 0;
     scroll_ = 0;
-    confirm_.reset();
+    confirm_.close();
     // What Tab completes besides the firmware's own commands, written as `help` writes them.
     ownHelp_ = "help | clear | quit | exit\nkey up|down|left|right|select|back|home|del|tab|space|help|shot\n";
     log_.clear();
@@ -41,7 +41,7 @@ void ShellApp::onExit() {
     open_ = false;
     log_.clear();
     std::string().swap(ownHelp_);
-    confirm_.reset();
+    confirm_.close();
 }
 
 void ShellApp::update(uint32_t) {
@@ -95,7 +95,7 @@ void ShellApp::enter(const std::string& line) {
         }
         if (ask) {
             pending_ = line;
-            confirm_.reset(new DialogModel({"Cancel", "Delete"}));
+            confirm_.ask(Asked::It, {"Cancel", "Delete"});
             return;
         }
     }
@@ -104,12 +104,11 @@ void ShellApp::enter(const std::string& line) {
 
 bool ShellApp::onKey(const KeyEvent& e) {
     requestRedraw();
-    if (confirm_) {
-        confirm_->onKey(e);
-        if (confirm_->result() == DialogModel::kPending) return true;
-        if (confirm_->result() == 1) runNow(pending_);
-        else log_.add("Not deleted.");
-        confirm_.reset();
+    if (confirm_.onKey(e)) {
+        if (auto answer = confirm_.answer()) {
+            if (answer->confirmed()) runNow(pending_);
+            else log_.add("Not deleted.");
+        }
         return true;
     }
     // Alt + ; / Alt + . scroll back and forward; Up / Down (Fn + ; / Fn + .) recall earlier lines.
@@ -179,7 +178,7 @@ bool ShellApp::onKey(const KeyEvent& e) {
 }
 
 void ShellApp::help(std::vector<KeyHelp>& out) const {
-    if (confirm_) return keys::add(out, keys::kDialog);
+    if (confirm_.open()) return keys::add(out, keys::kDialog);
     keys::add(out, keys::kShell);
 }
 
@@ -230,7 +229,7 @@ void ShellApp::draw(Canvas& c) {
     } else {
         widgets::lineEditor(c, input_, {2, area.y + area.h - inputH, area.w - 4, 0});
     }
-    if (confirm_) widgets::dialog(c, "Delete?", question_, *confirm_);
+    if (confirm_.open()) widgets::dialog(c, "Delete?", question_, confirm_.dialog());
 }
 
 }  // namespace roro
