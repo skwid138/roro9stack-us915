@@ -10,3 +10,7 @@ target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error=format -Wno-error=cha
 # Its ESP-IDF code paths test ESP32, which Arduino used to define for everything: here only (MeshCore and
 # RadioLib take Arduino's paths when it is defined).
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ESP32=1)
+# A channel's packets 4 KB at most (32 KB as it comes), its window kept at 8 KB: a data packet sits at once in the
+# socket's buffer, decrypted, and in the channel's, and an SCP download took the heap to 17 KB, its largest block
+# to 6 KB, until a packet found no room and the channel lost its buffer (2026-11-23, patches/LibSSH-ESP32).
+target_compile_definitions(${COMPONENT_LIB} PRIVATE CHANNEL_MAX_PACKET=4096)

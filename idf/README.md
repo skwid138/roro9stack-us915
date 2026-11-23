@@ -31,6 +31,7 @@ The image is `build/roro9stack.bin`, signed and pushed as any other (`scripts/ma
 | `main/idf_component.yml` | Espressif's libsodium from the registry; M5GFX 0.2.33 and M5Unified 0.2.26 from `third_party/` (`override_path`: by git tag, M5Unified's own request brought M5GFX 0.3.0, which turns the screen) |
 | `components/roro_lib` | `lib/`, upstream MeshCore with it |
 | `components/RadioLib`, `LibSSH-ESP32`, `wireguard` | Our build files, on sources `fetch_sources.sh` clones at the pinned tags into `third_party/` |
+| `patches/<library>/*.patch` | Our fixes to a library, applied by `fetch_sources.sh` after the clone; a clone remembers which (`.roro-patches`), and a changed patch makes a fresh one. LibSSH-ESP32: a channel read without its buffer returns an error |
 
 Git ignores `build*/`, `managed_components/`, `third_party/`, `elves/` and `dependencies.lock` (the versions are pinned exactly in `main/idf_component.yml`, and the lock records the M5 libraries by their absolute path in the container).
 
