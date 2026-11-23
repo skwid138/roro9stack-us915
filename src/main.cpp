@@ -552,6 +552,12 @@ static void ipTrialStep() {
 static std::vector<TaskSample> tasksBefore;
 static uint32_t tasksTotal = 0, tasksDueMs = 0;
 static bool tasksPending = false;
+// `mem mark`: free memory and the largest block then, and the smallest largest block since, sampled each pass of
+// the loop (TLS needs a 17 KB block, tls_room.h); the lowest free memory is the heap's own (local minimum).
+static struct {
+    bool on;
+    uint32_t free, largest, smallestLargest;
+} memMark;
 
 // What the firmware is writing right now: the Storage App and the console leave those alone (Q130).
 // The files being written (lib/files/src/in_use.h): each writer holds its own (a Track, a Capture, a file
@@ -786,6 +792,7 @@ static void helpStep() {
 }
 
 static void tasksStep() {
+    if (memMark.on) memMark.smallestLargest = std::min(memMark.smallestLargest, sys::largestBlock());
     if (!tasksPending || static_cast<int32_t>(nowMs() - tasksDueMs) < 0) return;
     tasksPending = false;
     Console::As as(tasksFrom);
@@ -1247,6 +1254,20 @@ static void runCommand(std::string line, bool fromSerial = false) {
             loopSpin = on;
             console.printf("loop: %s\n", loopSpin ? "spinning, no rest" : "resting between passes");
             break;
+        case Cmd::MemMark:  // what a feature costs (ADR 0006, 0012): mark, use it, then `mem peak`
+            heap_caps_monitor_local_minimum_free_size_stop();  // a mark before: from now instead
+            heap_caps_monitor_local_minimum_free_size_start();
+            memMark = {true, sys::freeHeap(), sys::largestBlock(), sys::largestBlock()};
+            console.printf("mem: marked, %u B free, largest block %u B\n", (unsigned)memMark.free, (unsigned)memMark.largest);
+            break;
+        case Cmd::MemPeak: {
+            if (!memMark.on) return (void)console.println("mem: `mem mark` first");
+            uint32_t low = sys::minFreeHeap();
+            console.printf("mem: %u B free now, lowest %u B since the mark: it cost %u B; smallest largest block %u B (%u at the mark)\n",
+                           (unsigned)sys::freeHeap(), (unsigned)low, (unsigned)(memMark.free > low ? memMark.free - low : 0),
+                           (unsigned)memMark.smallestLargest, (unsigned)memMark.largest);
+            break;
+        }
         case Cmd::Tasks:  // sampled now, printed a second later by tasksStep(): the loop must run in between
             tasksTotal = system_info::sampleTasks(tasksBefore);
             tasksDueMs = nowMs() + 1000;

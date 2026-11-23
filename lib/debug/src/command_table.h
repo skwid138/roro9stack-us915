@@ -12,7 +12,7 @@ namespace roro::debug {
 
 enum class Cmd : uint8_t {
     Help, NetTool, Cancel, Uname, Scp, Ssh, Vpn, Debug, Screenshot, RdbgOnly,
-    Info, LoopSpin, Tasks, Net, Reboot, BootOther, LogLevel, Update, Install,
+    Info, LoopSpin, Tasks, MemMark, MemPeak, Net, Reboot, BootOther, LogLevel, Update, Install,
     FileOp, Ls, Cat, SdFill, SdPut, SdCard, SdList, Log,
     LoraProbe, LoraStatus, LoraRx, LoraPreset, LoraCustom, LoraSweep, LoraCapture, LoraInject, LoraTx,
     LoraNoiseTest, LoraNoiseReport,

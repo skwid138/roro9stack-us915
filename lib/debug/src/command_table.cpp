@@ -32,6 +32,8 @@ const CommandSpec kCommands[] = {
     {"loop spin on", Cmd::LoopSpin, Args::None, false},
     {"loop spin off", Cmd::LoopSpin, Args::None, false},
     {"tasks", Cmd::Tasks, Args::None, true},
+    {"mem mark", Cmd::MemMark, Args::None, false},
+    {"mem peak", Cmd::MemPeak, Args::None, false},
     {"net", Cmd::Net, Args::None, true},
     {"reboot", Cmd::Reboot, Args::None, true},
     {"boot other", Cmd::BootOther, Args::None, true},
@@ -128,7 +130,9 @@ const size_t kCommandCount = sizeof(kCommands) / sizeof(kCommands[0]);
 
 const char* const kCommandHelp =
     "info              firmware, uptime, memory, Wi-Fi, app slots\n"
-    "tasks             FreeRTOS tasks over the next second: state, priority, free stack, CPU share\n"    "net               bytes each network service has read and written since boot\n"
+    "tasks             FreeRTOS tasks over the next second: state, priority, free stack, CPU share\n"
+    "mem mark          from now on, the lowest free memory and the smallest largest block\n"
+    "mem peak          since `mem mark`: the lowest free memory, what it cost, the smallest largest block\n"    "net               bytes each network service has read and written since boot\n"
     "reboot            restart\n"
     "boot other        restart into the other app slot (manual Rollback)\n"
     "log level <0-5>   ESP-IDF log level (0 none ... 5 verbose)\n"
