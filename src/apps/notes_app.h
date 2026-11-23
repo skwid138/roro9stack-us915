@@ -61,6 +61,7 @@ class NotesApp : public App {
     std::string selectAfter_;
     int selectIndex_ = 0;
     Wait wait_ = Wait::None;
+    uint32_t ticket_ = 0;  // the FileOps operation waited for
     std::vector<std::string> titles_;  // of the rows on screen
     int titlesFrom_ = -1;
     Question<> ask_;  // deleting target_

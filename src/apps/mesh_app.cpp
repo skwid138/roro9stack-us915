@@ -283,6 +283,7 @@ void MeshApp::update(uint32_t nowMs) {
 }
 
 void MeshApp::help(std::vector<KeyHelp>& out) const {
+    if (ask_.open()) return keys::add(out, keys::kDialog);  // it takes the keys (review #4)
     switch (view_) {
         case View::Channels: keys::add(out, keys::kMesh); break;
         case View::Password: keys::add(out, keys::kMeshPassword); break;

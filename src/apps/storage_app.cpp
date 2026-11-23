@@ -91,6 +91,7 @@ bool StorageApp::work(const std::string& why, const std::string& selectAfter) {
         return false;
     }
     wait_ = Wait::Work;
+    ticket_ = ops_.ticket();
     waitSinceMs_ = nowMs();
     selectAfter_ = selectAfter;
     return true;
@@ -123,15 +124,16 @@ void StorageApp::update(uint32_t nowMs) {
         if (view_ == View::Details || view_ == View::Name || view_ == View::Viewer) view_ = View::Browse;
         requestRedraw();
     }
-    if (wantList_ && present && wait_ == Wait::None && !ops_.busy() && ops_.list(want_).empty()) {
+    if (wantList_ && present && view_ != View::NoMemory && wait_ == Wait::None && !ops_.busy() && ops_.list(want_).empty()) {
         wantList_ = false;
         wait_ = Wait::List;
+        ticket_ = ops_.ticket();
         waitSinceMs_ = nowMs;
     }
     if (view_ == View::Viewer && viewer_.update(nowMs)) requestRedraw();
     if (view_ == View::Editor && noteEditor_.update(nowMs)) requestRedraw();
     FileOps::Status s;
-    if (wait_ != Wait::None && ops_.finished(s)) {
+    if (wait_ != Wait::None && ops_.finished(ticket_, s)) {
         onFinished(s);
         requestRedraw();
     }
@@ -161,8 +163,9 @@ void StorageApp::onFinished(const FileOps::Status& s) {
                 }
                 if (want_ != "/") return open("/");
                 list_.clear();
+            } else if (!ops_.takeListing(ticket_, list_)) {
+                return open(want_, selectAfter_);  // another listing took its place meanwhile
             } else {
-                ops_.takeListing(list_);
                 list_.sort(sort_);
             }
             cwd_ = want_;
@@ -273,69 +276,102 @@ void StorageApp::showDetails(const Item& item) {
     if (!why.empty()) details_.push_back("Read-only: " + why);
     if (item.folder) {
         details_.push_back("Counting...");
-        if (ops_.count(item.path).empty()) wait_ = Wait::CountForDetails;
+        if (ops_.count(item.path).empty()) {
+            wait_ = Wait::CountForDetails;
+            ticket_ = ops_.ticket();
+        }
         else details_.pop_back();
     }
     detailsTop_ = 0;
     view_ = View::Details;
 }
 
+// What is on top takes the keys and names them (lib/storage_model/src/storage_mode.h).
+storage::Layer StorageApp::layer() const {
+    return storage::layerOf({view_, ask_.open(), wantList_ || wait_ == Wait::List, wait_ != Wait::None && wait_ != Wait::List});
+}
+
 void StorageApp::help(std::vector<KeyHelp>& out) const {
-    switch (view_) {
-        case View::NoMemory: return;
-        case View::Maintenance: return maintenance_.help(out);
-        case View::Editor: return noteEditor_.help(out);
-        case View::Viewer: return viewer_.help(out);
-        case View::Details: return keys::add(out, keys::kStorageDetails);
-        case View::Share: return keys::add(out, keys::kStorageShare);
-        default: break;
+    using L = storage::Layer;
+    switch (layer()) {
+        case L::NoMemory: return;
+        case L::Share: return keys::add(out, keys::kStorageShare);
+        case L::Maintenance: return maintenance_.help(out);
+        case L::Editor: return noteEditor_.help(out);
+        case L::Viewer: return viewer_.help(out);
+        case L::Question: return keys::add(out, keys::kDialog);
+        case L::Details: return keys::add(out, keys::kStorageDetails);
+        case L::Reading: return;  // nothing stops a folder being read: it's over in a moment
+        case L::Working: return keys::add(out, keys::kStorageBusy);
+        case L::Name: return keys::add(out, keys::kStorageName);
+        case L::Browse: return keys::add(out, keys::kStorage);
     }
-    if (ask_.open()) return keys::add(out, keys::kDialog);
-    if (wantList_ || wait_ != Wait::None) return keys::add(out, keys::kStorageBusy);
-    if (view_ == View::Name) return keys::add(out, keys::kStorageName);
-    keys::add(out, keys::kStorage);
 }
 
 const char* StorageApp::helpTitle() const {
-    switch (view_) {
-        case View::Maintenance: return "Storage: maintenance";
-        case View::Editor: return "Storage: the editor";
-        case View::Viewer: return "Storage: a file";
-        case View::Details: return "Storage: details";
-        case View::Share: return "Storage: sharing";
-        case View::Name: return "Storage: a name";
+    using L = storage::Layer;
+    switch (layer()) {
+        case L::Share: return "Storage: sharing";
+        case L::Maintenance: return "Storage: maintenance";
+        case L::Editor: return "Storage: the editor";
+        case L::Viewer: return "Storage: a file";
+        case L::Details: return "Storage: details";
+        case L::Name: return "Storage: a name";
         default: return nullptr;
     }
 }
 
 bool StorageApp::onKey(const KeyEvent& e) {
     requestRedraw();
-    if (view_ == View::NoMemory) return false;
-    if (view_ == View::Share) {
-        if (e.key == Key::Back) {
-            share_.stop();
-            view_ = View::Browse;
-            open(cwd_);  // what was uploaded or deleted meanwhile
-        }
-        return true;
+    using L = storage::Layer;
+    switch (layer()) {
+        case L::NoMemory: return false;
+        case L::Share:
+            if (e.key == Key::Back) {
+                share_.stop();
+                view_ = View::Browse;
+                open(cwd_);  // what was uploaded or deleted meanwhile
+            }
+            return true;
+        case L::Maintenance:
+            if (!maintenance_.onKey(e)) {
+                view_ = View::Browse;
+                open(cwd_);  // a Clean-up may have emptied what was shown
+            }
+            return true;
+        case L::Editor:
+            if (!noteEditor_.onKey(e)) {
+                std::string name = baseName(noteEditor_.path());
+                noteEditor_.close();
+                view_ = View::Browse;
+                open(cwd_, name);  // its size and date have changed
+            }
+            return true;
+        case L::Viewer: return onViewerKey(e);
+        case L::Question:
+            ask_.onKey(e);
+            if (auto answer = ask_.answer()) onAnswer(*answer);
+            return true;
+        case L::Details:
+            if (e.key == Key::Up) detailsTop_ = std::max(0, detailsTop_ - 1);
+            else if (e.key == Key::Down) detailsTop_++;  // clamped when drawn
+            else if (e.key == Key::Back || e.key == Key::Select) {
+                if (wait_ == Wait::CountForDetails) ops_.cancel();
+                view_ = View::Browse;
+            }
+            return true;
+        case L::Reading: return true;  // a folder being read: nothing stops it, it's over in a moment
+        case L::Working:  // a copy, a delete or a count: Back stops it, nothing else gets through
+            if (e.key == Key::Back) ops_.cancel();
+            return true;
+        case L::Name: return onNameKey(e);
+        case L::Browse: return onBrowseKey(e);
     }
-    if (view_ == View::Maintenance) {
-        if (!maintenance_.onKey(e)) {
-            view_ = View::Browse;
-            open(cwd_);  // a Clean-up may have emptied what was shown
-        }
-        return true;
-    }
-    if (view_ == View::Editor) {
-        if (!noteEditor_.onKey(e)) {
-            std::string name = baseName(noteEditor_.path());
-            noteEditor_.close();
-            view_ = View::Browse;
-            open(cwd_, name);  // its size and date have changed
-        }
-        return true;
-    }
-    if (view_ == View::Viewer && viewer_.showingText() && e.key == Key::Char && (e.ch == 'e' || e.ch == 'E')) {
+    return false;
+}
+
+bool StorageApp::onViewerKey(const KeyEvent& e) {
+    if (viewer_.showingText() && e.key == Key::Char && (e.ch == 'e' || e.ch == 'E')) {
         // Edit it (Q146), if the rules and its size allow.
         std::string path = viewer_.path(), why = ops_.whyReadOnly(path, false);
         if (why.empty()) {
@@ -351,35 +387,11 @@ bool StorageApp::onKey(const KeyEvent& e) {
         }
         return true;
     }
-    if (view_ == View::Viewer) {
-        if (!viewer_.onKey(e)) {
-            viewer_.close();
-            view_ = View::Browse;
-        }
-        return true;
+    if (!viewer_.onKey(e)) {
+        viewer_.close();
+        view_ = View::Browse;
     }
-    if (ask_.onKey(e)) {
-        if (auto answer = ask_.answer()) onAnswer(*answer);
-        return true;
-    }
-    if (view_ == View::Details) {
-        if (e.key == Key::Up) detailsTop_ = std::max(0, detailsTop_ - 1);
-        else if (e.key == Key::Down) detailsTop_++;  // clamped when drawn
-        else if (e.key == Key::Back || e.key == Key::Select) {
-            if (wait_ == Wait::CountForDetails) ops_.cancel();
-            view_ = View::Browse;
-        }
-        return true;
-    }
-    // A copy, a delete or a count is running: Back stops it, nothing else gets through. The same
-    // while a folder is being read, which nothing stops.
-    if (wantList_) return true;
-    if (wait_ != Wait::None) {
-        if (e.key == Key::Back && wait_ != Wait::List) ops_.cancel();
-        return true;
-    }
-    if (view_ == View::Name) return onNameKey(e);
-    return onBrowseKey(e);
+    return true;
 }
 
 bool StorageApp::onNameKey(const KeyEvent& e) {
@@ -504,6 +516,7 @@ bool StorageApp::onBrowseKey(const KeyEvent& e) {
         if (!busy.empty()) say(busy);
         else {
             wait_ = Wait::CountToDelete;
+            ticket_ = ops_.ticket();
             waitSinceMs_ = nowMs();
         }
     } else {
