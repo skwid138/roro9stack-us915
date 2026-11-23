@@ -335,7 +335,9 @@ void UpdateService::scheduleDailyCheck(uint32_t nowMs) {
     if (now < kClockSetAfter) return;
     int32_t today = static_cast<int32_t>(now / 86400), last = 0;
     store_.getInt("rel_day", last);
-    if (today == last) {
+    std::string found;
+    store_.getString("rel_found", found);
+    if (!release::dailyCheckDue(today, last, found, runningVersion(), failedVersion(), checkedThisBoot_)) {
         nextCheckMs_ = nowMs + 3600000;  // look again in an hour, in case the day has turned
         return;
     }
@@ -386,6 +388,13 @@ void UpdateService::serve() {
             time_t now = time(nullptr);
             if (now >= kClockSetAfter) store_.putInt("rel_day", static_cast<int32_t>(now / 86400));
             release::Release latest;
+            // What it found, kept for after a restart: the notice or the offer below is said again then
+            // (release::dailyCheckDue). Nothing newer: nothing kept.
+            if (r == Request::BackgroundCheck) {
+                checkedThisBoot_ = true;
+                bool newer = gitea_.latest(latest) && release::isNewer(latest, runningVersion());
+                store_.putString("rel_found", newer ? latest.tag : "");
+            }
             // Installing by itself (issue #52): offered at each daily check while it is the newest,
             // so a "not now" lasts a day. The main loop asks on the screen when the moment is quiet.
             if (r == Request::BackgroundCheck && gitea_.latest(latest) && settings_.getBool(Setting::InstallUpdates) &&

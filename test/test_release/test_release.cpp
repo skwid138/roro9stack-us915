@@ -117,6 +117,19 @@ void test_which_releases_are_updates() {
     TEST_ASSERT_TRUE(shouldAnnounce(r, "v0.10.0", "v0.10.5", "v0.10.9"));
 }
 
+// Once a calendar day; and once more after a restart while the last check's find is still newer than what
+// runs and didn't roll back here: its notice, or its offer to install, lived in memory only (2026-11-23).
+void test_the_daily_check_comes_back_after_a_restart() {
+    const int32_t today = 20415;
+    TEST_ASSERT_TRUE(dailyCheckDue(today, today - 1, "", "v0.30.0", "", false));      // a new day
+    TEST_ASSERT_FALSE(dailyCheckDue(today, today, "", "v0.30.0", "", false));         // done today, nothing found
+    TEST_ASSERT_TRUE(dailyCheckDue(today, today, "v0.31.0", "v0.30.0", "", false));   // found, then a restart
+    TEST_ASSERT_FALSE(dailyCheckDue(today, today, "v0.31.0", "v0.30.0", "", true));   // once a boot, not each hour
+    TEST_ASSERT_FALSE(dailyCheckDue(today, today, "v0.31.0", "v0.31.0", "", false));  // installed since
+    TEST_ASSERT_FALSE(dailyCheckDue(today, today, "v0.31.0", "v0.30.0", "v0.31.0", false));  // it rolled back here
+    TEST_ASSERT_TRUE(dailyCheckDue(today, today - 1, "v0.31.0", "v0.30.0", "", true));  // a new day is a new day
+}
+
 void test_only_the_projects_downloads_are_fetched() {
     const char* good = "https://git.twis.la/twisla/roro9stack/releases/download/v0.11.0/roro9stack-v0.11.0.ota";
     TEST_ASSERT_TRUE(trustedAssetUrl(good));
@@ -139,6 +152,7 @@ int main() {
     RUN_TEST(test_what_makes_a_release_usable);
     RUN_TEST(test_notes);
     RUN_TEST(test_which_releases_are_updates);
+    RUN_TEST(test_the_daily_check_comes_back_after_a_restart);
     RUN_TEST(test_only_the_projects_downloads_are_fetched);
     return UNITY_END();
 }

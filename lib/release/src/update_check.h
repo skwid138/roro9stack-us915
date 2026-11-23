@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "release_info.h"
@@ -28,6 +29,16 @@ inline bool shouldAnnounce(const Release& latest, const std::string& running, co
 // day it is still the newest; never a version that rolled back on this device.
 inline bool shouldInstall(const Release& latest, const std::string& running, const std::string& failed) {
     return isNewer(latest, running) && latest.tag != failed;
+}
+
+// Should the daily check run (Q165)? Once a calendar day (`today`, `lastDay`: days since 1970). And once
+// more after a restart, while what the last one found (`found`) is still newer than what runs and didn't
+// roll back here: its notice, or its offer to install by itself, was in memory only, and a restart the
+// same day lost it (the owner, 2026-11-23). `checkedThisBoot`: that once is done.
+inline bool dailyCheckDue(int32_t today, int32_t lastDay, const std::string& found, const std::string& running,
+                          const std::string& failed, bool checkedThisBoot) {
+    if (today != lastDay) return true;
+    return !checkedThisBoot && !found.empty() && versionNewer(found, running) && found != failed;
 }
 
 // Is `url` a download this device takes from the project's server, for this repository? Whatever

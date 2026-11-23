@@ -74,6 +74,12 @@ class UpdateService : public Service {
     // The version that counts as running for comparisons: a Debug Build can pretend to be older.
     std::string runningVersion() const { return fakeVersion_.empty() ? versionString() : fakeVersion_; }
     void pretendVersion(const std::string& v) { fakeVersion_ = v; }
+    // What the last daily check found newer than what ran, "" for nothing: said again after a restart.
+    std::string foundByDailyCheck() {
+        std::string tag;
+        store_.getString("rel_found", tag);
+        return tag;
+    }
     std::string failedVersion() const;  // a release that rolled back here, "" if none
     // Debug Builds only, to try the refusals on the real network path: one HTTPS GET to any host
     // (is its certificate accepted?), and a download cut short or with one byte flipped.
@@ -140,6 +146,7 @@ class UpdateService : public Service {
     volatile bool serving_ = false;
     bool held_ = false;  // IRC was asked to step aside, on this task
     std::string installTag_, fakeVersion_, announced_, offered_;
+    bool checkedThisBoot_ = false;  // the daily check ran since this boot (release::dailyCheckDue)
     volatile bool offer_ = false;
     bool dailyCheck_ = false;
     uint32_t nextCheckMs_ = 90000;  // not before the device has settled
