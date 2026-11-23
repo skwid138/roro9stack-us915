@@ -26,7 +26,6 @@ namespace {
 
 constexpr uint32_t kIdleTimeoutMs = 15000;
 constexpr const char* kSavedRoot = "/gemini/saved";
-constexpr const char* kSavedMark = "> Saved from ";  // first line of a Saved Page (Q82)
 constexpr const char* kDefaults =
     "## Start here\n"
     "=> gemini://geminiprotocol.net/ Project Gemini\n"
@@ -91,10 +90,15 @@ const char* GeminiService::slotPath(int slot) {
     return kPaths[slot];
 }
 
-const char* GeminiService::cacheOf(const std::string& url) const {
+int GeminiService::slotOf(const std::string& url) const {
     for (int s = 0; s < 3; s++)
-        if (!url.empty() && slotUrl_[s] == url) return slotPath(s);
-    return nullptr;
+        if (!url.empty() && (slotUrl_[s] == url || slotAsked_[s] == url)) return s;
+    return -1;
+}
+
+const char* GeminiService::cacheOf(const std::string& url) const {
+    int s = slotOf(url);
+    return s < 0 ? nullptr : slotPath(s);
 }
 
 GeminiService::GeminiService(KeyValueStore& store, StorageService& storage, ClockService& clock, EventBus& bus)
@@ -197,7 +201,7 @@ bool GeminiService::loadWindow(const GeminiPage& page, size_t firstLine) {
     windowPage_.lineIndex = page.lineIndex;
     windowLine_ = firstLine;
     // The App drops its current window once the new one is in: count that memory as coming back.
-    windowReleasing_ = page.text.bytes() + page.text.lineCount() * kBytesPerLine;
+    windowReleasing_ = gemini::pageCost(page.text.bytes(), page.text.lineCount());
     return start(Job::Window);
 }
 
@@ -295,11 +299,7 @@ void GeminiService::run() {
             // Q86 both ways: old and new together above the transient floor for a moment, and the
             // new one alone (once the old is dropped) leaving the steady floor.
             size_t free = esp_get_free_heap_size();
-            size_t transient = free > kTransientFloor + TextBuffer::kChunk ? free - kTransientFloor - TextBuffer::kChunk : 0;
-            size_t steady = free + windowReleasing_ > kSteadyFloor + TextBuffer::kChunk
-                                ? free + windowReleasing_ - kSteadyFloor - TextBuffer::kChunk
-                                : 0;
-            size_t budget = std::min(transient, steady);
+            size_t budget = std::min(gemini::budget(free, kTransientFloor), gemini::budget(free + windowReleasing_, kSteadyFloor));
             GeminiPage page = std::move(windowPage_);
             page.windowStart = windowLine_ - windowLine_ % kIndexEvery;
             page.windowed = true;
@@ -346,7 +346,12 @@ void GeminiService::run() {
             if (name.empty()) name = "download";
             std::string to = "/gemini/downloads/" + storage::sanitize(name);
             bool copied = false;
-            if (const char* from = cacheOf(arg_)) storage_.runAndWait([&]() { copied = copyFile(from, to, ""); });
+            int slot = slotOf(arg_);
+            if (slot >= 0 && !slotCutWhy_[slot].empty()) {  // a cut file saved as if whole: no (review #5)
+                finishWithMessage("Not saved: it was cut short (" + slotCutWhy_[slot] + ")");
+                break;
+            }
+            if (slot >= 0) storage_.runAndWait([&]() { copied = copyFile(slotPath(slot), to, ""); });
             finishWithMessage(copied ? "Saved to " + to : "Not saved (no card, or the page is gone)");
             break;
         }
@@ -403,20 +408,18 @@ void GeminiService::fetchFollowing(const std::string& first, GeminiPage& page, b
         }
         fetchOne(url, page, loadIntoRam, slot);
         if (page.outcome != GeminiPage::Outcome::Ok || page.header.category() != gemini::Category::Redirect) break;
-        std::string next = gemini::resolve(url, page.header.meta);
-        if (!gemini::isGemini(next)) {
+        gemini::Hop next = gemini::nextHop(url, page.header.meta, hop);
+        if (!next.error.empty()) {
             page.outcome = GeminiPage::Outcome::Failed;
-            page.error = "Redirect to another protocol: " + next;
+            page.error = next.error;
             break;
         }
-        if (hop + 1 > kMaxRedirects) {
-            page.outcome = GeminiPage::Outcome::Failed;
-            page.error = "Too many redirects";
-            break;
-        }
-        url = next;
+        url = next.next;
     }
     page.url = url;
+    // The slot is found by the URL asked for too: S or r on a link that redirects reads it from the cache,
+    // and doesn't fetch the whole chain again (review #5).
+    if (page.outcome == GeminiPage::Outcome::Ok && !page.cachePath.empty()) slotAsked_[slot] = first;
 }
 
 // A Saved Page's first line: "> Saved from <url> on <date>" (Q82). Empty if it isn't one.
@@ -431,15 +434,14 @@ std::string GeminiService::savedFirstLine(const std::string& path) {
         first = buf;
         f.close();
     });
-    if (!first.empty() && first.back() == '\r') first.pop_back();
-    return first.rfind(kSavedMark, 0) == 0 ? first : "";
+    std::string url, date;
+    return gemini::parseSavedMark(first, url, date) ? first : "";
 }
 
 std::string GeminiService::savedFrom(const std::string& path) {
-    std::string first = savedFirstLine(path);
-    if (first.empty()) return "";
-    std::string rest = first.substr(strlen(kSavedMark));
-    return rest.substr(0, rest.find(" on "));
+    std::string url, date;
+    gemini::parseSavedMark(savedFirstLine(path), url, date);
+    return url;
 }
 
 // A Saved Page from the card, as far as memory allows; its first line says where it came from.
@@ -454,13 +456,13 @@ void GeminiService::openSaved(const std::string& path, GeminiPage& page) {
         page.error = "This Saved Page is gone";
         return;
     }
-    if (first.rfind(kSavedMark, 0) == 0) {
-        std::string rest = first.substr(strlen(kSavedMark));
-        size_t on = rest.find(" on ");
-        page.savedFrom = rest.substr(0, on);
-        page.savedOn = on == std::string::npos ? "" : rest.substr(on + 4);
-    }
+    gemini::parseSavedMark(first, page.savedFrom, page.savedOn);
     loadFromCard(page, esp_get_free_heap_size(), path);
+    // Not a blank page with no reason when memory is short (review #5): say so.
+    if (page.totalLines > 0 && page.text.lineCount() == 0) {
+        page.error = "Not enough memory to open it: close IRC or Bluetooth, and try again";
+        return;
+    }
     page.outcome = GeminiPage::Outcome::Ok;
 }
 
@@ -517,19 +519,23 @@ void GeminiService::composeStart(GeminiPage& page) {
 std::string GeminiService::saveCached(const std::string& url) {
     if (!gemini::isGemini(url)) return "Only Gemini pages can be saved";
     if (!storage_.state().present) return "No SD card";
-    const char* from = cacheOf(url);
-    if (!from) {
+    int slot = slotOf(url);
+    if (slot < 0) {
         GeminiPage page;
         fetchFollowing(url, page, false, kWorkSlot);
         if (page.outcome != GeminiPage::Outcome::Ok) return page.error;
         if (page.header.category() != gemini::Category::Success) return page.header.meta;
-        from = cacheOf(page.url);
-        if (!from) return "Not saved";
+        slot = slotOf(page.url);
+        if (slot < 0) return "Not saved";
     }
-    std::string to = gemini::savedPath(url);
+    // A page cut short isn't saved as if it were whole (review #5).
+    if (!slotCutWhy_[slot].empty()) return "Not saved: it was cut short (" + slotCutWhy_[slot] + ")";
+    const char* from = slotPath(slot);
+    std::string to = gemini::savedPath(url);  // under the URL asked for: a link to it finds it (Q84)
     bool existed = false, ok = false;
     replaced_ = false;
-    std::string header = std::string(kSavedMark) + url + " on " + now();
+    // From the URL it came from after its redirects: its relative links resolve against that (review #5).
+    std::string header = gemini::savedMark(slotUrl_[slot], now());
     storage_.runAndWait([&]() {
         existed = card::exists(to.c_str());
         ok = copyFile(from, to, header);
@@ -568,9 +574,7 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
         return;
     }
     std::string presented = hex(sha, sizeof sha), pinned;
-    std::string key = pinKey(u.host, u.portOrDefault());
-    if (!store_.getString(key.c_str(), pinned)) store_.putString(key.c_str(), presented);  // first use
-    else if (pinned != presented) {
+    if (gemini::checkPin(store_, pinKey(u.host, u.portOrDefault()), presented, pinned) == gemini::Pin::Changed) {
         page.outcome = GeminiPage::Outcome::CertificateChanged;
         page.host = u.host;
         page.port = u.portOrDefault();
@@ -581,8 +585,8 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     }
 
     tls.print((gemini::requestUrl(url) + "\r\n").c_str());
-    std::string header;
-    bool inBody = false;
+    gemini::HeaderReader header;
+    bool parsed = false;
     uint32_t last = nowMs();
     char buf[512];
     while (!cancel_) {
@@ -590,49 +594,47 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
         if (n <= 0) {
             if (!tls.connected()) break;
             if (nowMs() - last > kIdleTimeoutMs) {
-                page.error = "Timed out";
-                return;
+                if (!parsed) {
+                    page.error = "Timed out";
+                    return;
+                }
+                // The same as with a card: what came is kept, and said to be cut (review #5).
+                page.truncated = true;
+                page.truncatedWhy = "the server stopped sending";
+                break;
             }
             delayMs(5);
             continue;
         }
         last = nowMs();
-        int i = 0;
-        while (!inBody && i < n) {
-            char c = buf[i++];
-            if (c == '\n') inBody = true;
-            else if (c != '\r') header += c;
-            if (header.size() > 1100) {
-                page.error = "Malformed response header";
-                return;
-            }
-        }
-        if (!inBody) continue;
-        if (!gemini::parseHeader(header, page.header)) {
+        int i = static_cast<int>(header.feed(buf, n));
+        if (header.tooLong()) {
             page.error = "Malformed response header";
             return;
         }
+        if (!header.done()) continue;
+        if (!parsed && !gemini::parseHeader(header.line(), page.header)) {
+            page.error = "Malformed response header";
+            return;
+        }
+        parsed = true;
         if (page.header.category() != gemini::Category::Success) break;  // no body to read
         // With a card, the body goes there while the connection is open (only 4 KB in RAM),
         // and comes back into RAM once the connection's memory is free again.
         if (storage_.state().present) {
             slotUrl_[slot].clear();
+            slotAsked_[slot].clear();
             if (!receiveToCard(tls, buf + i, n - i, page, slot)) return;
             tls.stop();
             slotUrl_[slot] = url;
+            slotCutWhy_[slot] = page.truncated ? page.truncatedWhy : "";
             if (loadIntoRam) loadFromCard(page, freeBefore, slotPath(slot));
             page.outcome = GeminiPage::Outcome::Ok;
             return;
         }
-        // Q86, two floors: once the connection closes, its ~50 KB comes back, so the page may use
-        // what was free before minus the steady floor; meanwhile the heap must stay above the
-        // transient floor. Both counted with the next 4 KB chunk and the line index.
-        size_t take = std::min<size_t>(n - i, kMaxBody - page.text.bytes());
-        size_t pageCost = page.text.bytes() + page.text.lineCount() * kBytesPerLine + TextBuffer::kChunk + take;
-        if (take < static_cast<size_t>(n - i)) page.truncatedWhy = "longer than 64 KB";
-        else if (freeBefore < kSteadyFloor + pageCost) page.truncatedWhy = "not enough memory to keep it";
-        else if (esp_get_free_heap_size() < kTransientFloor + TextBuffer::kChunk + take)
-            page.truncatedWhy = "not enough memory while receiving";
+        // Q86: the page's memory, both while the connection is open and once it's closed (fetch_rules.h).
+        size_t take = static_cast<size_t>(n - i);
+        page.truncatedWhy = gemini::whyCut(page.text.bytes(), page.text.lineCount(), take, freeBefore, esp_get_free_heap_size());
         if (!page.truncatedWhy.empty()) {
             page.truncated = true;
             break;
@@ -644,8 +646,8 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
         page.error = "Cancelled";
         return;
     }
-    if (!inBody && !gemini::parseHeader(header, page.header)) {  // a header with no line end
-        page.error = header.empty() ? "Empty response" : "Malformed response header";
+    if (!parsed && !gemini::parseHeader(header.line(), page.header)) {  // a header with no line end
+        page.error = header.line().empty() ? "Empty response" : "Malformed response header";
         return;
     }
     page.text.finish();
@@ -693,7 +695,11 @@ bool GeminiService::receiveToCard(net::TlsClient& tls, const char* first, size_t
         int n = tls.available() ? tls.read(reinterpret_cast<uint8_t*>(buf), sizeof buf) : 0;
         if (n <= 0) {
             if (!tls.connected()) break;
-            if (nowMs() - last > kIdleTimeoutMs) break;  // keep what came
+            if (nowMs() - last > kIdleTimeoutMs) {  // keep what came, and say it's cut (review #5)
+                page.truncated = true;
+                page.truncatedWhy = "the server stopped sending";
+                break;
+            }
             delayMs(5);
             continue;
         }
@@ -713,8 +719,7 @@ bool GeminiService::receiveToCard(net::TlsClient& tls, const char* first, size_t
 // its lines and indexes every kIndexEvery-th, and loads lines while the steady floor allows (Q86).
 // If they don't all fit, the page is windowed: the App asks for other windows as you scroll.
 void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std::string& path) {
-    size_t budget = freeBefore > kSteadyFloor + TextBuffer::kChunk ? freeBefore - kSteadyFloor - TextBuffer::kChunk : 0;
-    budget = std::min(budget, kMaxBody);
+    size_t budget = std::min(gemini::budget(freeBefore, kSteadyFloor), kMaxBody);
     page.backing = path;
     page.lineIndex.clear();
     page.totalLines = 0;
@@ -730,7 +735,7 @@ void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std:
             if (page.totalLines % kIndexEvery == 0) page.lineIndex.push_back(lineStart | (pre ? 0x80000000u : 0));
             if (line.compare(0, 3, "```") == 0) pre = !pre;
             if (loading) {
-                if (page.text.bytes() + page.text.lineCount() * kBytesPerLine + line.size() + 1 > budget) loading = false;
+                if (gemini::pageCost(page.text.bytes(), page.text.lineCount()) + line.size() + 1 > budget) loading = false;
                 else {
                     line += '\n';
                     page.text.append(line.data(), line.size());
@@ -778,7 +783,7 @@ void GeminiService::readWindow(GeminiPage& page, size_t firstLine, size_t budget
                     continue;
                 }
                 if (lineNo >= firstLine) {
-                    if (page.text.bytes() + page.text.lineCount() * kBytesPerLine + line.size() + 1 > budget) done = true;
+                    if (gemini::pageCost(page.text.bytes(), page.text.lineCount()) + line.size() + 1 > budget) done = true;
                     else {
                         line += '\n';
                         page.text.append(line.data(), line.size());

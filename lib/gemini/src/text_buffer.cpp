@@ -8,7 +8,7 @@ void TextBuffer::append(const char* data, size_t len) {
     bytes_ += len;
     for (size_t i = 0; i < len; i++) {
         if (data[i] == '\n') endLine();
-        else partial_ += data[i];
+        else if (partial_.size() < kMaxLine) partial_ += data[i];
     }
 }
 

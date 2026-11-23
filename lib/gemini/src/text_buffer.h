@@ -13,6 +13,9 @@ namespace roro::gemini {
 class TextBuffer {
    public:
     static constexpr size_t kChunk = 4096;
+    // A line longer than this is cut, the rest of it dropped: one line of 16 KB or more grew a block
+    // the heap may not have in one piece, and the device aborted (architecture review #5).
+    static constexpr size_t kMaxLine = 8192;
 
     void append(const char* data, size_t len);
     void finish();  // the last line, if it has no line end
