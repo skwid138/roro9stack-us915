@@ -38,7 +38,7 @@ Git ignores `build*/`, `managed_components/`, `third_party/`, `elves/` and `depe
 
 | Arduino | Here (`src/platform/`) |
 |---|---|
-| `setup()`/`loop()`, `initArduino()` | `startup.cpp`: NVS, Bluetooth's memory given back unless it's on (ADR 0012), the loop task (8 KB, core 1), the loop watchdog |
+| `setup()`/`loop()`, `initArduino()` | `startup.cpp`: NVS, Bluetooth's memory given back unless it's on (ADR 0012), the loop task (7 KB, core 1), the loop watchdog |
 | `millis()`, `delay()`, `ESP.*`, `temperatureRead()`, `setCpuFrequencyMhz()` | `clock.h`, `sys.h` |
 | `Print`, `String` | `out.h`, `text.h` (each as String did it) |
 | `Serial` | `usb_serial`: ESP-IDF's usb_serial_jtag driver; a lone LF goes out as CR LF, and a line typed ends at CR, LF or both |
