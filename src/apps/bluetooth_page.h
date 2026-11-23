@@ -4,10 +4,10 @@
 #include <string>
 #include <vector>
 
-#include "dialog_model.h"
 #include "key_event.h"
 #include "key_help.h"
 #include "list_model.h"
+#include "question.h"
 #include "services/companion_service.h"
 #include "settings.h"
 #include "ui/canvas.h"
@@ -27,13 +27,12 @@ class BluetoothPage {
 
    private:
     enum Row { kSwitch, kPhone, kForget, kRows };
-    enum class Ask { None, SwitchOn, Forget };
+    enum class Ask { SwitchOn, Forget };
 
     Settings& settings_;
     CompanionService& companion_;
     ListModel list_{kRows};
-    std::unique_ptr<DialogModel> confirm_;
-    Ask ask_ = Ask::None;
+    Question<Ask> confirm_;
     std::string said_;  // what the last action did
 };
 

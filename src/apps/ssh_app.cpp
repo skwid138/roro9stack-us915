@@ -61,8 +61,7 @@ void SshApp::onEnter() {
     font_ = settings_.getInt(Setting::SshFont);
     hosts_ = term::SshHosts(settings_.getString(Setting::SshHosts)).list();
     list_.setCount(static_cast<int>(hosts_.size()) + 2);
-    dialog_.reset();
-    ask_ = Ask::None;
+    dialog_.close();
     message_.clear();
     scroll_ = 0;
     // A session that was left running is found again.
@@ -128,7 +127,7 @@ void SshApp::writePublicKey() {
 }
 
 void SshApp::help(std::vector<KeyHelp>& out) const {
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (dialog_.open()) return keys::add(out, keys::kDialog);
     switch (view_) {
         case View::Hosts: return keys::add(out, keys::kSsh);
         case View::Entry: return keys::add(out, keys::kText);
@@ -217,19 +216,15 @@ bool SshApp::sessionKey(const KeyEvent& e) {
 
 bool SshApp::onKey(const KeyEvent& e) {
     requestRedraw();
-    if (dialog_) {
-        dialog_->onKey(e);
-        int result = dialog_->result();
-        if (result == DialogModel::kPending) return true;
-        Ask asked = ask_;
-        ask_ = Ask::None;
-        dialog_.reset();
-        if (asked == Ask::Trust) ssh_.answerTrust(result == 1);
-        else if (asked == Ask::NewKey && result == 1) {
+    if (dialog_.onKey(e)) {
+        auto a = dialog_.answer();
+        if (!a) return true;
+        if (a->what == Ask::Trust) ssh_.answerTrust(a->confirmed());
+        else if (a->what == Ask::NewKey && a->confirmed()) {
             std::string why = ssh_.makeKey();
             if (why.empty()) writePublicKey();
             say(why.empty() ? std::string("Made, and written to ") + kPublicKeyPath : why);
-        } else if (asked == Ask::Forget && result == 1) {
+        } else if (a->what == Ask::Forget && a->confirmed()) {
             term::SshHosts saved(settings_.getString(Setting::SshHosts));
             term::SshTarget gone, other;
             term::parseSshTarget(hosts_[static_cast<size_t>(list_.selected())], gone);
@@ -275,8 +270,7 @@ bool SshApp::onKey(const KeyEvent& e) {
                     if (why.empty()) writePublicKey();
                     say(why.empty() ? std::string("Made, and written to ") + kPublicKeyPath : why);
                 } else {
-                    ask_ = Ask::NewKey;
-                    dialog_.reset(new DialogModel({"Cancel", "New key"}));
+                    dialog_.ask(Ask::NewKey, {"Cancel", "New key"});
                 }
             } else if (e.key == Key::Char && (e.ch == 'w' || e.ch == 'W') && ssh_.hasKey()) {
                 writePublicKey();
@@ -304,8 +298,7 @@ bool SshApp::onKey(const KeyEvent& e) {
                 }
                 case Key::Char:
                     if ((e.ch == 'd' || e.ch == 'D') && list_.selected() < count) {
-                        ask_ = Ask::Forget;
-                        dialog_.reset(new DialogModel({"Cancel", "Forget"}));
+                        dialog_.ask(Ask::Forget, {"Cancel", "Forget"});
                     } else if (e.ch == 'n' || e.ch == 'N') {
                         entry_ = LineEditor(96);
                         view_ = View::Entry;
@@ -330,12 +323,10 @@ void SshApp::update(uint32_t nowMs) {
     SshService::State state = ssh_.state();
     if (state != shownState_) {
         shownState_ = state;
-        if (state == SshService::State::AskTrust && !dialog_) {
-            ask_ = Ask::Trust;
-            dialog_.reset(new DialogModel({"Cancel", ssh_.remembered().empty() ? "Trust it" : "Replace"}));
-        } else if (state != SshService::State::AskTrust && ask_ == Ask::Trust) {
-            dialog_.reset();
-            ask_ = Ask::None;
+        if (state == SshService::State::AskTrust && !dialog_.open()) {
+            dialog_.ask(Ask::Trust, {"Cancel", ssh_.remembered().empty() ? "Trust it" : "Replace"});
+        } else if (state != SshService::State::AskTrust && dialog_.isAbout(Ask::Trust)) {
+            dialog_.close();
         }
         if (state == SshService::State::Open) {  // it got in: a host worth remembering (Q262)
             term::SshHosts saved(settings_.getString(Setting::SshHosts));
@@ -498,23 +489,23 @@ void SshApp::draw(Canvas& c) {
         case View::Key: drawKey(c); break;
         case View::Session: drawSession(c); break;
     }
-    if (!message_.empty() && !dialog_) {
+    if (!message_.empty() && !dialog_.open()) {
         c.setFont(&fonts::small);
         c.fillRect(area.x, area.y + area.h - 11, area.w, 11, theme::kBackground);
         c.setTextColor(theme::kWarning);
         c.drawString(message_.c_str(), 4, area.y + area.h - 9);
     }
-    if (dialog_ && ask_ == Ask::Trust) {
+    if (dialog_.isAbout(Ask::Trust)) {
         std::string was = ssh_.remembered(), now = ssh_.fingerprint();
         // Three lines: one of words, and the fingerprint in two halves, since it is longer than a line.
         std::string shown = now.size() > 25 ? now.substr(0, 25) + " " + now.substr(25) : now;
         std::string host = ssh_.target().host.size() > 30 ? ssh_.target().host.substr(0, 28) + ".." : ssh_.target().host;
-        if (was.empty()) widgets::dialog(c, "A server not met before", host + " " + shown, *dialog_);
-        else widgets::dialog(c, "THE SERVER'S KEY CHANGED", "Someone in between? Now it is " + shown, *dialog_);
-    } else if (dialog_ && ask_ == Ask::NewKey) {
-        widgets::dialog(c, "A new key?", "Servers that know the old one will ask for a password again.", *dialog_);
-    } else if (dialog_ && ask_ == Ask::Forget) {
-        widgets::dialog(c, "Forget this host?", hosts_[static_cast<size_t>(std::min<int>(list_.selected(), static_cast<int>(hosts_.size()) - 1))], *dialog_);
+        if (was.empty()) widgets::dialog(c, "A server not met before", host + " " + shown, dialog_.dialog());
+        else widgets::dialog(c, "THE SERVER'S KEY CHANGED", "Someone in between? Now it is " + shown, dialog_.dialog());
+    } else if (dialog_.isAbout(Ask::NewKey)) {
+        widgets::dialog(c, "A new key?", "Servers that know the old one will ask for a password again.", dialog_.dialog());
+    } else if (dialog_.isAbout(Ask::Forget)) {
+        widgets::dialog(c, "Forget this host?", hosts_[static_cast<size_t>(std::min<int>(list_.selected(), static_cast<int>(hosts_.size()) - 1))], dialog_.dialog());
     }
 }
 

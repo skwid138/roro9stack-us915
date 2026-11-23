@@ -6,6 +6,7 @@
 namespace roro {
 
 namespace {
+const char* const kButtons[] = {"Cancel", "Maybe", "OK"};  // the dialog's, by index
 const char* const kMenu[] = {"Text view", "Line editor", "Dialog", "Toast: info", "Toast: warning",
                              "Toast: burst of 5"};
 const char* const kText =
@@ -18,7 +19,7 @@ const char* const kText =
 
 void DemoApp::onEnter() {
     page_ = Page::Menu;
-    dialog_.reset();
+    dialog_.close();
     menu_.setCount(sizeof(kMenu) / sizeof(kMenu[0]));
 }
 
@@ -27,21 +28,16 @@ void DemoApp::notify(const char* text, NotificationLevel level) {
 }
 
 void DemoApp::help(std::vector<KeyHelp>& out) const {
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (dialog_.open()) return keys::add(out, keys::kDialog);
     if (page_ == Page::Editor) return keys::add(out, keys::kText);
     if (page_ == Page::Menu) keys::add(out, keys::kDemo);
 }
 
 bool DemoApp::onKey(const KeyEvent& e) {
     requestRedraw();
-    if (dialog_) {
-        dialog_->onKey(e);
-        int r = dialog_->result();
-        if (r != DialogModel::kPending) {
-            notify(r == DialogModel::kCancelled ? "Dialog cancelled" : ("Chose " + dialog_->buttons()[r]).c_str(),
-                   NotificationLevel::Info);
-            dialog_.reset();
-        }
+    if (dialog_.onKey(e)) {
+        if (auto a = dialog_.answer())
+            notify(a->cancelled ? "Dialog cancelled" : ("Chose " + std::string(kButtons[a->button])).c_str(), NotificationLevel::Info);
         return true;
     }
     switch (page_) {
@@ -80,7 +76,7 @@ bool DemoApp::onMenuKey(const KeyEvent& e) {
     switch (menu_.selected()) {
         case 0: page_ = Page::Text; textScroll_ = 0; break;
         case 1: page_ = Page::Editor; break;
-        case 2: dialog_.reset(new DialogModel({"Cancel", "Maybe", "OK"})); break;
+        case 2: dialog_.ask(Asked::It, {kButtons[0], kButtons[1], kButtons[2]}); break;
         case 3: notify("Hello from the demo", NotificationLevel::Info); break;
         case 4: notify("Something needs attention", NotificationLevel::Warning); break;
         case 5:
@@ -110,8 +106,8 @@ void DemoApp::draw(Canvas& c) {
             c.drawString((std::to_string(editor_.text().size()) + "/39 bytes").c_str(), 4, area.y + 44);
             break;
     }
-    if (dialog_)
-        widgets::dialog(c, "Dialog", "Left/Right or Tab to choose, Enter to confirm, ` to cancel.", *dialog_);
+    if (dialog_.open())
+        widgets::dialog(c, "Dialog", "Left/Right or Tab to choose, Enter to confirm, ` to cancel.", dialog_.dialog());
 }
 
 }  // namespace roro

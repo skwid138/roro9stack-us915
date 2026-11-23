@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "apps/image_pane.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "key_help.h"
 #include "key_event.h"
 #include "list_model.h"
@@ -74,7 +74,7 @@ class FileViewer {
     int rowsFrom_ = -1;
     std::vector<std::string> details_;
     int detailsTop_ = 0;
-    std::unique_ptr<DialogModel> confirm_;
+    Question<> confirm_;  // installing the Update File shown
     std::string message_;
     uint32_t messageMs_ = 0;
 };

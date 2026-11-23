@@ -10,19 +10,18 @@ namespace roro {
 
 void DebugConsolePage::enter() {
     list_.setCount(kRows);
-    confirm_.reset();
+    confirm_.close();
     typing_ = false;
     refusal_.clear();
 }
 
 bool DebugConsolePage::onKey(const KeyEvent& e) {
-    if (confirm_) {
-        confirm_->onKey(e);
-        if (confirm_->result() == 1) {
-            if (ask_ == Ask::SwitchOn) DebugConsole::switchOn(settings_);
+    if (confirm_.onKey(e)) {
+        auto a = confirm_.answer();
+        if (a && a->confirmed()) {
+            if (a->what == Ask::SwitchOn) DebugConsole::switchOn(settings_);
             else settings_.setString(Setting::DebugToken, DebugConsole::freshToken());
         }
-        if (confirm_->result() != DialogModel::kPending) confirm_.reset();
         return true;
     }
     if (typing_) {
@@ -54,13 +53,11 @@ bool DebugConsolePage::onKey(const KeyEvent& e) {
                 case kSwitch:
                     if (settings_.getBool(Setting::DebugConsole)) settings_.setBool(Setting::DebugConsole, false);
                     else {  // on is the one to think about
-                        ask_ = Ask::SwitchOn;
-                        confirm_.reset(new DialogModel({"Cancel", "Switch on"}));
+                        confirm_.ask(Ask::SwitchOn, {"Cancel", "Switch on"});
                     }
                     break;
                 case kNewToken:
-                    ask_ = Ask::NewToken;
-                    confirm_.reset(new DialogModel({"Cancel", "New token"}));
+                    confirm_.ask(Ask::NewToken, {"Cancel", "New token"});
                     break;
                 case kTypeToken:
                     editor_ = LineEditor(64);
@@ -76,7 +73,7 @@ bool DebugConsolePage::onKey(const KeyEvent& e) {
 }
 
 void DebugConsolePage::help(std::vector<KeyHelp>& out) const {
-    if (confirm_) return keys::add(out, keys::kDialog);
+    if (confirm_.open()) return keys::add(out, keys::kDialog);
     if (typing_) return keys::add(out, keys::kText);
     keys::add(out, keys::kDebugConsole);
 }
@@ -139,10 +136,10 @@ void DebugConsolePage::draw(Canvas& c) {
     c.setTextColor(on ? theme::kWarning : theme::kMuted);
     c.drawString(on ? "On this Wi-Fi, the token is full control." : "Off: nothing listens.", 4, area.y + area.h - 9);
 
-    if (confirm_) {
-        if (ask_ == Ask::SwitchOn)
-            widgets::dialog(c, "Switch it on?", "With the token, anyone on this Wi-Fi can read the console, press keys and copy files.", *confirm_);
-        else widgets::dialog(c, "A new token?", "The one in use stops working, and whoever is connected is cut off.", *confirm_);
+    if (confirm_.open()) {
+        if (confirm_.what() == Ask::SwitchOn)
+            widgets::dialog(c, "Switch it on?", "With the token, anyone on this Wi-Fi can read the console, press keys and copy files.", confirm_.dialog());
+        else widgets::dialog(c, "A new token?", "The one in use stops working, and whoever is connected is cut off.", confirm_.dialog());
     }
 }
 

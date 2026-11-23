@@ -55,7 +55,7 @@ constexpr uint32_t kSayMs = 4000;
 
 void GnssApp::onEnter() {
     mode_ = Mode::View;
-    dialog_.reset();
+    remove_.close();
     heading_.forget();  // the turns made while the App was closed were not followed
     imuUs_ = 0;
     courseSecond_ = -1;
@@ -101,13 +101,11 @@ bool GnssApp::compassKey(const KeyEvent& e) {
 }
 
 bool GnssApp::placesKey(const KeyEvent& e) {
-    if (dialog_) {  // remove this Place?
-        dialog_->onKey(e);
-        int result = dialog_->result();
-        if (result == DialogModel::kPending) return true;
-        dialog_.reset();
+    if (remove_.onKey(e)) {  // remove this Place?
+        auto answer = remove_.answer();
+        if (!answer) return true;
         int at = list_.selected() - 1;
-        if (result == 1 && at >= 0 && at < static_cast<int>(places_.size())) {
+        if (answer->confirmed() && at >= 0 && at < static_cast<int>(places_.size())) {
             places_.erase(places_.begin() + at);
             if (target_ == at) target_ = -1;
             else if (target_ > at) target_--;
@@ -151,10 +149,10 @@ bool GnssApp::placesKey(const KeyEvent& e) {
             mode_ = Mode::View;
             break;
         case Key::Delete:
-            if (list_.selected() > 0) dialog_.reset(new DialogModel({"Cancel", "Remove"}));
+            if (list_.selected() > 0) remove_.ask(Asked::It, {"Cancel", "Remove"});
             break;
         case Key::Char:
-            if ((e.ch == 'd' || e.ch == 'D') && list_.selected() > 0) dialog_.reset(new DialogModel({"Cancel", "Remove"}));
+            if ((e.ch == 'd' || e.ch == 'D') && list_.selected() > 0) remove_.ask(Asked::It, {"Cancel", "Remove"});
             break;
         default: break;
     }
@@ -268,7 +266,7 @@ void GnssApp::draw(Canvas& c) {
 }
 
 void GnssApp::help(std::vector<KeyHelp>& out) const {
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (remove_.open()) return keys::add(out, keys::kDialog);
     if (mode_ == Mode::Name) return keys::add(out, keys::kText);
     if (mode_ == Mode::Places) return keys::add(out, keys::kGnssPlaces);
     if (view_ == View::Compass) return keys::add(out, keys::kGnssCompass);
@@ -573,7 +571,7 @@ void GnssApp::drawPlaces(Canvas& c) {
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
     c.drawString(places_.empty() ? "No place yet: m in the compass marks one" : "Enter: go there   d: remove it", 4, area.y + area.h - 9);
-    if (dialog_ && list_.selected() > 0) widgets::dialog(c, "Remove this place?", places_[static_cast<size_t>(list_.selected() - 1)].name, *dialog_);
+    if (remove_.open() && list_.selected() > 0) widgets::dialog(c, "Remove this place?", places_[static_cast<size_t>(list_.selected() - 1)].name, remove_.dialog());
 }
 
 }  // namespace roro

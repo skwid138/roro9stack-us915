@@ -5,10 +5,10 @@
 #include <string>
 #include <vector>
 
-#include "dialog_model.h"
 #include "key_event.h"
 #include "key_help.h"
 #include "list_model.h"
+#include "question.h"
 #include "release_info.h"
 #include "services/storage_service.h"
 #include "services/update_service.h"
@@ -35,7 +35,7 @@ class FirmwarePage {
    private:
     enum Row { kVersion, kStatus, kAddress, kLatest, kOlder, kSdHeader, kFixed };
     enum class View { Main, Release, Older };
-    enum class Ask { None, SdFile, Release };
+    enum class Ask { SdFile, Release };
 
     std::vector<std::string> files();
     std::string latestText(bool& warn) const;
@@ -51,8 +51,7 @@ class FirmwarePage {
     StorageService& storage_;
     ListModel list_{theme::kContent.h / theme::kLineHeight};
     ListModel older_{(theme::kContent.h - 11) / theme::kLineHeight};  // above the hint line
-    std::unique_ptr<DialogModel> confirm_;
-    Ask ask_ = Ask::None;
+    Question<Ask> confirm_;
 
     View view_ = View::Main;
     release::Release shown_;  // the release page

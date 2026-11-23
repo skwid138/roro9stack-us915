@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "app.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "line_editor.h"
 #include "list_model.h"
 #include "mesh_rooms.h"
@@ -75,8 +75,8 @@ class MeshApp : public App {
     mesh::NodeRecord node_;  // the one whose page is open
     LineEditor input_{80};
     LineEditor password_{mesh::RoomPasswords::kMaxPassword};
-    std::unique_ptr<DialogModel> dialog_;  // removing a channel, or a flood advert
-    bool advertDialog_ = false;           // the dialog is the flood advert's
+    enum class Ask { Advert, Remove };  // a flood advert, or removing a channel
+    Question<Ask> ask_;
     uint32_t shownRevision_ = 0;
     uint32_t lastDrawMs_ = 0;
     std::string message_;

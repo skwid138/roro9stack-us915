@@ -34,7 +34,7 @@ bool notANote(const std::string& name) { return endsWith(name, ".tmp") || endsWi
 
 void NotesApp::onEnter() {
     view_ = sys::freeHeap() < kStartFloor ? View::NoMemory : View::List;
-    dialog_.reset();
+    ask_.close();
     message_.clear();
     cardPresent_ = storage_.state().present;
     mended_ = false;
@@ -182,7 +182,7 @@ std::string NotesApp::titleOf(int row) {
 
 void NotesApp::help(std::vector<KeyHelp>& out) const {
     if (view_ == View::Edit) return editor_.help(out);
-    if (dialog_) return keys::add(out, keys::kDialog);
+    if (ask_.open()) return keys::add(out, keys::kDialog);
     if (view_ == View::Name) return keys::add(out, keys::kNotesName);
     if (view_ == View::NoMemory) return;
     keys::add(out, keys::kNotes);
@@ -199,12 +199,9 @@ bool NotesApp::onKey(const KeyEvent& e) {
         if (!editor_.onKey(e)) leaveEditor();
         return true;
     }
-    if (dialog_) {
-        dialog_->onKey(e);
-        int result = dialog_->result();
-        if (result == DialogModel::kPending) return true;
-        dialog_.reset();
-        if (result == 1) {
+    if (ask_.onKey(e)) {
+        auto a = ask_.answer();
+        if (a && a->confirmed()) {
             selectIndex_ = rows_.selected();
             selectAfter_.clear();
             std::string why = ops_.remove(target_, false);
@@ -288,7 +285,7 @@ bool NotesApp::onListKey(const KeyEvent& e) {
     } else if (ch == 'd') {
         target_ = path;
         question_ = "Delete " + files::fitName(baseName(path), 22) + ", \"" + titleOf(rows_.selected()).substr(0, 20) + "\"? It can't be undone.";
-        dialog_.reset(new DialogModel({"Cancel", "Delete"}));
+        ask_.ask(Asked::It, {"Cancel", "Delete"});
     } else if (ch == 'r') {
         target_ = path;
         std::string name = baseName(path);
@@ -362,7 +359,7 @@ void NotesApp::draw(Canvas& c) {
         c.drawString("File name (.txt)", box.x + 6, box.y + 4);
         widgets::lineEditor(c, name_, {box.x + 6, box.y + 22, box.w - 12, theme::kLineHeight + 4});
     }
-    if (dialog_) widgets::dialog(c, "Delete", question_, *dialog_);
+    if (ask_.open()) widgets::dialog(c, "Delete", question_, ask_.dialog());
 }
 
 }  // namespace roro

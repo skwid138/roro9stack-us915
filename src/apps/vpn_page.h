@@ -4,10 +4,10 @@
 #include <string>
 #include <vector>
 
-#include "dialog_model.h"
 #include "key_event.h"
 #include "key_help.h"
 #include "list_model.h"
+#include "question.h"
 #include "services/clock_service.h"
 #include "services/storage_service.h"
 #include "services/vpn_service.h"
@@ -32,15 +32,14 @@ class VpnPage {
 
    private:
     enum Row { kSwitch, kAuto, kImport, kForget, kRows };
-    enum class Ask { None, DeleteFile, Forget };
+    enum class Ask { DeleteFile, Forget };
 
     Settings& settings_;
     VpnService& vpn_;
     StorageService& storage_;
     ClockService& clock_;
     ListModel list_{kRows};
-    std::unique_ptr<DialogModel> confirm_;
-    Ask ask_ = Ask::None;
+    Question<Ask> confirm_;
     std::string message_;
 };
 

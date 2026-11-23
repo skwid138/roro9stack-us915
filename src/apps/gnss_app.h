@@ -6,7 +6,7 @@
 
 #include "app.h"
 #include "compass.h"
-#include "dialog_model.h"
+#include "question.h"
 #include "line_editor.h"
 #include "list_model.h"
 #include "places.h"
@@ -68,7 +68,7 @@ class GnssApp : public App {
     int target_ = -1;  // in places_; -1: none
     ListModel list_{6};
     LineEditor name_{gnss::kPlaceNameBytes};
-    std::unique_ptr<DialogModel> dialog_;
+    Question<> remove_;  // remove the selected Place?
 };
 
 }  // namespace roro

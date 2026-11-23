@@ -11,7 +11,7 @@ using State = WifiController::State;
 
 void WifiSettingsPage::enter() {
     view_ = View::Main;
-    forgetDialog_.reset();
+    forget_.close();
     refreshMain();
 }
 
@@ -90,14 +90,13 @@ std::string WifiSettingsPage::statusText() const {
 }
 
 bool WifiSettingsPage::onKey(const KeyEvent& e) {
-    if (forgetDialog_) {
-        forgetDialog_->onKey(e);
-        if (forgetDialog_->result() == 1) {
+    if (forget_.onKey(e)) {
+        auto answer = forget_.answer();
+        if (answer && answer->confirmed()) {
             saved_.forget(netSsid_);
             wifi_.ipSettingChanged(netSsid_);  // it may be the one in use
             enter();
         }
-        if (forgetDialog_ && forgetDialog_->result() != DialogModel::kPending) forgetDialog_.reset();
         return true;
     }
 
@@ -260,7 +259,7 @@ bool WifiSettingsPage::networkKey(const KeyEvent& e) {
                 case kAddress: edit(Field::Address, "Address", draftAddress_, View::Network); break;
                 case kPrefix: edit(Field::Prefix, "Prefix (1 to 30; 24 = 255.255.255.0)", draftPrefix_, View::Network); break;
                 case kGateway: edit(Field::Gateway, "Gateway (or empty for none)", draftGateway_, View::Network); break;
-                case kForget: forgetDialog_.reset(new DialogModel({"Cancel", "Forget"})); break;
+                case kForget: forget_.ask(Asked::It, {"Cancel", "Forget"}); break;
             }
             break;
         default: break;
@@ -405,7 +404,7 @@ void WifiSettingsPage::draw(Canvas& c) {
                         default: return "";
                     }
                 });
-            if (forgetDialog_) widgets::dialog(c, "Forget network?", netSsid_, *forgetDialog_);
+            if (forget_.open()) widgets::dialog(c, "Forget network?", netSsid_, forget_.dialog());
             break;
         }
 
@@ -450,7 +449,7 @@ void WifiSettingsPage::draw(Canvas& c) {
 }
 
 void WifiSettingsPage::help(std::vector<KeyHelp>& out) const {
-    if (forgetDialog_) return keys::add(out, keys::kDialog);
+    if (forget_.open()) return keys::add(out, keys::kDialog);
     switch (view_) {
         case View::Main: keys::add(out, keys::kWifi); break;
         case View::Servers: keys::add(out, keys::kWifiServers); break;

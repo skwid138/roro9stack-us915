@@ -12,23 +12,22 @@ namespace roro {
 
 void BluetoothPage::enter() {
     list_.setCount(kRows);
-    confirm_.reset();
+    confirm_.close();
     said_.clear();
 }
 
 bool BluetoothPage::onKey(const KeyEvent& e) {
-    if (confirm_) {
-        confirm_->onKey(e);
-        if (confirm_->result() == 1) {
-            if (ask_ == Ask::SwitchOn) {
+    if (confirm_.onKey(e)) {
+        auto a = confirm_.answer();
+        if (a && a->confirmed()) {
+            if (a->what == Ask::SwitchOn) {
                 settings_.setBool(Setting::Bluetooth, true);
-                delayMs(200);  // the setting is in flash already; the screen keeps the dialog meanwhile
+                delayMs(200);  // the setting is in flash already; the screen keeps the last frame meanwhile
                 sys::restart();
             } else {
                 said_ = companion_.forgetPhone() ? "Forgotten: the phone must pair again" : "It couldn't be forgotten";
             }
         }
-        if (confirm_->result() != DialogModel::kPending) confirm_.reset();
         return true;
     }
     switch (e.key) {
@@ -44,12 +43,10 @@ bool BluetoothPage::onKey(const KeyEvent& e) {
                     settings_.setBool(Setting::Bluetooth, false);
                     said_ = "Off: its memory is back";
                 } else {
-                    ask_ = Ask::SwitchOn;
-                    confirm_.reset(new DialogModel({"Cancel", "Restart"}));
+                    confirm_.ask(Ask::SwitchOn, {"Cancel", "Restart"});
                 }
             } else if (list_.selected() == kForget) {
-                ask_ = Ask::Forget;
-                confirm_.reset(new DialogModel({"Cancel", "Forget"}));
+                confirm_.ask(Ask::Forget, {"Cancel", "Forget"});
             }
             break;
         default: break;
@@ -58,7 +55,7 @@ bool BluetoothPage::onKey(const KeyEvent& e) {
 }
 
 void BluetoothPage::help(std::vector<KeyHelp>& out) const {
-    if (confirm_) return keys::add(out, keys::kDialog);
+    if (confirm_.open()) return keys::add(out, keys::kDialog);
     keys::add(out, keys::kBluetooth);
 }
 
@@ -109,13 +106,13 @@ void BluetoothPage::draw(Canvas& c) {
     c.drawString(!said_.empty() ? said_.c_str() : on ? "IRC, Gemini and update checks wait meanwhile." : "On, it takes the memory TLS needs.", 4,
                  area.y + area.h - 9);
 
-    if (confirm_) {
-        if (ask_ == Ask::SwitchOn)
+    if (confirm_.open()) {
+        if (confirm_.what() == Ask::SwitchOn)
             widgets::dialog(c, "Restart with Bluetooth?",
-                            "It starts with the device. Meanwhile there's no memory for TLS: IRC, Gemini and update checks wait.", *confirm_);
+                            "It starts with the device. Meanwhile there's no memory for TLS: IRC, Gemini and update checks wait.", confirm_.dialog());
         else
             widgets::dialog(c, "Forget the phone?", "It has to pair again, with a new PIN. Forget the device on the phone too.",
-                            *confirm_);
+                            confirm_.dialog());
     }
 }
 

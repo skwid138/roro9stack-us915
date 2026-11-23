@@ -12,22 +12,17 @@ namespace roro {
 
 void VpnPage::enter() {
     list_.setCount(kRows);
-    confirm_.reset();
+    confirm_.close();
     message_.clear();
 }
 
 bool VpnPage::onKey(const KeyEvent& e) {
-    if (confirm_) {
-        confirm_->onKey(e);
-        int result = confirm_->result();
-        if (result == DialogModel::kPending) return true;
-        Ask asked = ask_;
-        ask_ = Ask::None;
-        confirm_.reset();
-        if (result == 1 && asked == Ask::DeleteFile) {
+    if (confirm_.onKey(e)) {
+        auto a = confirm_.answer();
+        if (a && a->confirmed() && a->what == Ask::DeleteFile) {
             storage_.runJob([]() { card::remove(kConfPath); });
             message_ = "Imported, and the file is deleted";
-        } else if (result == 1 && asked == Ask::Forget) {
+        } else if (a && a->confirmed() && a->what == Ask::Forget) {
             vpn_.forget();
             message_ = "Forgotten";
         }
@@ -58,14 +53,12 @@ bool VpnPage::onKey(const KeyEvent& e) {
                         break;
                     }
                     message_ = "Imported";
-                    ask_ = Ask::DeleteFile;  // the card can be taken out, and the key is in that file
-                    confirm_.reset(new DialogModel({"Keep it", "Delete it"}));
+                    confirm_.ask(Ask::DeleteFile, {"Keep it", "Delete it"});  // the card can be taken out, and the key is in that file
                     break;
                 }
                 case kForget:
                     if (!vpn_.configured()) break;
-                    ask_ = Ask::Forget;
-                    confirm_.reset(new DialogModel({"Cancel", "Forget"}));
+                    confirm_.ask(Ask::Forget, {"Cancel", "Forget"});
                     break;
                 default: break;
             }
@@ -76,7 +69,7 @@ bool VpnPage::onKey(const KeyEvent& e) {
 }
 
 void VpnPage::help(std::vector<KeyHelp>& out) const {
-    if (confirm_) return keys::add(out, keys::kDialog);
+    if (confirm_.open()) return keys::add(out, keys::kDialog);
     keys::add(out, keys::kVpn);
 }
 
@@ -124,10 +117,10 @@ void VpnPage::draw(Canvas& c) {
     if (!message_.empty()) line(message_, theme::kWarning);
     else if (!vpn_.lastError().empty()) line(vpn_.lastError(), theme::kWarning);
 
-    if (confirm_ && ask_ == Ask::DeleteFile)
-        widgets::dialog(c, "Delete the file?", "It is stored in the device now. The file on the card still holds the private key.", *confirm_);
-    else if (confirm_)
-        widgets::dialog(c, "Forget the VPN?", "The tunnel stops and its keys are erased from the device.", *confirm_);
+    if (confirm_.isAbout(Ask::DeleteFile))
+        widgets::dialog(c, "Delete the file?", "It is stored in the device now. The file on the card still holds the private key.", confirm_.dialog());
+    else if (confirm_.open())
+        widgets::dialog(c, "Forget the VPN?", "The tunnel stops and its keys are erased from the device.", confirm_.dialog());
 }
 
 }  // namespace roro
