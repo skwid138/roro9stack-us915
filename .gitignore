@@ -17,3 +17,6 @@ idf/build-*/
 idf/managed_components/
 idf/third_party/
 idf/elves/
+# What the component manager resolved: the versions are pinned exactly in idf/main/idf_component.yml, and
+# it records the M5 libraries by their absolute path in the container, different in CI.
+idf/dependencies.lock

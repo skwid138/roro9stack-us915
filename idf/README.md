@@ -28,11 +28,11 @@ The image is `build/roro9stack.bin`, signed and pushed as any other (`scripts/ma
 | `partitions.csv` | Arduino-ESP32's `default_8MB.csv`: the app slots must stay where they are, or updates over the air break |
 | `CMakeLists.txt` | MeshCore's table sizes and WireGuard's, the variant's definitions; warnings not errors, but return-type; C++20 |
 | `main/` | `src/`: the firmware's own code, found by a glob (a file added is built at the next build) |
-| `main/idf_component.yml`, `dependencies.lock` | Espressif's libsodium from the registry; M5GFX 0.2.33 and M5Unified 0.2.26 from `third_party/` (`override_path`: by git tag, M5Unified's own request brought M5GFX 0.3.0, which turns the screen) |
+| `main/idf_component.yml` | Espressif's libsodium from the registry; M5GFX 0.2.33 and M5Unified 0.2.26 from `third_party/` (`override_path`: by git tag, M5Unified's own request brought M5GFX 0.3.0, which turns the screen) |
 | `components/roro_lib` | `lib/`, upstream MeshCore with it |
 | `components/RadioLib`, `LibSSH-ESP32`, `wireguard` | Our build files, on sources `fetch_sources.sh` clones at the pinned tags into `third_party/` |
 
-Git ignores `build*/`, `managed_components/`, `third_party/` and `elves/`.
+Git ignores `build*/`, `managed_components/`, `third_party/`, `elves/` and `dependencies.lock` (the versions are pinned exactly in `main/idf_component.yml`, and the lock records the M5 libraries by their absolute path in the container).
 
 ## What replaced Arduino
 
