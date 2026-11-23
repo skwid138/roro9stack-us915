@@ -14,4 +14,13 @@ constexpr size_t kTlsRecordBlock = 17 * 1024;  // a full record's receive buffer
 // in KB: "38 KB free, 70 needed" or "the largest free block is 12 KB, 17 needed".
 std::string tlsShortfall(size_t freeBytes, size_t largestBlock, size_t needFree);
 
+// A job that isn't TLS but takes much of the heap (SSH and SCP: 75 KB for a 63 KB peak) beside a connected
+// IRC: IRC's next record must still find its block, or IRC drops (2026-11-20: SSH beside IRC could leave
+// about 5 KB). `need`, and that block too while IRC is connected.
+constexpr size_t needBesideIrc(size_t need, bool ircConnected) { return need + (ircConnected ? kTlsRecordBlock : 0); }
+
+// "" when `freeBytes` reaches needBesideIrc(); otherwise why not, and what to close: IRC alone when it
+// would be enough without it.
+std::string roomBesideIrc(size_t freeBytes, size_t need, bool ircConnected);
+
 }  // namespace roro::net

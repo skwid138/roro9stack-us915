@@ -1,12 +1,12 @@
 #include "services/ssh_service.h"
 
-
 #include <libssh_esp32.h>
 #include <libssh/libssh.h>
 
 #include "platform/libssh_util.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
+#include "tls_room.h"
 
 namespace roro {
 
@@ -63,7 +63,7 @@ void SshService::end(const std::string& why) {
 
 std::string SshService::connect(const term::SshTarget& target, int cols, int rows) {
     if (running_) return "A session is still closing: a moment";
-    if (sys::freeHeap() < kNeedFree) return "Not enough memory: close IRC or a Gemini page";
+    if (std::string why = net::roomBesideIrc(sys::freeHeap(), kNeedFree, ircConnected && ircConnected()); !why.empty()) return why;
     target_ = target;
     {
         Locked l(lock_);

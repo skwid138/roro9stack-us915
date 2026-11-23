@@ -27,7 +27,7 @@ Small next to a secure connection, but they add up when memory is already short:
 
 | | While it is in use |
 |---|---|
-| An [SSH](/guide/ssh/) session, from login until it ends | 50 KB: IRC waits while it is open, and it doesn't start under 75 KB free |
+| An [SSH](/guide/ssh/) session, from login until it ends | 50 KB: IRC waits while it is open, and it doesn't start under 75 KB free, 92 KB while IRC is connected (room for IRC's next message) |
 | A note open in the editor, whatever its size | 17 KB |
 | Sharing the card with a browser | 13 KB |
 | The Shell | 7 KB |
