@@ -9,41 +9,14 @@
 #include "key_help.h"
 #include "line_editor.h"
 #include "list_model.h"
+#include "status_bar.h"
 #include "text_wrap.h"
 #include "theme.h"
 #include "toast_queue.h"
 
 namespace roro {
 
-struct StatusInfo {
-    std::string title;
-    int batteryPercent = -1;  // -1: unknown
-    std::string clock = "--:--";
-    bool sdPresent = false;
-    int sdLevel = 0;  // StorageMonitor level
-    char compose = 0;  // pending Compose Key state
-    enum class Wifi { None, Searching, Connected, Monitoring } wifi = Wifi::None;
-    int wifiBars = 0;  // 0..3 when Connected
-    int unread = 0;    // unread messages across Services
-    enum class Gnss { None, Searching, TwoD, ThreeD } gnss = Gnss::None;  // None: GNSS off (Q61)
-    int gnssSatellites = 0;  // used in the Fix
-    bool tracking = false;   // a Track is recording (Q63)
-    enum class Radio { None, Listening, Packet, Sweep } radio = Radio::None;  // M3, Q101: Packet flashes
-    bool capturing = false;  // a LoRa Capture is recording (Q97)
-    enum class Debug { Off, On, Client } debug = Debug::Off;  // the Debug Console listens (ADR 0010, Q190)
-    enum class Vpn { Off, Trying, Up } vpn = Vpn::Off;        // the WireGuard tunnel (issue #8, Q252)
-    bool ssh = false;                                         // an SSH session is open (issue #2, Q260)
-    enum class Ble { Off, On, Connected } ble = Ble::Off;     // Bluetooth (M6, Q328): bright with the app connected
-    bool meshUnread = false;  // a mesh channel has messages not read yet (M4, Q301): a dot by the radio mark
-
-    bool operator==(const StatusInfo& o) const {
-        return title == o.title && batteryPercent == o.batteryPercent && clock == o.clock &&
-               sdPresent == o.sdPresent && sdLevel == o.sdLevel && compose == o.compose && wifi == o.wifi &&
-               wifiBars == o.wifiBars && unread == o.unread && gnss == o.gnss && gnssSatellites == o.gnssSatellites &&
-               tracking == o.tracking && radio == o.radio && capturing == o.capturing && debug == o.debug && vpn == o.vpn && ssh == o.ssh && meshUnread == o.meshUnread && ble == o.ble;
-    }
-    bool operator!=(const StatusInfo& o) const { return !(*this == o); }
-};
+// StatusInfo: lib/ui/src/status_bar.h.
 
 namespace widgets {
 

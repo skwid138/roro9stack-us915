@@ -20,77 +20,43 @@ void icon(Canvas& c, int x, int y, const uint8_t* bits, int scale, uint16_t colo
             if (bits[row * icons::kGrid / 8 + col / 8] & (0x80 >> (col % 8))) c.fillRect(x + col * scale, y + row * scale, scale, scale, color);
 }
 
+// The marks as lib/ui/src/status_bar.h lays them out, right to left; the App's name in what is left.
 void statusBar(Canvas& c, const StatusInfo& info) {
     c.fillRect(0, 0, kWidth, kStatusBarHeight, kBar);
     c.setFont(&fonts::small);
-    c.setTextDatum(top_left);
-    // Right side, laid out right to left; the App's name after, in what is left.
-    int x = kWidth - 3;
-    auto right = [&](const std::string& text, uint16_t color) {
-        c.setTextColor(color);
-        c.setTextDatum(top_right);
-        c.drawString(text.c_str(), x, 2);
-        x -= c.textWidth(text.c_str()) + 6;
-    };
-    right(info.clock, kText);
-    if (info.unread > 0) right("[" + std::to_string(info.unread) + "]", kMessage);
-    if (info.batteryPercent >= 0)
-        right(std::to_string(info.batteryPercent) + "%", info.batteryPercent <= 15 ? kWarning : kText);
-    if (info.sdPresent) right("SD", info.sdLevel >= 80 ? kWarning : kBarMuted);
-    switch (info.wifi) {
-        case StatusInfo::Wifi::Connected: {
-            // Three signal bars, then the label.
-            for (int i = 0; i < 3; i++) {
-                int h = 2 + 2 * i;
-                c.fillRect(x - 10 + 4 * i, 9 - h, 3, h, i < info.wifiBars ? kText : kBackground);
-            }
-            x -= 14;
-            right("W", kText);
-            break;
+    auto tone = [](status::Tone t) {
+        switch (t) {
+            case status::Tone::Muted: return kBarMuted;
+            case status::Tone::Accent: return kAccent;
+            case status::Tone::Warning: return kWarning;
+            case status::Tone::Message: return kMessage;
+            case status::Tone::Text: break;
         }
-        case StatusInfo::Wifi::Searching: right("W?", kBarMuted); break;
-        case StatusInfo::Wifi::Monitoring: right("MON", kAccent); break;
-        case StatusInfo::Wifi::None: break;
+        return kText;
+    };
+    status::Layout l = status::layout(status::marks(info), kWidth, [&](const std::string& t) { return c.textWidth(t.c_str()); });
+    c.setTextDatum(top_right);
+    for (const status::Placed& p : l.marks) {
+        int x = p.right;
+        switch (p.mark.shape) {
+            case status::Shape::Dot:  // M4, Q301: a dot after the radio mark
+                c.fillRect(x - 4, 3, 3, 3, tone(p.mark.tone));
+                continue;
+            case status::Shape::Wifi:  // three signal bars, then the label
+                for (int i = 0; i < 3; i++) {
+                    int h = 2 + 2 * i;
+                    c.fillRect(x - 10 + 4 * i, 9 - h, 3, h, i < p.mark.bars ? kText : kBackground);
+                }
+                x -= status::kBarsWidth;
+                break;
+            case status::Shape::Text: break;
+        }
+        c.setTextColor(tone(p.mark.tone));
+        c.drawString(p.mark.text.c_str(), x, 2);
     }
-    switch (info.ble) {  // Q328: there while Bluetooth is on, bright with a phone connected
-        case StatusInfo::Ble::On: right("B", kBarMuted); break;
-        case StatusInfo::Ble::Connected: right("B", kAccent); break;
-        case StatusInfo::Ble::Off: break;
-    }
-    switch (info.vpn) {  // Q252: there while the tunnel is wanted, bright once the peer has answered
-        case StatusInfo::Vpn::Trying: right("VPN", kBarMuted); break;
-        case StatusInfo::Vpn::Up: right("VPN", kAccent); break;
-        case StatusInfo::Vpn::Off: break;
-    }
-    if (info.ssh) right("SSH", kAccent);  // Q260: a session goes on, whatever App is in front
-    switch (info.debug) {  // Q190: there while the console listens, bright with someone connected
-        case StatusInfo::Debug::On: right("DBG", kBarMuted); break;
-        case StatusInfo::Debug::Client: right("DBG", kAccent); break;
-        case StatusInfo::Debug::Off: break;
-    }
-    if (info.tracking) right("REC", kWarning);
-    if (info.capturing) right("CAP", kWarning);
-    if (info.meshUnread && info.radio != StatusInfo::Radio::None) {  // M4, Q301: a dot after the mark
-        x -= 4;
-        c.fillRect(x, 3, 3, 3, kMessage);
-        x -= 1;
-    }
-    switch (info.radio) {  // Q101: muted while listening, bright for a moment on each packet
-        case StatusInfo::Radio::Listening: right("L", kBarMuted); break;
-        case StatusInfo::Radio::Packet: right("L", kAccent); break;
-        case StatusInfo::Radio::Sweep: right("SW", kBarMuted); break;  // the Sniffer is paused
-        case StatusInfo::Radio::None: break;
-    }
-    switch (info.gnss) {  // Q61: muted while searching, normal with a Fix, the count with a 3D Fix
-        case StatusInfo::Gnss::Searching: right("G", kBarMuted); break;
-        case StatusInfo::Gnss::TwoD: right("G", kText); break;
-        case StatusInfo::Gnss::ThreeD: right("G" + std::to_string(info.gnssSatellites), kText); break;
-        case StatusInfo::Gnss::None: break;
-    }
-    if (info.compose) right(std::string("opt ") + (info.compose == '*' ? "" : std::string(1, info.compose)), kAccent);
     c.setTextDatum(top_left);
     c.setTextColor(kText);
-    c.drawString(fitText(c, info.title, x - 3 - 3).c_str(), 3, 2);  // shortened, not run into the marks
+    c.drawString(fitText(c, info.title, l.titleWidth).c_str(), status::kEdge, 2);  // shortened, not run into the marks
 }
 
 std::string fitText(Canvas& c, const std::string& text, int width) {
