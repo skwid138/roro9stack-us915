@@ -1750,10 +1750,15 @@ static int shellCount(const std::string& pattern, bool& more) { return static_ca
 
 static void serialCommands() {
     if (upload.active()) return readUploadBytes();  // raw file bytes, not commands
+    // A line ends at LF, CR or CR LF: most terminals send a bare CR for Enter.
     static std::string line;
-    while (usb::available()) {
+    static bool afterCr = false;
+    while (usb::available() && !upload.active()) {  // once `sd put` has started, what follows is the file
         char c = usb::read();
-        if (c != '\n') {
+        bool lfOfCrLf = c == '\n' && afterCr;
+        afterCr = c == '\r';
+        if (lfOfCrLf) continue;
+        if (c != '\r' && c != '\n') {
             line += c;
             continue;
         }
