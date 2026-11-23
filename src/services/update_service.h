@@ -28,6 +28,11 @@ namespace roro {
 class UpdateService : public Service {
    public:
     enum class Phase { Idle, Receiving, Installed };
+    // Installed: the main loop restarts into it once nobody is typing, or after kTypingGraceMs all the same;
+    // the update's task restarts the device itself after kForceRestartMs, should the loop never do it.
+    static constexpr uint32_t kTypingGraceMs = 60000;
+    static constexpr uint32_t kForceRestartMs = 90000;
+    static_assert(kForceRestartMs > kTypingGraceMs + 10000, "the task's restart must come after the loop's own");
     static constexpr uint16_t kPort = 3232;
 
     // Call first in setup(): rolls back new firmware that already died once on Probation.
