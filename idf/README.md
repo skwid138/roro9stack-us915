@@ -23,7 +23,7 @@ The image is `build/roro9stack.bin`, signed and pushed as any other (`scripts/ma
 | Here | |
 |---|---|
 | `build.sh` | Writes the version (`lib/version/src/version_generated.h`), runs `idf.py` in the image with the build folder and variant, keeps the ELF |
-| `sdkconfig.defaults` | ESP-IDF's settings: ours with their reasons, then Arduino-ESP32's as its build had them. Read by ESP-IDF only to make a build folder's `sdkconfig`: `build.sh` makes it again whenever this file changes |
+| `sdkconfig.defaults` | ESP-IDF's settings, each with its reason (Arduino-ESP32's that nothing here needed are gone, 2026-11-23). Read by ESP-IDF only to make a build folder's `sdkconfig`: `build.sh` makes it again whenever this file changes |
 | `check_sdkconfig.py` | Fails the build when a setting asked for doesn't hold in the resolved `sdkconfig` (Kconfig drops one whose dependencies are unmet, silently) |
 | `partitions.csv` | Arduino-ESP32's `default_8MB.csv`: the app slots must stay where they are, or updates over the air break |
 | `CMakeLists.txt` | MeshCore's table sizes and WireGuard's, the variant's definitions; warnings not errors, but return-type; C++20 |
