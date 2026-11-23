@@ -76,7 +76,9 @@ class Settings {
     // Several strings together: each checked first, then all set, or none (DNS's and NTP's two servers).
     bool setStrings(std::initializer_list<std::pair<Setting, std::string>> values);
 
-    bool canTransmit() const { return getBool(Setting::RegionConfirmed); }
+    // May the radio transmit at all: the Region is confirmed, and it's one the radio's settings are made for
+    // (kKnownRegions). The one rule: the radio's gate and the mesh's Sending both ask it (re-check item 11).
+    bool canTransmit() const;
 
     static const char* key(Setting s);
     static int32_t maxLength(Setting s);  // a string setting's, in bytes

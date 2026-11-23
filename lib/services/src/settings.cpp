@@ -131,6 +131,13 @@ bool Settings::validInt(Setting s, int32_t value) const {
     return true;
 }
 
+bool Settings::canTransmit() const {
+    if (!getBool(Setting::RegionConfirmed)) return false;
+    for (auto region : kKnownRegions)
+        if (getString(Setting::Region) == region) return true;
+    return false;
+}
+
 bool Settings::validString(Setting s, const std::string& value) const {
     const auto& d = def(s);
     if (d.kind != Kind::String) return false;

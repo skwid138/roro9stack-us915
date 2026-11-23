@@ -459,11 +459,9 @@ uint32_t MeshService::airtimeFor(size_t len) {
 }
 
 std::string MeshService::advertise(bool flood) {
-    if (!node_) return "the mesh is off";
-    if (!settings_.getBool(Setting::MeshSend)) return "Mesh is Listening: choose Sending in Settings first";
-    if (!sending()) return "confirm the Region in Settings first";
-    if (!keyed_) return "no key yet";
-    if (utc() == 0) return "waiting for the time (Wi-Fi or a GNSS fix): adverts carry it";
+    // The same answer as a message's (re-check item 11): an advert queued while the Scanner had the radio, or
+    // with the hour's airtime spent, was refused by the radio and never sent.
+    if (std::string why = sendable(); !why.empty()) return why;
     double lat = 0, lon = 0;
     const gnss::GnssState& g = gnss_.state();
     bool known = gnss_.on() && g.positionValid && g.fix != gnss::FixType::None;

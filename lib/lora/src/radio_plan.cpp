@@ -18,6 +18,7 @@ RadioSettings meshSettings() {
 RadioPlan planRadio(bool scannerWants, bool meshWants, bool sweep, const RadioSettings& scanner) {
     RadioPlan plan;
     if (sweep) {
+        plan.sweep = true;
         plan.meshPaused = meshWants;
         return plan;
     }
@@ -31,5 +32,20 @@ RadioPlan planRadio(bool scannerWants, bool meshWants, bool sweep, const RadioSe
     }
     return plan;
 }
+
+bool onMesh(const TxState& s) {
+    return s.meshClient && s.listening && !s.sweeping && !s.meshPaused && sameSettings(s.tuned, meshSettings());
+}
+
+TxVerdict admitTransmit(const TxState& s, size_t len, size_t maxLen) {
+    if (!s.present) return TxVerdict::NoRadio;
+    if (!s.allowed) return TxVerdict::NotAllowed;
+    if (len == 0 || len > maxLen) return TxVerdict::BadLength;
+    if (!onMesh(s)) return TxVerdict::NotOnMesh;
+    if (s.pending) return TxVerdict::Busy;
+    return TxVerdict::Ok;
+}
+
+bool gnssHoldsForLora(bool quietSetting, bool tracking, bool radioBusy) { return quietSetting && !tracking && radioBusy; }
 
 }  // namespace roro::lora

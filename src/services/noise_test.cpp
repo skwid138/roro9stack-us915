@@ -25,7 +25,7 @@ void NoiseTest::start(std::vector<Condition> conditions, int passes) {
 void NoiseTest::begin(uint32_t nowMs) {
     const Condition& c = conditions_[index_];
     if (c.apply) c.apply();
-    radio_.sweep(true);  // sets the radio up again, with whatever the condition changed
+    radio_.sweep(RadioService::NoiseTest, true);  // sets the radio up again, with whatever the condition changed
     std::fill(std::begin(lowest_), std::end(lowest_), 0);
     std::fill(std::begin(counts_), std::end(counts_), 0);
     seen_ = 0;
@@ -80,7 +80,7 @@ void NoiseTest::step(uint32_t nowMs) {
         r.name += " (no sweep)";
     }
     results_.push_back(r);
-    radio_.sweep(false);
+    radio_.sweep(RadioService::NoiseTest, false);
     if (c.restore) c.restore();
     if (++index_ < conditions_.size()) begin(nowMs);
     else finish();

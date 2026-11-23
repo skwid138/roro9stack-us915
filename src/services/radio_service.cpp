@@ -112,20 +112,27 @@ void RadioService::run() {
     for (;;) {
         uint32_t bits = 0;
         xTaskNotifyWait(0, UINT32_MAX, &bits,
-                        sweepWanted_ ? pdMS_TO_TICKS(20) : listening_ ? pdMS_TO_TICKS(kNoiseEveryMs) : portMAX_DELAY);
-        if (probeWanted_.exchange(false)) runProbe();
+                        sweepers_ ? pdMS_TO_TICKS(20) : listening_ ? pdMS_TO_TICKS(kNoiseEveryMs) : portMAX_DELAY);
+        if (probeWanted_.exchange(false)) {
+            bool wasSweeping = sweeping_;
+            runProbe();
+            // The probe set the chip up on the tuned settings: a Sweep under way sets it up again at its next
+            // pass, or it would go on measuring at the mesh's 62.5 kHz instead of 125.
+            if (wasSweeping && sweepers_) sweeping_ = false;
+        }
         if (!present_) continue;
-        if (sweepWanted_) {  // a Sweep has the radio: the Sniffer waits, its packets kept (Q99), and the mesh too
-            setMeshPaused(clients_ & Mesh);
+        uint8_t c = clients_;
+        Config scanner = config();
+        lora::RadioPlan plan = lora::planRadio(c & kScannerClients, c & Mesh, sweepers_ != 0,
+                                               {scanner.frequencyHz, scanner.bandwidthKHz, scanner.spreadingFactor,
+                                                scanner.codingRate, scanner.syncWord, scanner.preamble});
+        if (plan.sweep) {  // a Sweep has the radio: the Sniffer waits, its packets kept (Q99), and the mesh too
+            setMeshPaused(plan.meshPaused);
             sweepPass();
             continue;
         }
         if (sweeping_) endSweep();
-        uint8_t c = clients_;
-        Config scanner = config();
-        follow(lora::planRadio(c & kScannerClients, c & Mesh, false,
-                               {scanner.frequencyHz, scanner.bandwidthKHz, scanner.spreadingFactor,
-                                scanner.codingRate, scanner.syncWord, scanner.preamble}));
+        follow(plan);
         if (listening_ && (bits & kIrq)) readPacket();
         if (txPending_) sendPending();
         if (listening_ && nowMs() - lastNoiseMs_ >= kNoiseEveryMs) sampleNoise();
@@ -231,23 +238,35 @@ const char* RadioService::txResultText(TxResult r) {
     return "?";
 }
 
-bool RadioService::onMesh() const {
-    if (!(clients_ & Mesh) || !listening_ || sweeping_ || meshPaused_) return false;
+lora::TxState RadioService::txState() const {
+    lora::TxState s;
+    s.present = present_;
+    s.allowed = txAllowed_;
+    s.meshClient = clients_ & Mesh;
+    s.listening = listening_;
+    s.sweeping = sweeping_;
+    s.meshPaused = meshPaused_;
+    s.pending = txPending_;
     Config c = tuned();
-    return lora::sameSettings({c.frequencyHz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, c.preamble},
-                              lora::meshSettings());
+    s.tuned = {c.frequencyHz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, c.preamble};
+    return s;
 }
+
+bool RadioService::onMesh() const { return lora::onMesh(txState()); }
 
 // Everything that would make the radio transmit comes through here (M5): checked, counted against
 // the hour, and handed to the radio task. The budget is taken now, so two calls can't both fit.
 RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, uint32_t* waitMs) {
     if (waitMs) *waitMs = 0;
-    if (!present_) return TxResult::NoRadio;
-    if (!txAllowed_) return TxResult::NotAllowed;
-    if (len == 0 || len > sizeof txBuf_) return TxResult::BadLength;
-    if (!onMesh()) return TxResult::NotOnMesh;
-    if (txPending_) return TxResult::Busy;
-    Config c = tuned();  // the mesh's: onMesh() said so
+    switch (lora::admitTransmit(txState(), len, sizeof txBuf_)) {
+        case lora::TxVerdict::Ok: break;
+        case lora::TxVerdict::NoRadio: return TxResult::NoRadio;
+        case lora::TxVerdict::NotAllowed: return TxResult::NotAllowed;
+        case lora::TxVerdict::BadLength: return TxResult::BadLength;
+        case lora::TxVerdict::NotOnMesh: return TxResult::NotOnMesh;
+        case lora::TxVerdict::Busy: return TxResult::Busy;
+    }
+    Config c = tuned();  // the mesh's: admitTransmit() said so
     uint32_t airtime = lora::airtimeMs(len, c.spreadingFactor, c.bandwidthKHz, c.codingRate, c.preamble);
     uint32_t now = nowMs();
     xSemaphoreTake(lock_, portMAX_DELAY);
@@ -409,14 +428,15 @@ bool RadioService::packet(uint32_t seq, RadioPacket& out) const {
     return ok;
 }
 
-void RadioService::sweep(bool on, uint32_t fromHz, uint32_t toHz, uint32_t stepHz) {
+void RadioService::sweep(Sweeper who, bool on, uint32_t fromHz, uint32_t toHz, uint32_t stepHz) {
     if (on) {
         stepHz = std::max<uint32_t>(stepHz, 10000);
         toHz = std::max(toHz, fromHz);
         toHz = std::min<uint32_t>(toHz, fromHz + stepHz * (SweepFrame::kMaxSteps - 1));
         sweepFrom_ = fromHz, sweepTo_ = toHz, sweepStep_ = stepHz;
     }
-    sweepWanted_ = on;
+    if (on) sweepers_ |= who;
+    else sweepers_ &= static_cast<uint8_t>(~who);
     wake(kRequest);
 }
 
@@ -437,7 +457,7 @@ void RadioService::sweepPass() {
         }
         if (!beginRadio(nullptr)) {
             ++radioErrors_;
-            sweepWanted_ = false;
+            sweepers_ = 0;  // no radio to sweep with: every Sweep ends
             return;
         }
         radio_->setBandwidth(125);
@@ -449,7 +469,7 @@ void RadioService::sweepPass() {
     uint16_t steps = static_cast<uint16_t>((to - from) / step + 1);
     int8_t dbm[SweepFrame::kMaxSteps];
     uint32_t t0 = nowMs();
-    for (uint16_t i = 0; i < steps && sweepWanted_; ++i) {
+    for (uint16_t i = 0; i < steps && sweepers_; ++i) {
         radio_->standby();
         // Image calibration is per band and slow; one calibration covers EU868, so skip it per step.
         radio_->setFrequency((from + i * step) / 1e6f, i != 0);
@@ -463,7 +483,7 @@ void RadioService::sweepPass() {
         dbm[i] = static_cast<int8_t>(std::clamp(best, -127.0f, 0.0f));
     }
     radio_->standby();
-    if (!sweepWanted_) return;
+    if (!sweepers_) return;
     xSemaphoreTake(lock_, portMAX_DELAY);
     frame_.seq = sweepSeq_ + 1;
     frame_.fromHz = from;
@@ -590,6 +610,9 @@ void RadioService::printStatus(Out& out) const {
     out.printf("radio: clients%s%s%s%s%s, ring of %u\n", clients_ ? "" : " none", clients_ & App ? " App" : "",
                clients_ & Capture ? " Capture" : "", clients_ & Console ? " Console" : "", clients_ & Mesh ? " Mesh" : "",
                (unsigned)ringSize_);
+    if (uint8_t w = sweepers_)
+        out.printf("radio: a Sweep for%s%s%s\n", w & ScannerApp ? " the LoRa Scanner" : "", w & ConsoleSweep ? " the console" : "",
+                   w & NoiseTest ? " the noise test" : "");
     if (clients_ & Mesh) {
         Config s = config();
         if (sweeping_) out.println("radio: the mesh is paused by a Sweep");

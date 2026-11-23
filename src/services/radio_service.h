@@ -100,6 +100,7 @@ class RadioService : public Service {
     bool meshPaused() const { return meshPaused_; }  // the mesh wants the radio and doesn't have it
     // Listening on the mesh's settings: what transmit() asks before taking a packet for it.
     bool onMesh() const;
+    lora::TxState txState() const;  // what admitTransmit() decides on, as it is now
     void setPreset(const lora::ScanPreset& preset);
     void setConfig(const Config& config);  // custom settings (Q95), named "Custom"
 
@@ -114,8 +115,12 @@ class RadioService : public Service {
     }
 
     // Sweep (Q98, Q99): takes the radio across a band, pausing the Sniffer (its packets are kept)
-    // until stopped. EU868 by default: 863 to 870 MHz in 100 kHz steps, measured at 125 kHz.
-    void sweep(bool on, uint32_t fromHz = 863000000, uint32_t toHz = 870000000, uint32_t stepHz = 100000);
+    // until stopped. EU868 by default: 863 to 870 MHz in 100 kHz steps, measured at 125 kHz. Each who
+    // wants one says so for itself, and it goes on while any does (re-check item 11): the noise test
+    // ending no longer ends the Scanner App's Sweep, nor `lora sweep off` the noise test's. The band is the
+    // last one asked for.
+    enum Sweeper : uint8_t { ScannerApp = 1, ConsoleSweep = 2, NoiseTest = 4 };
+    void sweep(Sweeper who, bool on, uint32_t fromHz = 863000000, uint32_t toHz = 870000000, uint32_t stepHz = 100000);
     bool sweeping() const { return sweeping_; }
     bool sweepFrame(SweepFrame& out) const;  // the latest pass; false before the first
     uint32_t sweeps() const { return sweepSeq_; }
@@ -180,7 +185,8 @@ class RadioService : public Service {
     std::atomic<uint32_t> lastPacketMs_{0};
     std::atomic<uint32_t> ringFirst_{1};  // the first seq the current ring can hold
     std::atomic<size_t> ringSize_{lora::kScannerRing};  // the ring's length, or the next one's
-    std::atomic<bool> sweepWanted_{false}, sweeping_{false};
+    std::atomic<uint8_t> sweepers_{0};  // Sweeper bits: who wants a Sweep
+    std::atomic<bool> sweeping_{false};
     std::atomic<uint32_t> sweepFrom_{863000000}, sweepTo_{870000000}, sweepStep_{100000}, sweepSeq_{0};
     SweepFrame frame_;  // under lock_
     lora::AirtimeBudget budget_;  // under lock_

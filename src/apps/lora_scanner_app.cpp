@@ -38,7 +38,7 @@ void LoraScannerApp::onExit() {
 
 void LoraScannerApp::showSweep(bool on) {
     if (on == (view_ == View::Sweep)) return;
-    radio_.sweep(on);
+    radio_.sweep(RadioService::ScannerApp, on);
     view_ = on ? View::Sweep : View::Packets;
     peak_.clear();
     std::vector<int8_t>().swap(waterfall_);  // its memory only while shown
