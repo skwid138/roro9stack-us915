@@ -1,4 +1,6 @@
 #include "services/scp_service.h"
+#include "part_file.h"
+#include "platform/sd_card_port.h"
 
 #include <algorithm>
 
@@ -220,9 +222,15 @@ void ScpService::Job::download(ssh_session s) {
         if (scp) ssh_scp_free(scp);
         return;
     }
-    // Into a part file, renamed once it is all there: a failure never leaves half a file under the real name.
-    std::string part = args.local + ".part";
-    File f;
+    // Into a part file, read back, renamed once it is all there (lib/files' PartFile, as for every file put on
+    // the card): a failure never leaves half a file under the real name. Its file is opened and closed on the
+    // storage task, in the jobs below.
+    struct Incoming {
+        SdCardPort port;
+        files::PartFile part;
+        Incoming(const std::string& path, uint32_t size) : part(port, path, size) {}
+    };
+    std::shared_ptr<Incoming> in;
     bool ok = false, unanswered = false;
     size_t got = 0, size = 0;
     uint32_t started = nowMs();
@@ -233,16 +241,11 @@ void ScpService::Job::download(ssh_session s) {
         size = static_cast<size_t>(ssh_scp_request_get_size64(scp));
         ssh_scp_accept_request(scp);
         console.printf("scp: %s:%s (%u bytes) to %s\n", args.target.text().c_str(), args.remote.c_str(), (unsigned)size, args.local.c_str());
-        bool opened = false;
-        onCard([&]() {
-            size_t slash = args.local.rfind('/');
-            if (slash > 0 && !card::exists(args.local.substr(0, slash).c_str())) card::mkdir(args.local.substr(0, slash).c_str());
-            if (card::exists(part.c_str())) card::remove(part.c_str());
-            f = card::open(part.c_str(), "w");
-            opened = static_cast<bool>(f);
-        });
-        if (!opened) console.printf("scp: error cannot write %s\n", args.local.c_str());
-        ok = opened;
+        in = std::make_shared<Incoming>(args.local, static_cast<uint32_t>(size));
+        std::string refused = "the card isn't answering";
+        onCard([&]() { refused = in->part.begin(); });  // room for it, its folders, an empty .part
+        if (!refused.empty()) console.printf("scp: error %s\n", refused.c_str());
+        ok = refused.empty();
         uint8_t buf[kPiece];
         while (ok && got < size && !stopped()) {
             int n = ssh_scp_read(scp, buf, std::min(sizeof buf, size - got));
@@ -251,10 +254,10 @@ void ScpService::Job::download(ssh_session s) {
                 ok = false;
                 break;
             }
-            size_t written = 0;
-            bool answered = onCard([&]() { written = f.write(buf, static_cast<size_t>(n)); });
+            bool written = false;
+            bool answered = onCard([&]() { written = in->part.append(buf, static_cast<size_t>(n)); });
             if (!answered) unanswered = true;
-            if (written != static_cast<size_t>(n)) {
+            if (!written) {
                 console.println(answered ? "scp: error the card refused the write: is it full?" : "scp: error the card isn't answering");
                 ok = false;
                 break;
@@ -263,39 +266,27 @@ void ScpService::Job::download(ssh_session s) {
         }
         if (ok && got < size) ok = false, console.printf("scp: stopped at %u of %u bytes\n", (unsigned)got, (unsigned)size);
     }
-    bool renamed = false, cut = false;
-    size_t kept = 0;
-    // A card that didn't answer a write gets no second 2 s wait: the clean-up below is queued instead.
-    bool ran = !unanswered && onCard([&]() {
-        if (f) f.close();
-        // close() flushes the last piece and doesn't say whether the card took it: the size does.
-        if (ok) {
-            File check = card::open(part.c_str(), "r");
-            kept = check ? check.size() : 0;
-            if (check) check.close();
-            if (kept != got) ok = false, cut = true;  // said below, on this task, so that it reaches the Shell
-        }
-        if (ok) {
-            if (card::exists(args.local.c_str())) card::remove(args.local.c_str());
-            renamed = card::rename(part.c_str(), args.local.c_str());
-        } else if (card::exists(part.c_str())) {
-            card::remove(part.c_str());
-        }
-    });
-    // Not run: nothing was closed, measured or renamed. The card's task closes it and removes the
-    // .part when it can: a File is never closed on this task.
-    if (!ran) {
-        File held = f;
-        f = File();
-        owner->storage_.runJob([held, part]() mutable {
-            if (held) held.close();
-            card::remove(part.c_str());
+    bool ran = true, placed = false;
+    std::string why;
+    if (in) {
+        // A card that didn't answer a write gets no second 2 s wait: the clean-up below is queued instead. Read
+        // back a slice a wait: a whole large file at once would outlast it.
+        ran = !unanswered;
+        for (bool done = !ok; ran && !done;) ran = onCard([&]() { done = in->part.checkSome(32 * 1024); });
+        if (ran) ran = onCard([&]() {
+            if (ok) why = in->part.checkResult(nullptr);
+            if (ok && why.empty()) why = in->part.place(), placed = why.empty();
+            in->part.abandon();  // the .part goes, unless it was checked whole (its rename failed)
         });
+        if (!ran) owner->storage_.runJob([in]() { in->part.abandon(); });  // when the card answers again
+    }
+    if (!ran) {
         if (!unanswered) console.println("scp: error the card isn't answering");  // said once
-    } else if (cut) {
-        console.printf("scp: error the card kept %u of %u bytes\n", (unsigned)kept, (unsigned)got);
-    } else if (ok && !renamed) console.printf("scp: error the card refused the new name: the file is kept as %s\n", part.c_str());
-    else if (ok) console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(nowMs() - started));
+    } else if (ok && !placed) {
+        console.printf("scp: error %s\n", why.c_str());
+    } else if (ok) {
+        console.printf("scp: received %u bytes in %lu ms\n", (unsigned)got, (unsigned long)(nowMs() - started));
+    }
     ssh_scp_close(scp);
     ssh_scp_free(scp);
 }

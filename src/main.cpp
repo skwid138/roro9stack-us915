@@ -32,6 +32,7 @@
 #include "apps/wifi_tools_app.h"
 #include "apps/setup_app.h"
 #include "command_table.h"
+#include "part_file.h"
 #include "console_lines.h"
 #include "event_bus.h"
 #include "file_receiver.h"
@@ -81,6 +82,7 @@
 #include "platform/clock.h"
 #include "platform/sys.h"
 #include "platform/card.h"
+#include "platform/sd_card_port.h"
 
 using namespace roro;
 
@@ -376,46 +378,53 @@ static void printListingWhenReady() {
 }
 
 // sd put: a file sent over serial by scripts/sd_put.py. The main loop reads the bytes; every card
-// access runs as a Storage Service job, which reports back through uploadResult.
+// access runs as a Storage Service job, which reports back through uploadResult. The card's side is
+// lib/files' PartFile, as for every file put on the card; it lives on the storage task, from the first
+// job to the last.
 static FileReceiver upload;
 enum UploadResult { kUploadFailed = 0, kUploadOk = 1, kUploadLost = 2 };
 static std::atomic<int> uploadResult{-1};  // set by a job: an UploadResult; -1 nothing new
 static bool uploadJobRunning = false;
-
-// The finished .part read back from the card, a slice per job, so that a large file neither holds
-// the other card jobs (Logs, Tracks) back nor looks stalled to FileReceiver.
-struct UploadReadBack {
-    Sha256 sha;
-    uint32_t offset = 0;  // bytes hashed so far
-    uint32_t onCard = 0;  // the file's size on the card
-    bool done = false;
+struct UploadCard {  // only touched in storage jobs
+    SdCardPort port;
+    files::PartFile part;
+    std::string why;        // begin()'s refusal
+    bool readBackDone = false;
+    UploadCard(const std::string& path, uint32_t size) : part(port, path, size) {}
 };
+static std::shared_ptr<UploadCard> uploadCard;
+// Read back a slice per job, so that a large file neither holds the other card jobs (Logs, Tracks) back
+// nor looks stalled to FileReceiver.
 static constexpr uint32_t kReadBackSlice = 32 * 1024;
-static std::shared_ptr<UploadReadBack> uploadCheck;
 
 static void uploadJob(std::function<int()> job) {
     uploadJobRunning = true;
     storageService->runJob([job]() { uploadResult = job(); });
 }
 
+// Its file is closed on the storage task, where it was opened; a .part not checked whole goes.
+static void endUploadCard() {
+    if (!uploadCard) return;
+    storageService->runJob([card = std::move(uploadCard)]() mutable {
+        card->part.abandon();
+        card.reset();
+    });
+    uploadCard.reset();
+}
+
 static void startUpload(const std::string& args) {
     if (upload.active() || uploadJobRunning) return (void)usb::out().println("sd put: error busy");
     std::string error = upload.begin(args.c_str(), nowMs());
-    StorageState card = storageService->state();
-    if (error.empty() && !card.present) error = "no SD card";
-    if (error.empty() && card.totalBytes - card.usedBytes < upload.size() + 64 * 1024) error = "not enough space";
+    if (error.empty() && !storageService->state().present) error = "no SD card";
     if (!error.empty()) {
         upload.reset();
         return (void)usb::out().printf("sd put: error %s\n", error.c_str());
     }
-    std::string part = upload.partPath();
-    uploadJob([part]() {
-        for (size_t slash = part.find('/', 1); slash != std::string::npos; slash = part.find('/', slash + 1)) {
-            std::string dir = part.substr(0, slash);
-            if (!card::exists(dir.c_str()) && !card::mkdir(dir.c_str())) return false;
-        }
-        if (card::exists(part.c_str())) card::remove(part.c_str());
-        return true;
+    uploadCard = std::make_shared<UploadCard>(upload.path(), upload.size());
+    auto card = uploadCard;
+    uploadJob([card]() {
+        card->why = card->part.begin();
+        return card->why.empty() ? kUploadOk : kUploadFailed;
     });
 }
 
@@ -436,11 +445,13 @@ static void uploadStep() {
         uploadJobRunning = false;
         bool ok = result == kUploadOk;
         switch (upload.state()) {
-            case S::Receiving:  // the folder job from startUpload: the sender may start
+            case S::Receiving:  // the job from startUpload: the sender may start
                 if (ok) usb::out().printf("sd put: ready %u\n", (unsigned)FileReceiver::kChunk);
                 else {
+                    std::string why = uploadCard ? uploadCard->why : "";
                     upload.reset();
-                    return (void)usb::out().println("sd put: error card not writable");
+                    endUploadCard();
+                    return (void)usb::out().printf("sd put: error %s\n", why.empty() ? "card not writable" : why.c_str());
                 }
                 break;
             case S::Writing:
@@ -449,14 +460,9 @@ static void uploadStep() {
                 if (upload.state() == S::Receiving) usb::out().printf("sd put: ok %u\n", (unsigned)upload.received());
                 break;
             case S::Verifying:
-                if (!ok || !uploadCheck) upload.cardChecked(0, nullptr, now);
-                else if (!uploadCheck->done) upload.readingBack(now);
-                else {
-                    uint8_t digest[32];
-                    uploadCheck->sha.finish(digest);
-                    upload.cardChecked(uploadCheck->onCard, digest, now);
-                    uploadCheck.reset();
-                }
+                if (!ok || !uploadCard) upload.cardChecked(0, nullptr, now);
+                else if (!uploadCard->readBackDone) upload.readingBack(now);
+                else upload.cardChecked(uploadCard->part.readBack(), uploadCard->part.digest(), now);
                 break;
             case S::Finishing: upload.finished(ok); break;
             default: break;  // a job that finished after the transfer failed
@@ -464,69 +470,42 @@ static void uploadStep() {
     }
     if (!upload.active()) return;
     upload.tick(now);
-    std::string path = upload.path(), part = upload.partPath();
     if (upload.state() == S::Failed) {
         // Reported even if a job never came back (no card: the storage task drops it).
         usb::out().printf("sd put: error %s\n", upload.error().c_str());
-        // A checked copy whose rename failed is kept: the file it replaces may be gone already.
-        if (!upload.partIsWhole()) storageService->runJob([part]() { card::remove(part.c_str()); });
+        endUploadCard();  // a checked copy whose rename failed is kept: the file it replaces may be gone already
         upload.reset();
-        uploadCheck.reset();
         uploadJobRunning = false;
         return;
     }
-    if (uploadJobRunning) return;
+    if (uploadJobRunning || !uploadCard) return;
+    auto card = uploadCard;
     if (upload.state() == S::Writing) {
         auto chunk = std::make_shared<std::vector<uint8_t>>(upload.chunk());
-        uint32_t before = upload.received();
-        uploadJob([chunk, part, before]() {
-            card::File f = card::open(part.c_str(), "a");
-            if (!f) return kUploadFailed;
-            // A write goes into a buffer that close() flushes, and a failed flush isn't reported:
-            // the size the card holds is how a lost chunk shows.
-            if (f.size() != before) {
-                f.close();
-                return kUploadLost;
-            }
-            bool ok = f.write(chunk->data(), chunk->size()) == chunk->size();
-            f.close();
-            return ok ? kUploadOk : kUploadFailed;
+        uploadJob([card, chunk]() {
+            if (card->part.append(chunk->data(), chunk->size())) return kUploadOk;
+            return card->part.lost() ? kUploadLost : kUploadFailed;
         });
     } else if (upload.state() == S::Verifying) {
-        if (!uploadCheck) uploadCheck = std::make_shared<UploadReadBack>();
-        auto check = uploadCheck;
-        uint32_t size = upload.size();
-        uploadJob([check, part, size]() {
-            card::File f = card::open(part.c_str(), "r");
-            if (!f) return kUploadFailed;
-            check->onCard = static_cast<uint32_t>(f.size());
-            bool ok = true;
-            if (check->onCard != size) check->done = true;  // FileReceiver says so: no need to read it
-            else if (!f.seek(check->offset)) ok = false;
-            else {
-                uint8_t buf[512];
-                for (uint32_t end = std::min(size, check->offset + kReadBackSlice); ok && check->offset < end;) {
-                    int n = f.read(buf, std::min<uint32_t>(sizeof buf, end - check->offset));
-                    if (n <= 0) ok = false;
-                    else {
-                        check->sha.update(buf, static_cast<size_t>(n));
-                        check->offset += static_cast<uint32_t>(n);
-                    }
-                }
-                check->done = check->offset == size;
+        auto sha = std::make_shared<std::array<uint8_t, 32>>();
+        std::copy(upload.expectedSha(), upload.expectedSha() + 32, sha->begin());
+        uploadJob([card, sha]() {
+            if (card->part.checkSome(kReadBackSlice)) {
+                card->part.checkResult(sha->data());
+                card->readBackDone = true;
             }
-            f.close();
-            return ok ? kUploadOk : kUploadFailed;
+            return kUploadOk;
         });
     } else if (upload.state() == S::Finishing) {
-        // The read-back just checked the size and every byte; nothing writes the .part since.
-        uploadJob([path, part]() {
-            if (card::exists(path.c_str())) card::remove(path.c_str());
-            return card::rename(part.c_str(), path.c_str());
+        uploadJob([card]() {
+            std::string why = card->part.place();
+            if (!why.empty()) card->why = why;
+            return why.empty() ? kUploadOk : kUploadFailed;
         });
     } else if (upload.state() == S::Done) {
-        usb::out().printf("sd put: done %s %u B\n", path.c_str(), (unsigned)upload.size());
+        usb::out().printf("sd put: done %s %u B\n", upload.path().c_str(), (unsigned)upload.size());
         upload.reset();
+        endUploadCard();
     }
 }
 
