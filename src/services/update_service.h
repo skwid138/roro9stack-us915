@@ -10,6 +10,7 @@
 
 #include "tls_blocklist.h"
 #include "update_check.h"
+#include "update_ledger.h"
 #include "version.h"
 
 #include "event_bus.h"
@@ -26,7 +27,7 @@ namespace roro {
 // on Probation until it proves healthy, and reports a Rollback after the reboot.
 class UpdateService : public Service {
    public:
-    enum class Phase { Idle, Receiving, Installed, Failed };
+    enum class Phase { Idle, Receiving, Installed };
     static constexpr uint16_t kPort = 3232;
 
     // Call first in setup(): rolls back new firmware that already died once on Probation.
@@ -75,11 +76,7 @@ class UpdateService : public Service {
     std::string runningVersion() const { return fakeVersion_.empty() ? versionString() : fakeVersion_; }
     void pretendVersion(const std::string& v) { fakeVersion_ = v; }
     // What the last daily check found newer than what ran, "" for nothing: said again after a restart.
-    std::string foundByDailyCheck() {
-        std::string tag;
-        store_.getString("rel_found", tag);
-        return tag;
-    }
+    std::string foundByDailyCheck() const { return ledger_.found(); }
     std::string failedVersion() const;  // a release that rolled back here, "" if none
     // Debug Builds only, to try the refusals on the real network path: one HTTPS GET to any host
     // (is its certificate accepted?), and a download cut short or with one byte flipped.
@@ -96,7 +93,7 @@ class UpdateService : public Service {
     std::string probeResult() const { return probeResult_; }
     int lastResumes() const { return resumes_; }  // how often the last download from Gitea was carried on (issue #54)
     void damageNextDownload(long cutAfter, long flipAt) { damageCut_ = cutAfter; damageFlip_ = flipAt; }
-    void forgetToday() { store_.putInt("rel_day", 0); nextCheckMs_ = 0; announced_.clear(); }  // the daily check runs at the next tick
+    void forgetToday() { ledger_.forgetToday(); nextCheckMs_ = 0; announced_.clear(); }  // the daily check runs at the next tick
 
     // The main loop calls this once it has drawn a frame (part of Probation).
     void firstFrameDrawn() { firstFrame_ = true; }
@@ -121,6 +118,7 @@ class UpdateService : public Service {
     void record(const std::string& what);
 
     KeyValueStore& store_;
+    release::UpdateLedger ledger_{store_};  // what an update leaves in flash (lib/release/src/update_ledger.h)
     WifiService& wifi_;
     SavedNetworks& saved_;
     StorageService& storage_;
@@ -146,6 +144,7 @@ class UpdateService : public Service {
     volatile bool serving_ = false;
     bool held_ = false;  // IRC was asked to step aside, on this task
     std::string installTag_, fakeVersion_, announced_, offered_;
+    std::string autoTag_;  // the release asked for by itself: so marked once its image is written
     bool checkedThisBoot_ = false;  // the daily check ran since this boot (release::dailyCheckDue)
     volatile bool offer_ = false;
     bool dailyCheck_ = false;

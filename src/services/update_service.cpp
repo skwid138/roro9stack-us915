@@ -167,16 +167,11 @@ void UpdateService::start() {
     probation_ = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
                  state == ESP_OTA_IMG_PENDING_VERIFY;
 
-    // A pending update that isn't the running version means the bootloader rolled it back.
-    std::string pending, from;
-    store_.getString("ota_pending", pending);
-    store_.getString("ota_from", from);
-    if (!pending.empty() && pending != versionString()) {
-        notify("Update to " + pending + " failed, back on " + versionString(), NotificationLevel::Warning);
-        record(pending + " failed and was undone: back on " + versionString());
-        store_.putString("ota_auto", "");
-        store_.putString("ota_failed", pending);  // not announced again until there's a newer one (Q168)
-        store_.putString("ota_pending", "");
+    // An update installed that isn't the running version: the bootloader rolled it back.
+    std::string undone = ledger_.takeRollback(versionString());
+    if (!undone.empty()) {
+        notify("Update to " + undone + " failed, back on " + versionString(), NotificationLevel::Warning);
+        record(undone + " failed and was undone: back on " + versionString());
     }
 
     server_.reset(new net::TcpServer(kPort));
@@ -197,13 +192,8 @@ void UpdateService::bootGuard(KeyValueStore& store) {
     bool probation = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
                      state == ESP_OTA_IMG_PENDING_VERIFY;
     system_info::recordSlotVersion(store, esp_ota_get_running_partition(), versionString());
-    int32_t attempts = 0;
-    store.getInt("ota_attempts", attempts);
-    if (Probation::rollBackAtBoot(probation, attempts)) {
-        store.putInt("ota_attempts", 0);
+    if (release::UpdateLedger(store).countBoot(probation))
         esp_ota_mark_app_invalid_rollback_and_reboot();  // does not return when there's a previous image
-    }
-    store.putInt("ota_attempts", probation ? attempts + 1 : 0);
 }
 
 void UpdateService::tick(uint32_t nowMs) {
@@ -223,21 +213,11 @@ void UpdateService::tick(uint32_t nowMs) {
         case Probation::Verdict::Confirm:
             esp_ota_mark_app_valid_cancel_rollback();
             probation_ = false;
-            store_.putString("ota_pending", "");
-            store_.putInt("ota_attempts", 0);
             notify(std::string("Updated to ") + versionString(), NotificationLevel::Info);
-            {
-                std::string from, automatic;
-                store_.getString("ota_from", from);
-                store_.getString("ota_auto", automatic);
-                record(std::string(versionString()) + " installed" + (automatic == versionString() ? " by itself" : "") +
-                       (from.empty() ? "" : ", from " + from));
-                store_.putString("ota_auto", "");
-            }
+            record(ledger_.confirmed(versionString()));
             break;
         case Probation::Verdict::RollBack:
-            // ota_pending still names this version: the previous firmware will report the failure.
-            store_.putInt("ota_attempts", 0);
+            ledger_.rollingBack();  // the previous firmware will report the failure
             delayMs(200);
             esp_ota_mark_app_invalid_rollback_and_reboot();
             break;
@@ -278,10 +258,11 @@ void UpdateService::install(UpdateSource& source, const char* via) {
     }
     if (!ok && parser.error().empty()) parser.end();  // e.g. a stall: abort the slot
 
+    bool automatic = !autoTag_.empty() && autoTag_ == parser.version();
+    autoTag_.clear();  // whatever came of it
     if (ok) {
-        store_.putString("ota_pending", parser.version());
+        ledger_.installed(parser.version(), versionString(), automatic);
         system_info::recordSlotVersion(store_, esp_ota_get_boot_partition(), parser.version().c_str());
-        store_.putString("ota_from", versionString());
         source.reply("OK " + parser.version() + (parser.isDowngrade() ? " (older than the installed one)" : ""));
         notify("Update " + parser.version() + " installed (" + via + "), restarting", NotificationLevel::Info);
         phase_ = Phase::Installed;
@@ -308,9 +289,7 @@ void UpdateService::installFromSd(const std::string& path) {
 }
 
 std::string UpdateService::failedVersion() const {
-    std::string failed;
-    store_.getString("ota_failed", failed);
-    return failed;
+    return ledger_.failed();
 }
 
 std::string UpdateService::requestInstall(const std::string& tag, bool automatic) {
@@ -319,7 +298,7 @@ std::string UpdateService::requestInstall(const std::string& tag, bool automatic
     release::Release r;
     if (!gitea_.find(tag, r)) return "Look for releases first";
     if (!release::trustedAssetUrl(r.otaUrl)) return "That download isn't on the project's server";
-    store_.putString("ota_auto", automatic ? tag : "");
+    autoTag_ = automatic ? tag : "";  // marked "by itself" only if its image gets written (UpdateLedger::installed)
     installTag_ = tag;
     request_ = Request::Install;
     return "";
@@ -333,11 +312,8 @@ void UpdateService::scheduleDailyCheck(uint32_t nowMs) {
     if (wifi_.state() != WifiController::State::Connected) return;
     time_t now = time(nullptr);
     if (now < kClockSetAfter) return;
-    int32_t today = static_cast<int32_t>(now / 86400), last = 0;
-    store_.getInt("rel_day", last);
-    std::string found;
-    store_.getString("rel_found", found);
-    if (!release::dailyCheckDue(today, last, found, runningVersion(), failedVersion(), checkedThisBoot_)) {
+    int32_t today = static_cast<int32_t>(now / 86400);
+    if (!release::dailyCheckDue(today, ledger_.lastCheckDay(), ledger_.found(), runningVersion(), failedVersion(), checkedThisBoot_)) {
         nextCheckMs_ = nowMs + 3600000;  // look again in an hour, in case the day has turned
         return;
     }
@@ -386,14 +362,14 @@ void UpdateService::serve() {
         case Request::BackgroundCheck: {
             if (!gitea_.fetchLatest()) break;
             time_t now = time(nullptr);
-            if (now >= kClockSetAfter) store_.putInt("rel_day", static_cast<int32_t>(now / 86400));
+            if (now >= kClockSetAfter) ledger_.checkedOn(static_cast<int32_t>(now / 86400));
             release::Release latest;
             // What it found, kept for after a restart: the notice or the offer below is said again then
             // (release::dailyCheckDue). Nothing newer: nothing kept.
             if (r == Request::BackgroundCheck) {
                 checkedThisBoot_ = true;
                 bool newer = gitea_.latest(latest) && release::isNewer(latest, runningVersion());
-                store_.putString("rel_found", newer ? latest.tag : "");
+                ledger_.setFound(newer ? latest.tag : "");
             }
             // Installing by itself (issue #52): offered at each daily check while it is the newest,
             // so a "not now" lasts a day. The main loop asks on the screen when the moment is quiet.

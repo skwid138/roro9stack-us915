@@ -130,6 +130,12 @@ void test_the_daily_check_comes_back_after_a_restart() {
     TEST_ASSERT_TRUE(dailyCheckDue(today, today - 1, "v0.31.0", "v0.30.0", "", true));  // a new day is a new day
 }
 
+void test_the_version_running_is_that_version_exactly() {
+    TEST_ASSERT_TRUE(isRunning("v0.30.0", "v0.30.0"));
+    TEST_ASSERT_FALSE(isRunning("v0.30.0", "v0.30.0-12-gabc1234"));  // a build after it: the release is another firmware
+    TEST_ASSERT_FALSE(isRunning("v0.31.0", "v0.30.0"));
+}
+
 void test_only_the_projects_downloads_are_fetched() {
     const char* good = "https://git.twis.la/twisla/roro9stack/releases/download/v0.11.0/roro9stack-v0.11.0.ota";
     TEST_ASSERT_TRUE(trustedAssetUrl(good));
@@ -153,6 +159,7 @@ int main() {
     RUN_TEST(test_notes);
     RUN_TEST(test_which_releases_are_updates);
     RUN_TEST(test_the_daily_check_comes_back_after_a_restart);
+    RUN_TEST(test_the_version_running_is_that_version_exactly);
     RUN_TEST(test_only_the_projects_downloads_are_fetched);
     return UNITY_END();
 }
