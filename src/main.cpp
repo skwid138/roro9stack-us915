@@ -358,7 +358,7 @@ static void setupSafeMode(int crashes) {
 // Dev aid: commands to drive the UI without the keyboard, from the serial port or the Debug Console.
 static bool listingWanted = false;
 // Who asked for each reply that is printed later (Console::Origin): the Shell sees its own, only.
-static Console::Origin listingFrom, fileOpFrom, updateFrom, tasksFrom;
+static Console::Origin listingFrom, fileOpFrom, updateFrom, tasksFrom, helpFrom;
 
 static void printListingWhenReady() {
     if (!listingWanted || !storageService->listingReady()) return;
@@ -770,6 +770,20 @@ static void fileCommand(const std::string& line) {
 static uint32_t loopPasses = 0;  // counted in loop(), for `tasks` (issue #40)
 static bool loopSpin = false;  // `loop spin on`: no rest between passes, to compare load and radio noise
 static uint32_t tasksPasses = 0;
+
+// `help` is about 6 KB, more than the console's ring (4 KB) the Debug Console reads from: printed at once,
+// it overwrote its own command's echo before the console's task sent it, and rdbg.py never saw it run. So
+// a whole line at a time, up to 1 KB, each main-loop pass.
+static size_t helpAt = std::string::npos;
+static void helpStep() {
+    if (helpAt == std::string::npos) return;
+    Console::As as(helpFrom);
+    const std::string_view all(debug::kCommandHelp);
+    size_t end = helpAt + 1024 >= all.size() ? all.size() : all.rfind('\n', helpAt + 1024) + 1;
+    if (end <= helpAt) end = std::min(all.size(), helpAt + 1024);
+    console.print(std::string(all.substr(helpAt, end - helpAt)).c_str());
+    helpAt = end >= all.size() ? std::string::npos : end;
+}
 
 static void tasksStep() {
     if (!tasksPending || static_cast<int32_t>(nowMs() - tasksDueMs) < 0) return;
@@ -1202,7 +1216,10 @@ static void runCommand(std::string line, bool fromSerial = false) {
     const std::string name = parsed.spec->name;
     const bool on = name.ends_with(" on") || name.ends_with(" start");  // the on|off and start|stop pairs
     switch (parsed.spec->cmd) {
-        case Cmd::Help: console.print(debug::kCommandHelp); break;
+        case Cmd::Help:  // printed a part at a time by helpStep()
+            helpAt = 0;
+            helpFrom = console.origin();
+            break;
         case Cmd::NetTool: netTools.command(line.c_str()); break;
         case Cmd::Cancel:  // whichever is running: a network tool, a copy, a file operation
             netTools.cancel();
@@ -1787,6 +1804,7 @@ static void loopSafeMode() {
     serialCommands();
     remoteCommands();
     tasksStep();
+    helpStep();
     services.tick(now);
     bus.dispatch();
     noteStableOnce(now);
@@ -1843,6 +1861,7 @@ static void loopPass() {
     remoteCommands();
     shellCommands();
     tasksStep();
+    helpStep();
     screenshotStep();
     ipTrialStep();
     if (noiseTest) noiseTest->step(now);
