@@ -1478,6 +1478,16 @@ static void runCommand(std::string line, bool fromSerial = false) {
     if (line == "crash abort") abort();
     if (line == "crash wdt")
         for (;;) {}  // the main loop never yields: the task watchdog fires
+    if (line.starts_with("led ")) {  // led <r> <g> <b> | led off: held until changed (the LED's test)
+        int r = 0, g = 0, b = 0;
+        bool off = line == "led off";
+        if (off || std::sscanf(line.c_str() + 4, "%d %d %d", &r, &g, &b) == 3) {
+            M5.Led.setAllColor(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b));
+            console.printf("led: %s %d %d %d\n", M5.Led.isEnabled() ? "set" : "none on this board", r, g, b);
+        } else {
+            console.println("led <red> <green> <blue> (0-255) | led off");
+        }
+    }
     if (line == "burst")
         for (int i = 1; i <= 5; i++)
             bus.publish(Event::withText(EventType::Notification, ("Burst " + std::to_string(i)).c_str(), 0));

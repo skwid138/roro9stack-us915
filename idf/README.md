@@ -49,7 +49,8 @@ Git ignores `build*/`, `managed_components/`, `third_party/`, `elves/` and `depe
 | `NetworkClient`/`Server`, `NetworkClientSecure` | `tcp`, `tls` (mbedTLS in ssl_client's steps) |
 | `BLEDevice` and its kin | NimBLE's own API, in `ble_link` |
 | `Preferences` | `nvs_store.h` |
-| `analogReadMilliVolts`, `pinMode`, `rgbLedWrite` | the ADC, GPIO and RMT drivers |
+| `analogReadMilliVolts`, `pinMode` | the ADC and GPIO drivers |
+| `rgbLedWrite` | M5Unified's `M5.Led` |
 | M5Cardputer | `keyboard/` (its own code, ESP-IDF's GPIO) and `cardputer` (M5Unified) |
 | `Arduino.h`, `Stream.h` for MeshCore | `lib/meshcore_upstream/arduino_shim/` (the host tests' stand-ins) |
 
