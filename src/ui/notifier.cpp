@@ -2,6 +2,7 @@
 
 #include <M5Unified.h>
 
+#include "platform/audio.h"
 #include "platform/clock.h"
 
 namespace roro {
@@ -14,7 +15,7 @@ Notifier::Notifier(EventBus& bus, const Settings& settings, StatusLed& led) : se
 
 void Notifier::alert(NotificationLevel level, uint32_t nowMs) {
     if (!settings_.getBool(Setting::Sound) || level == NotificationLevel::Quiet) return;
-    M5.Speaker.tone(level == NotificationLevel::Warning ? 880 : 1760, 60);
+    M5.Speaker.tone(level == NotificationLevel::Warning ? 880 : 1760, 60, audio::kAlertChannel);
     switch (level) {
         case NotificationLevel::Warning: led_.flash(40, 16, 0, nowMs); break;
         case NotificationLevel::Message: led_.flash(0, 40, 0, nowMs); break;

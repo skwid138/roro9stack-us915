@@ -54,6 +54,7 @@ enum class Setting : uint8_t {
     MeshPosition,     // int: where adverts say it is: 0 nowhere, 1 exactly, 2 rounded to 0.01 degree (Q307, Q317)
     Bluetooth,        // bool: the MeshCore app over Bluetooth (M6, Q322: off). Read before setup() too
     MeshRooms,        // string: the rooms' passwords, one "16 hex digits<TAB>password" a line (mesh_rooms.h, Q341): never shown
+    Volume,           // int: how loud every sound is, 0 (silent) to 10 (lib/sound/src/volume.h)
     Count
 };
 

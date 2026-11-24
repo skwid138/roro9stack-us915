@@ -49,6 +49,8 @@ void dialog(Canvas& c, const std::string& title, const std::string& message, con
 void help(Canvas& c, const HelpModel& model);
 
 void toast(Canvas& c, const Toast& t);
+// The Volume just set, for a moment after a Volume key: its level and ten steps, "Muted" at 0.
+void volumeBar(Canvas& c, int level);
 
 // A Notice's line at the foot of `area`, over a cleared strip; false (nothing drawn) when there is none.
 bool notice(Canvas& c, const Notice& n, theme::Rect area);

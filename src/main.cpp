@@ -1,7 +1,9 @@
 // roro9stack firmware entry point: wires Services, Apps and the UI loop together.
 #include "platform/cardputer.h"
+#include "volume.h"
 
 
+#include <algorithm>
 #include <deque>
 #include <atomic>
 #include <memory>
@@ -41,6 +43,7 @@
 #include "wg_config.h"
 #include "traffic.h"
 #include "key_mapper.h"
+#include "platform/audio.h"
 #include "platform/console.h"
 #include "platform/text.h"
 #include "platform/startup.h"
@@ -105,6 +108,8 @@ static release::AutoUpdate autoUpdate;
 static Question<> autoQuestion;  // install the release offered?
 static uint32_t lastKeyMs = 0;
 static bool autoRedraw = false;
+static uint32_t volumeShownUntil = 0;  // the Volume bar is over the screen until then; 0: it isn't
+constexpr uint32_t kVolumeShownMs = 1500;
 static std::vector<std::string> filesInUse(const std::string& path, bool folder);
 static std::vector<std::string> ircLogsInUse(const std::string& path, bool folder);
 static PowerService* power;
@@ -179,6 +184,7 @@ static StatusInfo currentStatus() {
     }
     s.capturing = loraCapture && loraCapture->capturing();
     s.meshUnread = meshService && meshService->totalUnread() > 0;
+    s.muted = settings.getInt(Setting::Volume) == 0;
     if (vpnService && vpnService->wanted())
         s.vpn = vpnService->state() == VpnService::State::Up ? StatusInfo::Vpn::Up : StatusInfo::Vpn::Trying;
     s.ssh = sshService && sshService->active();
@@ -239,6 +245,7 @@ void setup() {
     usb::begin(2 * FileReceiver::kChunk, 1024);
 
     settings.load();
+    audio::setVolume(settings.getInt(Setting::Volume));  // before any sound
     initSodium();  // before anything uses libsodium: it has no random source of its own here
     theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
@@ -263,6 +270,9 @@ void setup() {
     files::inUse().addRule(ircLogsInUse);
     statusLed = new StatusLed(*power);
     notifier = new Notifier(bus, settings, *statusLed);
+    bus.subscribe(EventType::SettingChanged, [](const Event& e) {
+        if (e.a == static_cast<int32_t>(Setting::Volume)) audio::setVolume(settings.getInt(Setting::Volume));
+    });
     notifier->onShow = [](uint32_t now, uint32_t until) { power->onNotification(now, until); };
     services.add(*power);
     services.add(*clockService);
@@ -994,8 +1004,22 @@ static void pinStep() {
     }
 }
 
+// Fn+- and Fn+= on any screen: the Volume a step down or up, shown for a moment and heard as a click
+// at the new level. The screen off, it stays off: the bar isn't drawn, the click still says how loud.
+static void volumeKey(int direction) {
+    settings.setInt(Setting::Volume, sound::stepped(settings.getInt(Setting::Volume), direction));
+    audio::setVolume(settings.getInt(Setting::Volume));  // now, not when the event is dispatched: the click follows
+    audio::click();
+    volumeShownUntil = nowMs() + kVolumeShownMs;
+    if (!volumeShownUntil) volumeShownUntil = 1;
+    autoRedraw = true;
+}
+
+static bool pocketKey(const KeyEvent& e) { return e.key == Key::VolumeDown || e.key == Key::VolumeUp; }
+
 static void handleKey(const KeyEvent& e) {
     if (e.key == Key::Screenshot) return screenshotKey();
+    if (pocketKey(e)) return volumeKey(e.key == Key::VolumeUp ? 1 : -1);
     if (pinQuestion.onKey(e)) return;
     if (autoQuestion.onKey(e)) return;  // the question takes every key until it is answered
     apps->handleKey(e);
@@ -1117,7 +1141,7 @@ static void startNoiseTest(const std::string& which) {
     }
 }
 
-// `key <name|char>`: a key as if pressed (key up|down|left|right|select|back|home|del|tab|space|help|shot).
+// `key <name|char>`: a key as if pressed (key up|down|left|right|select|back|home|del|tab|space|help|shot|voldown|volup).
 static void keyCommand(std::string k) {
     // ctrl- alt- shift- before the name, in any order: `key ctrl-down`, `key alt-up`, `key ctrl-b`.
     bool ctrl = false, alt = false, shift = false;
@@ -1129,13 +1153,15 @@ static void keyCommand(std::string k) {
     }
     Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
             : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
-            : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot : Key::Select;
+            : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot
+            : k == "voldown" ? Key::VolumeDown : k == "volup" ? Key::VolumeUp : Key::Select;
     KeyEvent ev = k == "space"                       ? KeyEvent::character(' ')
                   : k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0])
                                                   : KeyEvent::of(key);
     ev.ctrl = ctrl;
     ev.alt = alt;
     ev.shift = shift;
+    if (pocketKey(ev) && power->screen() == ScreenState::Off) return handleKey(ev);  // as on the keyboard: it stays dark
     if (!power->onKey(nowMs())) handleKey(ev);
 }
 
@@ -1621,6 +1647,11 @@ static void runCommand(std::string line, bool fromSerial = false) {
                 console.printf("theme: %d %s%s\n", t, ui::themeName(t), t == settings.getInt(Setting::Theme) ? (settings.getBool(Setting::ThemeLight) ? " (light)" : " (dark)") : "");
             break;
         case Cmd::Sound: settings.setBool(Setting::Sound, on); break;
+        case Cmd::Volume:  // volume [0-10]
+            if (!args.empty() && !settings.setInt(Setting::Volume, std::atoi(args.c_str())))
+                return (void)console.println("volume: error 0 to 10");
+            console.printf("volume: %d/10\n", (int)settings.getInt(Setting::Volume));
+            break;
         case Cmd::Short:
             settings.setInt(Setting::DimTimeoutS, 5);
             settings.setInt(Setting::OffTimeoutS, 10);
@@ -1902,9 +1933,14 @@ static void loopPass() {
     cardputer::update();
     if (cardputer::keyboard().isChange()) {
         lastKeyMs = now;
-        bool swallow = cardputer::keyboard().isPressed() && power->onKey(now);  // only woke the screen
         keyMapper.setTextEntry(apps->foreground().textEntryActive());
-        auto events = keyMapper.update(readKeys());  // always, so held keys are tracked
+        RawKeys raw = readKeys();
+        auto events = keyMapper.update(raw);  // always, so held keys are tracked
+        // The screen off, the Volume keys act and leave it dark, as in a pocket: Fn alone waits for the key
+        // pressed with it. Any other key only wakes the screen.
+        bool pocket = power->screen() == ScreenState::Off &&
+                      (events.empty() ? raw.fn : std::all_of(events.begin(), events.end(), pocketKey));
+        bool swallow = !pocket && cardputer::keyboard().isPressed() && power->onKey(now);  // only woke the screen
         if (!swallow)
             for (auto& e : events) handleKey(e);
     }
@@ -1941,6 +1977,10 @@ static void loopPass() {
         return;
     }
 
+    if (volumeShownUntil && static_cast<int32_t>(now - volumeShownUntil) >= 0) {
+        volumeShownUntil = 0;
+        autoRedraw = true;
+    }
     if (power->screen() == ScreenState::Off) return;
     StatusInfo status = currentStatus();
     const Toast* toast = notifier->toasts().current(now);
@@ -1958,16 +1998,17 @@ static void loopPass() {
         lastStatus = status;
         redrawAfterUpdate = false;
         autoRedraw = false;
+        int volumeShown = volumeShownUntil ? settings.getInt(Setting::Volume) : -1;
         if (pinQuestion.open()) {
             std::string pin = std::to_string(pinShown);
             Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", &pinQuestion.dialog(),
                                       pin.substr(0, 3) + " " + pin.substr(3)};
-            screen.render(*apps, status, toast, &question);
+            screen.render(*apps, status, toast, &question, volumeShown);
         } else if (autoQuestion.open()) {
             Screen::Question question{"Update to " + autoUpdate.tag() + "?",
                                       "It installs in " + std::to_string(autoUpdate.secondsLeft(now)) + " s unless you cancel, and the device restarts.", &autoQuestion.dialog()};
-            screen.render(*apps, status, toast, &question);
-        } else screen.render(*apps, status, toast);
+            screen.render(*apps, status, toast, &question, volumeShown);
+        } else screen.render(*apps, status, toast, nullptr, volumeShown);
         update->firstFrameDrawn();
     }
 }

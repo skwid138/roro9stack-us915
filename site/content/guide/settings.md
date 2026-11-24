@@ -20,6 +20,7 @@ Inside a group, move with the arrows. On a toggle, a choice or a slider, left an
 | **Region** | The regulatory region; EU868 |
 | **Timezone** | For the clock and the dates in file names |
 | **Sound & LED** | The beep and the flash on a [Toast](/guide/basics/) |
+| **Volume** | How loud every sound is, 0 (Muted) to 10; also <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> on any screen |
 
 ### Display
 

@@ -92,6 +92,10 @@ Put a microSD card in the Cardputer. Without one the radio, GNSS, Wi-Fi and IRC 
 
 The firmware keeps its own folders at the top of the card (`captures`, `gemini`, `gnss`, `irc`, `mesh`, `notes`, `screenshots`, `ssh`, `system`, `updates`, `wifi`). You can use the card in a computer too, but those names are the firmware's.
 
+## Volume
+
+**Volume** is how loud every sound of the device is, from 0 (Muted) to 10: Toasts, the games, every other. <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> turn it down and up on any screen, showing it for a moment with a click at the new level; with the screen off they work as well and leave it off. At 0 the status bar says **MUTE**. It is also in **Settings → This device**, beside **Sound & LED**, which still decides whether a Toast beeps at all.
+
 ## The keys, as the device lists them
 
 What <kbd>Fn</kbd> + <kbd>h</kbd> shows on these screens. These tables are generated from the firmware's own lists, so they are always the current ones.

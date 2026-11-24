@@ -45,10 +45,7 @@ class GamesApp : public App {
     void ended(int score);
     void beep(int hz, int ms);
     bool musicOn();
-    int volume();  // of the tune, 1 to kLoudest
-    void setVolume(int level);
     void quiet();  // the tune stops where it is
-    void loud(bool on);  // the speaker turned up for the tune, or back as it was
     int best(Which w);
     bool pongKey(const KeyEvent& e);
     bool snakeKey(const KeyEvent& e);
@@ -100,8 +97,7 @@ class GamesApp : public App {
     games::TetrisInput tapped_;
     // Tetris's tune (Korobeiniki), switched with 0 and remembered.
     games::TunePlayer tune_{games::korobeiniki::at, games::korobeiniki::kCount, games::korobeiniki::kEighthMs};
-    int music_ = -1, volume_ = -1;  // -1: not read from the store yet
-    int masterWas_ = -1;            // the speaker's own volume, while the tune has it turned up
+    int music_ = -1;  // -1: not read from the store yet
 };
 
 }  // namespace roro

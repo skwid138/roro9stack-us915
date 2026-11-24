@@ -32,6 +32,7 @@ static StatusInfo everything() {
     s.gnss = StatusInfo::Gnss::ThreeD;
     s.gnssSatellites = 9;
     s.compose = '\'';
+    s.muted = true;
     return s;
 }
 
@@ -100,10 +101,19 @@ void test_the_dot_goes_with_the_radio() {
     for (const Mark& k : marks(s)) TEST_ASSERT_NOT_EQUAL((int)Shape::Dot, (int)k.shape);
 }
 
+void test_muted_shows_when_nothing_else_is_on() {
+    StatusInfo s;
+    s.muted = true;
+    bool mute = false;
+    for (const Placed& p : layout(marks(s), 240, small).marks) mute |= p.mark.text == "MUTE";
+    TEST_ASSERT_TRUE(mute);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_every_field_counts);
     RUN_TEST(test_the_numbers);
+    RUN_TEST(test_muted_shows_when_nothing_else_is_on);
     RUN_TEST(test_a_quiet_bar_keeps_everything);
     RUN_TEST(test_everything_on_fits_and_keeps_a_name);
     RUN_TEST(test_a_full_card_is_kept_longer);

@@ -29,6 +29,7 @@ struct StatusInfo {
     bool ssh = false;                                         // an SSH session is open (issue #2, Q260)
     enum class Ble { Off, On, Connected } ble = Ble::Off;     // Bluetooth (M6, Q328): bright with the app connected
     bool meshUnread = false;  // a mesh channel has messages not read yet (M4, Q301): a dot by the radio mark
+    bool muted = false;       // the Volume is 0: why nothing sounds
 
     // Every field, by construction: the bar is drawn again when any of them changes.
     bool operator==(const StatusInfo&) const = default;

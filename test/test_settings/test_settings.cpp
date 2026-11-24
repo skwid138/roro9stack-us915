@@ -342,7 +342,7 @@ void test_every_setting_keeps_its_storage_key() {
         "dns1", "dns2", "dns_always", "ntp1", "ntp2", "gnss_quiet", "check_updates", "debug_on",
         "debug_token", "help_told", "vpn_config", "vpn_auto", "ssh_hosts", "ssh_known", "ssh_key",
         "ssh_public", "ssh_font", "launcher_list", "theme", "theme_light", "auto_install", "mesh_on",
-        "mesh_channels", "mesh_sound", "mesh_send", "mesh_key", "mesh_pos", "ble_on", "mesh_rooms",
+        "mesh_channels", "mesh_sound", "mesh_send", "mesh_key", "mesh_pos", "ble_on", "mesh_rooms", "volume",
     };
     TEST_ASSERT_EQUAL(static_cast<int>(Setting::Count), static_cast<int>(sizeof(keys) / sizeof(keys[0])));
     TEST_ASSERT_EQUAL_STRING("dim_s", Settings::key(Setting::DimTimeoutS));
