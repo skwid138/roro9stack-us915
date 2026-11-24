@@ -34,11 +34,15 @@ _Avoid_: peer, device, station
 
 **Channel**:
 A named mesh conversation space defined by a name and a shared key. Every Node on the same Channel can read its traffic.
-_Avoid_: group, room
+_Avoid_: group, room (a **Room** is a Node you log in to)
 
 **Direct Message**:
 A text message addressed to a single Node instead of a Channel.
 _Avoid_: DM (in docs), private message
+
+**Room**:
+A MeshCore room server: a Node that keeps the messages posted to it for the Nodes that log in with its password, and sends each one what was posted while it was away. The device is a member of Rooms, not a server (M7). In the Mesh App a Room is a conversation of its own, each post read as "author: text"; the device keeps each Room's password, and logs in when the Room is opened.
+_Avoid_: chat room, group
 
 **Relaying**:
 Rebroadcasting another Node's packet so it travels further across the mesh.
@@ -89,7 +93,7 @@ _Avoid_: IRC client (that's the App)
 
 **Buffer**:
 One IRC conversation shown in the IRC App: the server, a channel, or a private chat with one nick. Each Buffer counts its unread messages.
-_Avoid_: window, tab, room
+_Avoid_: window, tab, room (a **Room** is MeshCore's)
 
 **Mention**:
 An IRC message containing the user's nick, or any private message. Mentions raise Notifications; other traffic only counts as unread.
@@ -167,7 +171,7 @@ _Avoid_: hints, cheat sheet, shortcuts bar
 
 **Text Entry**:
 When an App is editing text. During Text Entry, `;` `.` `,` `/` type their characters and Fn makes them arrows. Otherwise they are arrows on their own.
-_Avoid_: edit mode, insert mode
+_Avoid_: insert mode, typing mode (edit mode is a Note's and a ToDo list's)
 
 **Compose Key**:
 The `opt` key used as a dead key. Pressing it and then a base letter types an accented character (e.g. `opt` `'` `e` → é).
@@ -204,7 +208,7 @@ A name, an optional description, a date and time, and a repeat (once, daily, wee
 _Avoid_: alarm, event, appointment
 
 **Reminder Service**:
-The Service that fires Reminders, whatever App is in front and with the screen off. Nothing fires before the clock is set; what came due meanwhile fires then, as missed.
+The Service that fires Reminders, whatever App is in front and with the screen off. Nothing fires before the clock is set, nor while the SD card is out; what came due meanwhile fires once both are there, as missed.
 _Avoid_: scheduler
 
 **Gemtext**:
@@ -267,7 +271,7 @@ _Avoid_: telnet, remote shell, Debug Build (there is one firmware)
 - **Rollback** covers new firmware; **Safe Mode** covers confirmed firmware that keeps crashing.
 - A **Tunnel** rides on the **Wi-Fi Service**'s connection and ends with it; the next connection starts it afresh.
 - **Sharing** lasts as long as its screen: leaving the **Storage App** ends it.
-- A **Node** may be in several **Channels**. A **Direct Message** targets exactly one **Node**.
+- A **Node** may be in several **Channels**. A **Direct Message** targets exactly one **Node**. A **Room** is a **Node** too: its posts reach only those logged in to it.
 
 ## Flagged ambiguities
 
