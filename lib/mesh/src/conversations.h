@@ -14,8 +14,8 @@ namespace roro::mesh {
 constexpr const char* kFolder = "/mesh";
 constexpr const char* kNodesFile = "/mesh/nodes.log";
 std::string channelPath(const ChannelSpec& channel);  // "/mesh/public-11.log"
-std::string directPath(const uint8_t peer[32]);       // "/mesh/dm-43b6ef3e.log"
-// A file's name (no folder) as directFileName() makes it: the peer's first 8 hex digits, or "" for any other.
+std::string directPath(const PublicKey& node);  // "/mesh/dm-43b6ef3e.log"
+// A file's name (no folder) as directFileName() makes it: the Node's first 8 hex digits, or "" for any other.
 std::string directFilePrefix(const std::string& name);
 
 // Where a conversation's lines go: StorageService::appendLine on the device, a list in the tests.
@@ -28,8 +28,8 @@ class CardSink {
 // A message read back from the card (Q337): a channel's, by the channel's name, or a private one's.
 struct Restored {
     std::string channel;  // "" for a private conversation
-    uint8_t peer[32] = {};
-    std::string peerName;
+    PublicKey node;
+    std::string nodeName;
     ChannelMessage message;
 };
 
@@ -57,7 +57,7 @@ class Conversations {
 
     // This device's own, on its way as `id` (MeshNode's): `text` as sent, the name before it on a channel.
     void sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc);
-    void sentDirect(const uint8_t peer[32], const std::string& name, uint32_t id, const std::string& text, uint32_t utc);
+    void sentDirect(const PublicKey& node, const std::string& name, uint32_t id, const std::string& text, uint32_t utc);
     // What became of one (Q311, Q338): its new state, and a status line after its own on the card. False if
     // it isn't kept any more.
     bool update(const SendUpdate& update, uint32_t utc);
@@ -69,7 +69,7 @@ class Conversations {
     // What the App has open: a channel (-1: none), or a private conversation (nullptr: none). Its messages
     // aren't unread and raise no Notification. True when an unread count went to 0.
     bool viewing(int channel);
-    bool viewingDirect(const uint8_t* peer);
+    bool viewingDirect(const PublicKey* node);
 
     // The mesh stopped: the channels' messages go (the card's come back at the next start). The private
     // conversations stay: they're read back once a boot (MeshService::enable).
@@ -91,7 +91,7 @@ class Conversations {
     std::vector<int> unread_;
     std::string viewing_;  // the open channel's name: kept by name, as the list may change under it
     bool viewingDirect_ = false;
-    uint8_t viewingPeer_[32] = {};
+    PublicKey viewingNode_;
     uint32_t heardOnChannels_ = 0;
 };
 

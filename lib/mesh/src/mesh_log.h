@@ -6,11 +6,15 @@
 #include <string>
 #include <vector>
 
+#include "meshcore_key.h"
+
 namespace roro::mesh {
+
+using meshcore::PublicKey;
 
 // A node, as the device knows it from its last verified advert (M4, Q296).
 struct NodeRecord {
-    uint8_t key[32] = {};
+    PublicKey key;
     std::string name;
     uint8_t type = 0;  // ADV_TYPE_*: 1 chat, 2 repeater, 3 room server, 4 sensor
     bool hasLocation = false;
@@ -87,7 +91,7 @@ class HistoryReader {
     size_t keep_;
     std::deque<ChannelMessage> messages_;
 };
-std::string directFileName(const uint8_t peer[32]);  // "dm-43b6ef3e.log"
+std::string directFileName(const PublicKey& node);  // "dm-43b6ef3e.log"
 
 // Messages kept in RAM, per channel (Q299): the newest `perChannel` of each, and no more than
 // `maxBytes` of text across all of them, the oldest anywhere going first. With a card they are what
@@ -142,17 +146,17 @@ class MessageHistory {
 class DirectHistory {
    public:
     struct Thread {
-        uint8_t peer[32];
+        PublicKey peer;  // the Node (src/main.cpp's `mesh dms` reads it by this name)
         std::string name;
         std::deque<ChannelMessage> messages;
         int unread = 0;
     };
     static constexpr size_t kThreads = 8;
     DirectHistory(size_t perThread, size_t maxBytes) : perThread_(perThread), maxBytes_(maxBytes) {}
-    // Adds to the peer's thread, which becomes the most recent; a new one may push out the oldest.
-    void add(const uint8_t peer[32], const std::string& name, ChannelMessage m, bool unread);
+    // Adds to the Node's thread, which becomes the most recent; a new one may push out the oldest.
+    void add(const PublicKey& node, const std::string& name, ChannelMessage m, bool unread);
     // The private conversations read back from the card (Q337), "restored, then live", as
-    // MessageHistory::restore: `card(put)` calls put(peer, name, ChannelMessage&) with each message,
+    // MessageHistory::restore: `card(put)` calls put(node, name, ChannelMessage&) with each message,
     // oldest first across them all. The card's are added by add(), not unread, in the room the
     // conversations kept leave (maxBytes less their text), so the caps take from the card's alone: the
     // least recent cut first, each keeping its newest. Those kept then come back after them as they were
@@ -162,8 +166,8 @@ class DirectHistory {
     size_t restore(Card&& card) {
         Kept kept = takeKept();
         size_t n = 0;
-        card([&](const uint8_t peer[32], const std::string& name, ChannelMessage& m) {
-            n += putRestored(kept, peer, name, m);
+        card([&](const PublicKey& node, const std::string& name, ChannelMessage& m) {
+            n += putRestored(kept, node, name, m);
         });
         putKept(kept);
         return n;
@@ -172,8 +176,8 @@ class DirectHistory {
     // id, never one already delivered or failed (the node's ids start at 1 again with each start).
     bool update(uint32_t id, MessageState state, const ChannelMessage** found = nullptr, const Thread** thread = nullptr);
     const std::deque<Thread>& threads() const { return threads_; }  // most recent first
-    const Thread* find(const uint8_t peer[32]) const;
-    void markRead(const uint8_t peer[32]);
+    const Thread* find(const PublicKey& node) const;
+    void markRead(const PublicKey& node);
     int totalUnread() const;
     size_t bytes() const { return bytes_; }
 
@@ -183,7 +187,7 @@ class DirectHistory {
         size_t maxBytes;
     };
     Kept takeKept();
-    bool putRestored(const Kept& kept, const uint8_t peer[32], const std::string& name, ChannelMessage& m);
+    bool putRestored(const Kept& kept, const PublicKey& node, const std::string& name, ChannelMessage& m);
     void putKept(Kept& kept);
     std::deque<Thread> threads_;
     size_t perThread_, maxBytes_, bytes_ = 0;

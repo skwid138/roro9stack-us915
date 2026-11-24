@@ -33,8 +33,8 @@ static ChannelMessage on(size_t channel, const char* text, uint32_t utc = 1000) 
 
 static DirectMessage from(uint8_t first, const char* name, const char* text) {
     DirectMessage d;
-    d.peer[0] = first;
-    d.peerName = name;
+    d.node.bytes[0] = first;
+    d.nodeName = name;
     d.senderTimestamp = d.heardUtc = 1000;
     d.text = text;
     return d;
@@ -100,11 +100,11 @@ void test_a_room_post_reads_author_colon_text() {
     DirectMessage d = from(0x43, "The Room", "hello all");
     d.roomPost = true;
     TEST_ASSERT_EQUAL_STRING("The Room (private): hello all", c.heard(d, "alice").c_str());
-    const DirectHistory::Thread* t = c.direct().find(d.peer);
+    const DirectHistory::Thread* t = c.direct().find(d.node);
     TEST_ASSERT_NOT_NULL(t);
     TEST_ASSERT_EQUAL_STRING("alice: hello all", t->messages.back().text.c_str());
     TEST_ASSERT_EQUAL(1, t->unread);
-    TEST_ASSERT_EQUAL_STRING(directPath(d.peer).c_str(), card.lines[0].first.c_str());
+    TEST_ASSERT_EQUAL_STRING(directPath(d.node).c_str(), card.lines[0].first.c_str());
 }
 
 void test_the_conversation_open_has_nothing_unread() {
@@ -112,7 +112,7 @@ void test_the_conversation_open_has_nothing_unread() {
     Conversations c(card);
     DirectMessage d = from(0x43, "bob", "one");
     c.heard(d, "");
-    TEST_ASSERT_TRUE(c.viewingDirect(d.peer));
+    TEST_ASSERT_TRUE(c.viewingDirect(&d.node));
     TEST_ASSERT_EQUAL_STRING("", c.heard(from(0x43, "bob", "two"), "").c_str());
     TEST_ASSERT_EQUAL(0, c.totalUnread());
     c.viewingDirect(nullptr);
@@ -123,16 +123,16 @@ void test_a_send_update_writes_a_status_line_to_its_file() {
     FakeCard card;
     Conversations c(card);
     c.setChannels({publicChannel()});
-    uint8_t peer[32] = {0x43, 0xb6};
-    c.sentDirect(peer, "bob", 7, "hi bob", 1000);
+    PublicKey node{{0x43, 0xb6}};
+    c.sentDirect(node, "bob", 7, "hi bob", 1000);
     c.sentChannel(0, 8, "me: hi all", 1000);
-    TEST_ASSERT_EQUAL((int)MessageState::Sending, (int)c.direct().find(peer)->messages.back().state);
+    TEST_ASSERT_EQUAL((int)MessageState::Sending, (int)c.direct().find(node)->messages.back().state);
     TEST_ASSERT_TRUE(c.update({7, SendState::Delivered, 0}, 1005));
     TEST_ASSERT_TRUE(c.update({8, SendState::Repeated, 0}, 1006));
     TEST_ASSERT_FALSE(c.update({9, SendState::Failed, 0}, 1007));  // not one of ours any more
     TEST_ASSERT_EQUAL(4, (int)card.lines.size());
-    TEST_ASSERT_EQUAL_STRING(directPath(peer).c_str(), card.lines[2].first.c_str());
-    TEST_ASSERT_EQUAL_STRING(formatStatusLine(c.direct().find(peer)->messages.back(), 1005).c_str(), card.lines[2].second.c_str());
+    TEST_ASSERT_EQUAL_STRING(directPath(node).c_str(), card.lines[2].first.c_str());
+    TEST_ASSERT_EQUAL_STRING(formatStatusLine(c.direct().find(node)->messages.back(), 1005).c_str(), card.lines[2].second.c_str());
     TEST_ASSERT_EQUAL_STRING(channelPath(publicChannel()).c_str(), card.lines[3].first.c_str());
     TEST_ASSERT_EQUAL((int)MessageState::Repeated, (int)c.history().of(0).back().state);
 }
@@ -162,8 +162,8 @@ void test_the_card_comes_back_by_channel_name() {
     back[0].message = on(5, "old on b", 500);  // its index on the card's list doesn't matter
     back[1].channel = "#gone";
     back[1].message = on(1, "lost", 501);
-    back[2].peer[0] = 0x43;
-    back[2].peerName = "bob";
+    back[2].node.bytes[0] = 0x43;
+    back[2].nodeName = "bob";
     back[2].message = on(0, "old dm", 502);
     TEST_ASSERT_EQUAL(2, (int)c.restore(back));
     TEST_ASSERT_EQUAL_STRING("old on b", c.history().of(1).back().text.c_str());
@@ -173,8 +173,8 @@ void test_the_card_comes_back_by_channel_name() {
 }
 
 void test_a_direct_file_name_is_read_back_as_it_is_made() {
-    uint8_t peer[32] = {0x43, 0xb6, 0xef, 0x3e, 0x99};
-    TEST_ASSERT_EQUAL_STRING("43b6ef3e", directFilePrefix(directFileName(peer)).c_str());
+    PublicKey node{{0x43, 0xb6, 0xef, 0x3e, 0x99}};
+    TEST_ASSERT_EQUAL_STRING("43b6ef3e", directFilePrefix(directFileName(node)).c_str());
     TEST_ASSERT_EQUAL_STRING("", directFilePrefix("public-11.log").c_str());
     TEST_ASSERT_EQUAL_STRING("", directFilePrefix("dm-43b6ef3e.txt").c_str());
     TEST_ASSERT_EQUAL_STRING("", directFilePrefix("dm-43B6EF3E.log").c_str());

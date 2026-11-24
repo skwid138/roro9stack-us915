@@ -12,7 +12,7 @@ void tearDown() {}
 
 static NodeRecord brusselsRepeater() {
     NodeRecord n;
-    for (int i = 0; i < 32; ++i) n.key[i] = static_cast<uint8_t>(0x50 + i);
+    for (int i = 0; i < 32; ++i) n.key.bytes[i] = static_cast<uint8_t>(0x50 + i);
     n.name = "Brussels R1";
     n.type = 2;
     n.hasLocation = true;

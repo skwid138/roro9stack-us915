@@ -43,14 +43,14 @@ int8_t snrQuarterDb(float snr) {
 
 }  // namespace
 
-uint32_t Companion::ackCode(uint32_t timestamp, uint8_t attempt, const std::string& text, const uint8_t senderKey[32]) {
+uint32_t Companion::ackCode(uint32_t timestamp, uint8_t attempt, const std::string& text, const PublicKey& senderKey) {
     uint8_t head[5];
     put32(head, timestamp);
     head[4] = attempt & 3;
     roro::Sha256 sha;
     sha.update(head, sizeof head);
     sha.update(reinterpret_cast<const uint8_t*>(text.data()), text.size());
-    sha.update(senderKey, 32);
+    sha.update(senderKey.data(), PublicKey::kSize);
     uint8_t digest[32];
     sha.finish(digest);
     return get32(digest);
@@ -101,11 +101,11 @@ void Companion::handle(const uint8_t* f, size_t len) {
             return startContacts(len >= 5 ? get32(f + 1) : 0);
         case kRemoveContact:
             if (len < 33) return error(Err::IllegalArg);
-            if (Err e = device_.removeContact(f + 1); e != Err::None) return error(e);
+            if (Err e = device_.removeContact(PublicKey::fromBytes(f + 1)); e != Err::None) return error(e);
             return ok();
         case kResetPath:
             if (len < 33) break;
-            if (Err e = device_.resetPath(f + 1); e != Err::None) return error(e);
+            if (Err e = device_.resetPath(PublicKey::fromBytes(f + 1)); e != Err::None) return error(e);
             return ok();
         case kSyncNextMessage:
             return syncNext();
@@ -123,17 +123,17 @@ void Companion::handle(const uint8_t* f, size_t len) {
         case kAddUpdateContact: {  // only a known node's favourite flag is taken (Q336): the rest is the device's
             if (len < 36) break;
             Contact c;
-            if (!device_.contactByKey(f + 1, c)) return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
+            if (!device_.contactByKey(PublicKey::fromBytes(f + 1), c)) return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
             bool favourite = (f[34] & 0x01) != 0;
             if (favourite == ((c.flags & 0x01) != 0)) return error(Err::Unsupported);  // another change
-            if (Err e = device_.setFavourite(f + 1, favourite); e != Err::None) return error(e);
+            if (Err e = device_.setFavourite(PublicKey::fromBytes(f + 1), favourite); e != Err::None) return error(e);
             return ok();
         }
         case kSendLogin: {  // 1A <key 32> <password>: SENT, its tag the key's first 4 bytes, as upstream
             if (len < 33) break;
             Sending s;
             std::string password(reinterpret_cast<const char*>(f + 33), len - 33);
-            if (Err e = device_.login(f + 1, password, s); e != Err::None) return error(e);
+            if (Err e = device_.login(PublicKey::fromBytes(f + 1), password, s); e != Err::None) return error(e);
             uint8_t r[10] = {kSent};
             r[1] = s.flood ? 1 : 0;
             memcpy(r + 2, f + 1, 4);
@@ -142,14 +142,14 @@ void Companion::handle(const uint8_t* f, size_t len) {
         }
         case kHasConnection:
             if (len < 33) break;
-            return device_.loggedIn(f + 1) ? ok() : error(Err::NotFound);
+            return device_.loggedIn(PublicKey::fromBytes(f + 1)) ? ok() : error(Err::NotFound);
         case kLogout:
             if (len < 33) break;
-            device_.logout(f + 1);
+            device_.logout(PublicKey::fromBytes(f + 1));
             return ok();
         case kGetContactByKey: {  // upstream reads the key unguarded; a short frame finds nothing here
             Contact c;
-            if (len < 33 || !device_.contactByKey(f + 1, c)) return error(Err::NotFound);
+            if (len < 33 || !device_.contactByKey(PublicKey::fromBytes(f + 1), c)) return error(Err::NotFound);
             return contactFrame(c);
         }
         case kGetAdvertPath: {  // 2A <reserved> <key>: matched on its first 7 bytes, as upstream
@@ -241,7 +241,7 @@ void Companion::selfInfo() {
     r[1] = 1;  // ADV_TYPE_CHAT
     r[2] = static_cast<uint8_t>(s.txPowerDbm);
     r[3] = s.maxTxPowerDbm;
-    memcpy(r + 4, s.key, 32);
+    memcpy(r + 4, s.key.data(), PublicKey::kSize);
     put32(r + 36, s.sharesPosition ? static_cast<uint32_t>(s.lat) : 0);
     put32(r + 40, s.sharesPosition ? static_cast<uint32_t>(s.lon) : 0);
     r[44] = 0;  // multi-acks: no
@@ -269,7 +269,7 @@ void Companion::startContacts(uint32_t since) {
 
 void Companion::contactFrame(const Contact& c) {
     uint8_t r[148] = {kContact};
-    memcpy(r + 1, c.key, 32);
+    memcpy(r + 1, c.key.data(), PublicKey::kSize);
     r[33] = c.type;
     r[34] = c.flags;
     r[35] = c.pathLen;
@@ -408,24 +408,24 @@ void Companion::syncNext() {
     reply(r, n + t);
 }
 
-void Companion::loginResult(const uint8_t key[32], bool ok, uint8_t permissions) {
+void Companion::loginResult(const PublicKey& key, bool ok, uint8_t permissions) {
     if (!connected_) return;  // the app asks again when it comes back
     uint8_t r[8] = {ok ? kPushLoginSuccess : kPushLoginFail, ok ? permissions : static_cast<uint8_t>(0)};
-    memcpy(r + 2, key, 6);  // as upstream's older form: the app takes it from any server
+    memcpy(r + 2, key.data(), 6);  // as upstream's older form: the app takes it from any server
     reply(r, sizeof r);
 }
 
-void Companion::advertHeard(const uint8_t key[32]) {
+void Companion::advertHeard(const PublicKey& key) {
     if (!connected_) return;
     uint8_t r[33] = {kPushAdvert};
-    memcpy(r + 1, key, 32);
+    memcpy(r + 1, key.data(), PublicKey::kSize);
     reply(r, sizeof r);
 }
 
-void Companion::pathUpdated(const uint8_t key[32]) {
+void Companion::pathUpdated(const PublicKey& key) {
     if (!connected_) return;
     uint8_t r[33] = {kPushPathUpdated};
-    memcpy(r + 1, key, 32);
+    memcpy(r + 1, key.data(), PublicKey::kSize);
     reply(r, sizeof r);
 }
 

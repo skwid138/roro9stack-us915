@@ -56,26 +56,11 @@ bool decimal(const std::string& s, float& out) {
     return *end == 0;
 }
 
-int hexValue(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
 }  // namespace
 
-std::string NodeRecord::keyHex() const {
-    std::string out;
-    char hex[3];
-    for (uint8_t b : key) {
-        std::snprintf(hex, sizeof hex, "%02x", b);
-        out += hex;
-    }
-    return out;
-}
+std::string NodeRecord::keyHex() const { return key.hex(); }
 
-std::string NodeRecord::shortKey() const { return keyHex().substr(0, 8); }
+std::string NodeRecord::shortKey() const { return key.hex(4); }
 
 const char* nodeTypeName(uint8_t type) {
     switch (type) {
@@ -107,14 +92,10 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
         if (!number(f[10], since)) return false;
         f.erase(f.begin() + 10);
     }
-    if (f.size() != 11 || f[1].size() != 64 || f[6].empty() || f[6].size() > 2) return false;
+    if (f.size() != 11 || f[6].empty() || f[6].size() > 2) return false;
     if (f[6].size() == 2 && f[6][1] != 'F') return false;
     NodeRecord n;
-    for (size_t i = 0; i < 32; ++i) {
-        int hi = hexValue(f[1][2 * i]), lo = hexValue(f[1][2 * i + 1]);
-        if (hi < 0 || lo < 0) return false;
-        n.key[i] = static_cast<uint8_t>(hi << 4 | lo);
-    }
+    if (!PublicKey::fromHex(f[1], n.key)) return false;
     long long v[7];
     const int at[7] = {0, 2, 3, 4, 5, 7, 9};
     for (int i = 0; i < 7; ++i)
@@ -188,11 +169,7 @@ std::string formatMessageLine(const ChannelMessage& m) {
     return head + tidyText(m.text);
 }
 
-std::string directFileName(const uint8_t peer[32]) {
-    char name[24];
-    std::snprintf(name, sizeof name, "dm-%02x%02x%02x%02x.log", peer[0], peer[1], peer[2], peer[3]);
-    return name;
-}
+std::string directFileName(const PublicKey& node) { return "dm-" + node.hex(4) + ".log"; }
 
 bool parseMessageLine(const std::string& line, uint8_t channel, ChannelMessage& out) {
     std::vector<std::string> f = fields(line, 6);
@@ -341,15 +318,15 @@ void MessageHistory::putKept(Kept& kept) {
     }
 }
 
-void DirectHistory::add(const uint8_t peer[32], const std::string& name, ChannelMessage m, bool unread) {
+void DirectHistory::add(const PublicKey& node, const std::string& name, ChannelMessage m, bool unread) {
     auto it = threads_.begin();
-    while (it != threads_.end() && std::memcmp(it->peer, peer, 32) != 0) ++it;
+    while (it != threads_.end() && it->peer != node) ++it;
     Thread t;
     if (it != threads_.end()) {
         t = std::move(*it);
         threads_.erase(it);
     } else {
-        std::memcpy(t.peer, peer, 32);
+        t.peer = node;
     }
     if (!name.empty()) t.name = name;
     bytes_ += m.text.size();
@@ -382,14 +359,14 @@ DirectHistory::Kept DirectHistory::takeKept() {
     return kept;
 }
 
-bool DirectHistory::putRestored(const Kept& kept, const uint8_t peer[32], const std::string& name, ChannelMessage& m) {
+bool DirectHistory::putRestored(const Kept& kept, const PublicKey& node, const std::string& name, ChannelMessage& m) {
     for (const Thread& t : kept.threads)
-        if (std::memcmp(t.peer, peer, 32) == 0) {
+        if (t.peer == node) {
             for (const ChannelMessage& k : t.messages)
                 if (sameAsCard(k, m)) return false;
             break;
         }
-    add(peer, name, std::move(m), false);
+    add(node, name, std::move(m), false);
     return true;
 }
 
@@ -424,15 +401,15 @@ bool DirectHistory::update(uint32_t id, MessageState state, const ChannelMessage
     return false;
 }
 
-const DirectHistory::Thread* DirectHistory::find(const uint8_t peer[32]) const {
+const DirectHistory::Thread* DirectHistory::find(const PublicKey& node) const {
     for (const Thread& t : threads_)
-        if (std::memcmp(t.peer, peer, 32) == 0) return &t;
+        if (t.peer == node) return &t;
     return nullptr;
 }
 
-void DirectHistory::markRead(const uint8_t peer[32]) {
+void DirectHistory::markRead(const PublicKey& node) {
     for (Thread& t : threads_)
-        if (std::memcmp(t.peer, peer, 32) == 0) t.unread = 0;
+        if (t.peer == node) t.unread = 0;
 }
 
 int DirectHistory::totalUnread() const {

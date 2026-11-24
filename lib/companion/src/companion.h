@@ -7,12 +7,16 @@
 #include <string>
 #include <vector>
 
+#include "meshcore_key.h"
+
 // MeshCore's companion protocol (M6, Q321): what the official MeshCore app sends a companion radio, and
 // what it expects back, as upstream's companion firmware speaks it at our pin (lib/companion/PROTOCOL.md).
 // Ours, written from that specification, on the device's own node (Q320): the app's contacts are the
 // node list, its channels the device's, its messages the device's. One frame in is one BLE write, one
 // frame out one notification; no transport here, so all of it runs on the host.
 namespace roro::companion {
+
+using meshcore::PublicKey;
 
 constexpr size_t kMaxFrame = 176;  // upstream's MAX_FRAME_SIZE: longer writes are dropped, longer replies never made
 constexpr size_t kQueue = 16;  // messages waiting for the phone (Q327)
@@ -84,7 +88,7 @@ constexpr uint8_t kPathUnknown = 0xFF;  // no route: sent by flood
 
 // A node, as the app sees it: its record in the node list (M4, Q297).
 struct Contact {
-    uint8_t key[32] = {};
+    PublicKey key;
     std::string name;
     uint8_t type = 1;  // ADV_TYPE_*: 1 chat, 2 repeater, 3 room server, 4 sensor
     uint8_t flags = 0;
@@ -104,7 +108,7 @@ struct AdvertPath {
 
 struct Self {
     std::string name;  // at most 31 bytes go out
-    uint8_t key[32] = {};
+    PublicKey key;
     bool sharesPosition = false;  // the position in its adverts (Settings, Mesh position)
     int32_t lat = 0, lon = 0;  // as its adverts carry it (rounded or exact), when shared
     int8_t txPowerDbm = 22;
@@ -143,17 +147,17 @@ class Device {
     virtual size_t contactCount() = 0;
     virtual size_t contactSlots() = 0;
     virtual bool contactAt(size_t slot, Contact& out) = 0;
-    virtual bool contactByKey(const uint8_t key[32], Contact& out) = 0;
-    virtual Err removeContact(const uint8_t key[32]) = 0;  // until its next advert (Q326)
+    virtual bool contactByKey(const PublicKey& key, Contact& out) = 0;
+    virtual Err removeContact(const PublicKey& key) = 0;  // until its next advert (Q326)
     // The last advert's path of the node whose key starts with these 7 bytes; false if none was heard.
     virtual bool advertPath(const uint8_t prefix[7], AdvertPath& out) = 0;
-    virtual Err setFavourite(const uint8_t key[32], bool on) = 0;  // a node's, kept on the list when it's full (Q336)
+    virtual Err setFavourite(const PublicKey& key, bool on) = 0;  // a node's, kept on the list when it's full (Q336)
     // Rooms (M6, Q339): a login on its way (its answer comes by loginResult()), whether one let us in,
     // and forgetting that it did.
-    virtual Err login(const uint8_t key[32], const std::string& password, Sending& out) = 0;
-    virtual bool loggedIn(const uint8_t key[32]) = 0;
-    virtual void logout(const uint8_t key[32]) = 0;
-    virtual Err resetPath(const uint8_t key[32]) = 0;
+    virtual Err login(const PublicKey& key, const std::string& password, Sending& out) = 0;
+    virtual bool loggedIn(const PublicKey& key) = 0;
+    virtual void logout(const PublicKey& key) = 0;
+    virtual Err resetPath(const PublicKey& key) = 0;
     virtual ChannelSlot channel(size_t index) = 0;  // index < kMaxChannels; an unused one has no name
     virtual Err setChannel(size_t index, const ChannelSlot& slot) = 0;  // no name: the channel is left
     // A private message to the contact whose key starts with `prefix`, from the app's clock `timestamp`.
@@ -205,13 +209,13 @@ class Companion {
 
     // What the device tells the app about, as it happens.
     void received(const Received& message);  // queued for the app; MSG_WAITING if it is there
-    void advertHeard(const uint8_t key[32]);  // a contact's advert: the app reads it again
-    void pathUpdated(const uint8_t key[32]);
+    void advertHeard(const PublicKey& key);  // a contact's advert: the app reads it again
+    void pathUpdated(const PublicKey& key);
     void delivered(uint32_t id, uint32_t roundTripMs);  // a private message the app sent got its ACK
     // One that failed, or was on its way when the mesh stopped: let go, as the node's ids start again
     // with each start and a new message's delivered() must not reach it. The app's retry is sent again.
     void failed(uint32_t id);
-    void loginResult(const uint8_t key[32], bool ok, uint8_t permissions);  // a room's answer (Q339)
+    void loginResult(const PublicKey& key, bool ok, uint8_t permissions);  // a room's answer (Q339)
 
     size_t waiting() const { return queue_.size(); }
     uint8_t appVersion() const { return appVersion_; }
@@ -228,7 +232,7 @@ class Companion {
 
     // Upstream's ACK code for a private message: the first 4 bytes of SHA-256 over its timestamp, its
     // attempt (0 to 3), its text and the sender's key. The app matches SEND_CONFIRMED on it.
-    static uint32_t ackCode(uint32_t timestamp, uint8_t attempt, const std::string& text, const uint8_t senderKey[32]);
+    static uint32_t ackCode(uint32_t timestamp, uint8_t attempt, const std::string& text, const PublicKey& senderKey);
 
    private:
     void reply(const uint8_t* frame, size_t len);

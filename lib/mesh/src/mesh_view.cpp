@@ -46,7 +46,7 @@ std::string ago(uint32_t thenUtc, int64_t nowUtc) {
     if (!thenUtc || nowUtc <= 0) return "?";
     int64_t s = nowUtc - thenUtc;
     if (s < 0) s = 0;
-    char out[16];
+    char out[24];  // what GCC allows for: 20 digits, the unit and the end
     if (s < 120) std::snprintf(out, sizeof out, "%llds", (long long)s);
     else if (s < 2 * 3600) std::snprintf(out, sizeof out, "%lldm", (long long)(s / 60));
     else if (s < 2 * 86400) std::snprintf(out, sizeof out, "%lldh", (long long)(s / 3600));

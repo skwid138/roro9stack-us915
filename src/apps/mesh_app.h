@@ -42,8 +42,8 @@ class MeshApp : public App {
     bool onChannelsKey(const KeyEvent& e);
     bool onAddKey(const KeyEvent& e);
     bool onMessagesKey(const KeyEvent& e);
-    void openDirect(const uint8_t peer[32]);  // a room logs in first (Q339)
-    bool isRoom(const uint8_t key[32]) const;
+    void openDirect(const meshcore::PublicKey& key);  // a room logs in first (Q339)
+    bool isRoom(const meshcore::PublicKey& key) const;
     void askPassword();
     bool onPasswordKey(const KeyEvent& e);
     void drawPassword(Canvas& c);
@@ -67,8 +67,8 @@ class MeshApp : public App {
     ListModel channels_{kListRows};
     ListModel nodes_{kListRows};
     int channel_ = 0;  // the one whose messages are shown, when not a private conversation
-    bool direct_ = false;  // the conversation with peer_ is shown instead
-    uint8_t peer_[32] = {};
+    bool direct_ = false;  // the conversation with nodeKey_ is shown instead
+    meshcore::PublicKey nodeKey_;
     LineEditor compose_{mesh::MeshNode::kMaxText};
     int scroll_ = 0;   // lines scrolled back from the newest
     int nodeTop_ = 0;  // the first line shown of a node's page

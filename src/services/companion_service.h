@@ -59,15 +59,15 @@ class CompanionService : public Service, private companion::Device, private comp
     size_t contactCount() override;
     size_t contactSlots() override;
     bool contactAt(size_t slot, companion::Contact& out) override;
-    bool contactByKey(const uint8_t key[32], companion::Contact& out) override;
+    bool contactByKey(const meshcore::PublicKey& key, companion::Contact& out) override;
     companion::Contact contactOf(const mesh::NodeRecord& n) const;
-    companion::Err removeContact(const uint8_t key[32]) override;
+    companion::Err removeContact(const meshcore::PublicKey& key) override;
     bool advertPath(const uint8_t prefix[7], companion::AdvertPath& out) override;
-    companion::Err setFavourite(const uint8_t key[32], bool on) override;
-    companion::Err login(const uint8_t key[32], const std::string& password, companion::Sending& out) override;
-    bool loggedIn(const uint8_t key[32]) override;
-    void logout(const uint8_t key[32]) override;
-    companion::Err resetPath(const uint8_t key[32]) override;
+    companion::Err setFavourite(const meshcore::PublicKey& key, bool on) override;
+    companion::Err login(const meshcore::PublicKey& key, const std::string& password, companion::Sending& out) override;
+    bool loggedIn(const meshcore::PublicKey& key) override;
+    void logout(const meshcore::PublicKey& key) override;
+    companion::Err resetPath(const meshcore::PublicKey& key) override;
     companion::ChannelSlot channel(size_t index) override;
     companion::Err setChannel(size_t index, const companion::ChannelSlot& slot) override;
     companion::Err sendDirect(const uint8_t prefix[6], uint32_t timestamp, const std::string& text,
@@ -84,7 +84,7 @@ class CompanionService : public Service, private companion::Device, private comp
     void meshChannelMessage(const mesh::ChannelMessage& message) override;
     void meshDirectMessage(const mesh::DirectMessage& message) override;
     void meshNode(const mesh::NodeRecord& node) override;
-    void meshPathUpdated(const uint8_t key[32]) override;
+    void meshPathUpdated(const meshcore::PublicKey& key) override;
     void meshSendUpdate(const mesh::SendUpdate& update) override;
     void meshLogin(const mesh::LoginResult& result) override;
 
