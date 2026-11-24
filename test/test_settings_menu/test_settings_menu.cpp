@@ -169,7 +169,7 @@ void test_volume_steps_and_says_muted() {
     int v = f.row(SettingsMenu::Row::Volume);
     TEST_ASSERT_EQUAL(f.row(SettingsMenu::Row::Sound) + 1, v);
     TEST_ASSERT_EQUAL(static_cast<int>(SettingsMenu::Kind::Slider), static_cast<int>(f.menu.kind(v)));
-    TEST_ASSERT_EQUAL_STRING("6/10", f.menu.value(v).c_str());
+    TEST_ASSERT_EQUAL_STRING("8/10", f.menu.value(v).c_str());
     for (int i = 0; i < 12; i++) f.menu.adjust(v, +1);
     TEST_ASSERT_EQUAL(10, f.settings.getInt(Setting::Volume));
     for (int i = 0; i < 12; i++) f.menu.adjust(v, -1);

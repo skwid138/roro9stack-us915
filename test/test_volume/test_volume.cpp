@@ -14,7 +14,11 @@ void test_silent_at_zero_and_below() {
     TEST_ASSERT_EQUAL(0, speakerVolume(-3));
 }
 
-void test_usual_level_is_the_speakers_default() { TEST_ASSERT_EQUAL(64, speakerVolume(kUsualVolume)); }
+// Tones' channels at 145 of 255 (-10 dB): at the usual 8, the speaker's 114 gives a beep what 64 gave it at full.
+void test_usual_level_keeps_a_beep_as_it_was() {
+    TEST_ASSERT_EQUAL(8, kUsualVolume);
+    TEST_ASSERT_EQUAL(114, speakerVolume(kUsualVolume));
+}
 
 void test_top_is_capped_below_distortion() {
     TEST_ASSERT_EQUAL(204, speakerVolume(kLoudest));
@@ -39,7 +43,7 @@ void test_stepped_stays_in_range() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_silent_at_zero_and_below);
-    RUN_TEST(test_usual_level_is_the_speakers_default);
+    RUN_TEST(test_usual_level_keeps_a_beep_as_it_was);
     RUN_TEST(test_top_is_capped_below_distortion);
     RUN_TEST(test_steps_are_even_in_decibels);
     RUN_TEST(test_stepped_stays_in_range);

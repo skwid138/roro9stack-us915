@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -22,9 +23,38 @@ uint32_t be24(const uint8_t* p) { return uint32_t(p[0]) << 16 | uint32_t(p[1]) <
 uint32_t le32(const uint8_t* p) { return uint32_t(p[3]) << 24 | uint32_t(p[2]) << 16 | uint32_t(p[1]) << 8 | p[0]; }
 uint32_t syncsafe(const uint8_t* p) { return uint32_t(p[0] & 0x7F) << 21 | uint32_t(p[1] & 0x7F) << 14 | uint32_t(p[2] & 0x7F) << 7 | (p[3] & 0x7F); }
 
-std::vector<uint8_t> readSome(const ReadAt& read, uint64_t offset, size_t len) {
-    std::vector<uint8_t> buf(len);
-    buf.resize(read(offset, buf.data(), len));
+// Built without exceptions, a std::vector the heap can't give aborts the firmware: these buffers come from
+// malloc, and one refused marks the reading short of memory (the storage task reads one file at a time).
+thread_local bool shortOfMemory = false;
+
+class Buf {
+   public:
+    Buf() = default;
+    explicit Buf(size_t len) : p_(len ? static_cast<uint8_t*>(std::malloc(len)) : nullptr), n_(p_ ? len : 0) {
+        if (len && !p_) shortOfMemory = true;
+    }
+    Buf(Buf&& o) noexcept : p_(o.p_), n_(o.n_) { o.p_ = nullptr, o.n_ = 0; }
+    Buf& operator=(Buf&& o) noexcept {
+        std::swap(p_, o.p_), std::swap(n_, o.n_);
+        return *this;
+    }
+    Buf(const Buf&) = delete;
+    ~Buf() { std::free(p_); }
+    size_t size() const { return n_; }
+    bool empty() const { return n_ == 0; }
+    uint8_t* data() { return p_; }
+    const uint8_t* data() const { return p_; }
+    const uint8_t& operator[](size_t i) const { return p_[i]; }
+    void shrink(size_t n) { n_ = std::min(n, n_); }
+
+   private:
+    uint8_t* p_ = nullptr;
+    size_t n_ = 0;
+};
+
+Buf readSome(const ReadAt& read, uint64_t offset, size_t len) {
+    Buf buf(len);
+    if (!buf.empty()) buf.shrink(read(offset, buf.data(), len));
     return buf;
 }
 
@@ -94,7 +124,7 @@ uint32_t id3Size(const uint8_t* p, size_t n) {
 }
 
 // Title and artist from an ID3v2 tag (versions 2, 3 and 4), `tag` being its start.
-void readId3(const std::vector<uint8_t>& tag, SoundInfo& out) {
+void readId3(const Buf& tag, SoundInfo& out) {
     if (tag.size() < 10) return;
     uint8_t version = tag[3], flags = tag[5];
     if (flags & 0x80) return;  // unsynchronised throughout: rare, and its frames would need undoing first
@@ -212,7 +242,7 @@ std::string readMp3(const ReadAt& read, uint64_t fileBytes, SoundInfo& out) {
 }
 
 // A Vorbis comment block: TITLE= and ARTIST=, the first of each.
-void readVorbisComments(const std::vector<uint8_t>& b, SoundInfo& out) {
+void readVorbisComments(const Buf& b, SoundInfo& out) {
     size_t pos = 0;
     if (b.size() < 8) return;
     pos = 4 + le32(&b[0]);  // the vendor string, skipped
@@ -286,7 +316,7 @@ std::string readFlac(const ReadAt& read, uint64_t fileBytes, SoundInfo& out) {
 }
 
 // Title (INAM) and artist (IART) from a LIST INFO chunk before the samples.
-void readWavInfo(const std::vector<uint8_t>& head, SoundInfo& out) {
+void readWavInfo(const Buf& head, SoundInfo& out) {
     size_t pos = 12;
     while (pos + 8 <= head.size()) {
         uint32_t len = le32(&head[pos + 4]);
@@ -361,12 +391,15 @@ uint32_t SoundInfo::durationMs() const {
 std::string readSoundInfo(Format format, const ReadAt& read, uint64_t fileBytes, SoundInfo& out) {
     out = SoundInfo{};
     out.format = format;
+    shortOfMemory = false;
+    std::string why;
     switch (format) {
-        case Format::Wav: return readWav(read, fileBytes, out);
-        case Format::Mp3: return readMp3(read, fileBytes, out);
-        case Format::Flac: return readFlac(read, fileBytes, out);
+        case Format::Wav: why = readWav(read, fileBytes, out); break;
+        case Format::Mp3: why = readMp3(read, fileBytes, out); break;
+        case Format::Flac: why = readFlac(read, fileBytes, out); break;
         default: return "Not a Sound File";
     }
+    return shortOfMemory ? "Not enough memory to read it" : why;
 }
 
 uint64_t seekByte(const SoundInfo& info, uint32_t ms) {

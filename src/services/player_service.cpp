@@ -475,6 +475,12 @@ std::string PlayerService::load(uint32_t fromMs, bool cut) {
     }
     unload();
     Format format = formatOf(path);
+    // Another format's decoder, or a FLAC's (the largest), goes before the next header is read: that reading
+    // wants 8 KB too, and a 24-bit FLAC leaves little.
+    if (format != info_.format || format == Format::Flac) {
+        mp3_.reset(), flac_.reset(), output_.reset();
+        outputBytes_ = 0;
+    }
     SoundInfo info;
     std::string why;
     std::shared_ptr<card::File> file;
@@ -496,8 +502,7 @@ std::string PlayerService::load(uint32_t fromMs, bool cut) {
     if (!why.empty()) return why;
     // Admission: what this file holds, against what is free and what the Player holds already. Another format's
     // decoder goes first (a FLAC after an MP3 wants its 32 KB in one piece); the same one is kept, made new.
-    bool keep = format == info_.format && output_ &&
-                (format != Format::Flac || (info.maxBlockSize == info_.maxBlockSize && info.channels == info_.channels && info.bits == info_.bits));
+    bool keep = format == info_.format && output_;  // an MP3 after an MP3, a WAV after a WAV
     if (!keep) {
         mp3_.reset(), flac_.reset(), output_.reset();
         outputBytes_ = 0;

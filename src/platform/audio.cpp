@@ -6,6 +6,12 @@
 
 namespace roro::audio {
 
+void begin(int level) {
+    M5.Speaker.setAllChannelVolume(kToneVolume);
+    M5.Speaker.setChannelVolume(kPlayerChannel, 255);
+    setVolume(level);
+}
+
 void setVolume(int level) { M5.Speaker.setVolume(sound::speakerVolume(level)); }
 
 void click() {

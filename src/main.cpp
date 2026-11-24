@@ -250,7 +250,7 @@ void setup() {
     usb::begin(2 * FileReceiver::kChunk, 1024);
 
     settings.load();
-    audio::setVolume(settings.getInt(Setting::Volume));  // before any sound
+    audio::begin(settings.getInt(Setting::Volume));  // before any sound
     initSodium();  // before anything uses libsodium: it has no random source of its own here
     theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
