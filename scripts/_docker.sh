@@ -8,7 +8,7 @@
 # right here, in the checkout.
 # The callers set DOCKER_EXTRA (an array) for docker run's options of their own.
 IMAGE=roro9stack-build
-IDF_IMAGE=espressif/idf:v5.5.5
+IDF_IMAGE=espressif/idf:v6.1.1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # The Debug Console token of the developer's device (ADR 0010): made once, kept with the OTA key, never

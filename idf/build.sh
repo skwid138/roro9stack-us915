@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the firmware with ESP-IDF 5.5.5, in Espressif's image (idf/README.md).
+# Builds the firmware with ESP-IDF 6.1.1, in Espressif's image (idf/README.md).
 # Usage: idf/build.sh [--release|--airtime-test] [idf.py arguments]     default: build
 #   --release        a release: its radio can't be built to transmit more than 10% of the time (M5, Q305)
 #   --airtime-test   development only: the cap at 0.1% of the hour, to see it reached (idf/CMakeLists.txt)

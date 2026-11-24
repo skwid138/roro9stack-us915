@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 388" role="img" aria-label="The firmware's layers, top to bottom. Our code: src/ (the Apps, the Services) and lib/ (our libraries, most of them tested on a PC). Under it, libraries built from source at pinned tags: M5Unified, M5GFX, RadioLib, WireGuard, LibSSH-ESP32 and Espressif's libsodium; and code kept in the repository: upstream MeshCore, unchanged, and M5Cardputer's keyboard code. Beside them, src/platform/, our own layer over ESP-IDF: the start-up and loop, the clock, the USB console, the card, the SPI bus and the radio's hardware layer, Wi-Fi, TCP and TLS, the Bluetooth link and settings. Under them, ESP-IDF 5.5.5, with our settings in idf/sdkconfig.defaults: FreeRTOS, lwIP, mbedTLS 3.6.6, NimBLE, Wi-Fi, the HTTP server, FatFs and the SD driver, NVS and OTA. At the bottom, the hardware: the ESP32-S3 of the Cardputer ADV, and the Cap LoRa-1262's SX1262 radio and GNSS. Espressif's Docker image espressif/idf:v5.5.5 brings ESP-IDF, the Xtensa GCC 14.2 toolchain and esptool.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 388" role="img" aria-label="The firmware's layers, top to bottom. Our code: src/ (the Apps, the Services) and lib/ (our libraries, most of them tested on a PC). Under it, libraries built from source at pinned tags: M5Unified, M5GFX, RadioLib, WireGuard, libssh and Espressif's libsodium; and code kept in the repository: upstream MeshCore, with three fixes from its dev branch, and M5Cardputer's keyboard code. Beside them, src/platform/, our own layer over ESP-IDF: the start-up and loop, the clock, the USB console, the card, the SPI bus and the radio's hardware layer, Wi-Fi, TCP and TLS, the Bluetooth link and settings. Under them, ESP-IDF 6.1.1, with our settings in idf/sdkconfig.defaults: FreeRTOS, lwIP, mbedTLS 4.1.1, NimBLE, Wi-Fi, the HTTP server, FatFs and the SD driver, NVS and OTA. At the bottom, the hardware: the ESP32-S3 of the Cardputer ADV, and the Cap LoRa-1262's SX1262 radio and GNSS. Espressif's Docker image espressif/idf:v6.1.1 brings ESP-IDF, the Xtensa GCC 15.2 toolchain and esptool.">
   <g font-family="JetBrains Mono, ui-monospace, monospace" fill="currentColor">
     <text x="16" y="22" font-size="13" font-weight="600">What the firmware is built on</text>
     <text x="16" y="40" font-size="11" class="fw-dim">top to bottom; no Arduino: our code calls ESP-IDF directly, most of it through src/platform/</text>
@@ -10,7 +10,7 @@
     <rect class="fw-box" x="16" y="116" width="452" height="64" rx="4"/>
     <text x="28" y="136" font-size="13" font-weight="600">built from source <tspan font-size="11" font-weight="400" class="fw-dim">(pinned tags)</tspan></text>
     <text x="28" y="154" font-size="11">M5Unified · M5GFX · RadioLib</text>
-    <text x="28" y="170" font-size="11">WireGuard · LibSSH-ESP32 · libsodium</text>
+    <text x="28" y="170" font-size="11">WireGuard · libssh · libsodium</text>
 
     <rect class="fw-kept" x="480" y="116" width="264" height="64" rx="4"/>
     <text x="492" y="136" font-size="13" font-weight="600">kept in the repository</text>
@@ -22,12 +22,12 @@
     <text x="28" y="230" font-size="11">start-up · clock · USB console · card · SPI bus · radio HAL · Wi-Fi · TCP · TLS · BLE · NVS</text>
 
     <rect class="fw-box" x="16" y="252" width="728" height="48" rx="4"/>
-    <text x="28" y="272" font-size="13" font-weight="600">ESP-IDF 5.5.5 <tspan font-size="11" font-weight="400" class="fw-hot">our settings: idf/sdkconfig.defaults</tspan></text>
-    <text x="28" y="290" font-size="11">FreeRTOS · lwIP · mbedTLS 3.6.6 · NimBLE · Wi-Fi · HTTP server · FatFs · SD · NVS · OTA</text>
+    <text x="28" y="272" font-size="13" font-weight="600">ESP-IDF 6.1.1 <tspan font-size="11" font-weight="400" class="fw-hot">our settings: idf/sdkconfig.defaults</tspan></text>
+    <text x="28" y="290" font-size="11">FreeRTOS · lwIP · mbedTLS 4.1.1 · NimBLE · Wi-Fi · HTTP server · FatFs · SD · NVS · OTA</text>
 
     <rect class="fw-hw" x="16" y="312" width="728" height="40" rx="4"/>
     <text x="28" y="337" font-size="11">ESP32-S3 (Cardputer ADV) · SX1262 LoRa radio and GNSS (Cap LoRa-1262)</text>
 
-    <text x="16" y="376" font-size="11" class="fw-dim">Espressif's image espressif/idf:v5.5.5: ESP-IDF, the Xtensa GCC 14.2 toolchain, esptool</text>
+    <text x="16" y="376" font-size="11" class="fw-dim">Espressif's image espressif/idf:v6.1.1: ESP-IDF, the Xtensa GCC 15.2 toolchain, esptool</text>
   </g>
 </svg>

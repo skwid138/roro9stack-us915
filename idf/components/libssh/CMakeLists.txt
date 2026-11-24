@@ -11,14 +11,15 @@
 # - its own Curve25519 and Ed25519 (external/curve25519_ref, ed25519, fe25519, ge25519, sc25519): libsodium's
 #   have the same names, and are already here for MeshCore and WireGuard; libssh uses them. Its private key is
 #   the seed and the public key, as libsodium's, so the device's key is the same (docs/milestones/M4.md);
-# - legacy.c, its deprecated API;
+# - legacy.c, its deprecated API; getpass.c, ssh_getpass(), which nothing calls (the SSH App asks for passwords
+#   itself) and which needs termios, off in ESP-IDF 6;
 # - threads/pthread.c: libssh's locks are its no-op ones (config.h), as with LibSSH-ESP32: each session is
 #   used by one task.
 # ChaCha20-Poly1305 is libssh's own (external/chacha, poly1305): mbedTLS 4 has no Poly1305.
 set(dir ${CMAKE_CURRENT_LIST_DIR}/../../third_party/libssh)
 set(srcs
     agent.c auth.c base64.c bignum.c buffer.c callbacks.c channels.c client.c config.c connect.c connector.c
-    crypto_common.c curve25519.c dh.c ecdh.c error.c getpass.c gzip.c init.c kdf.c kex.c known_hosts.c
+    crypto_common.c curve25519.c dh.c ecdh.c error.c gzip.c init.c kdf.c kex.c known_hosts.c
     knownhosts.c log.c match.c messages.c misc.c options.c packet.c packet_cb.c packet_crypt.c pcap.c pki.c
     pki_context.c pki_container_openssh.c poll.c session.c scp.c socket.c string.c threads.c ttyopts.c
     wrapper.c external/bcrypt_pbkdf.c external/blowfish.c config_parser.c token.c pki_ed25519_common.c

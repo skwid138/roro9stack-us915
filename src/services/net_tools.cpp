@@ -246,6 +246,7 @@ void NetTools::Job::runTls() {
     if (!shortfall.empty()) return (void)console.printf("tls: %s\n", memory::refusal(shortfall, memory::holders()).c_str());
     net::TlsClient tls;
     tls.setInsecure();
+    tls.keepCertificates();  // its names, dates and chain are shown and checked below
     uint32_t started = nowMs();
     if (!tls.connect(port.host.c_str(), port.port, 8000)) {
         char why[100] = "";

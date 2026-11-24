@@ -56,7 +56,9 @@
 /* #undef HAVE_IO_H */
 
 /* Define to 1 if you have the <termios.h> header file. */
+#if CONFIG_VFS_SUPPORT_TERMIOS  /* roro9stack: ESP-IDF 6 has termios off by default, and struct termios with it */
 #define HAVE_TERMIOS_H 1
+#endif
 
 /* Define to 1 if you have the <unistd.h> header file. */
 #define HAVE_UNISTD_H 1

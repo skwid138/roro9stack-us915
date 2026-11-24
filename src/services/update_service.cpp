@@ -426,7 +426,8 @@ void UpdateService::installFromGitea(const release::Release& r) {
         return;
     }
     GiteaSource source(get, url, wifi_, damageCut_, damageFlip_);
-    damageCut_ = damageFlip_ = -1;
+    damageCut_ = -1;
+    damageFlip_ = -1;
     install(source, "Gitea");
     resumes_ = source.resumes();
     // What the parser says after a break is only that the file was short: say why it broke.

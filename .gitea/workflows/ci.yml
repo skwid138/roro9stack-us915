@@ -108,7 +108,7 @@ jobs:
     # A push to main builds no firmware: its pull request did.
     if: github.event_name == 'pull_request' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     container:
-      image: espressif/idf:v5.5.5
+      image: espressif/idf:v6.1.1
       volumes:
         - roro9stack-pio:/pio
     defaults:

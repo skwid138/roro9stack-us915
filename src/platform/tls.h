@@ -1,12 +1,11 @@
 #pragma once
 
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/entropy.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 
 #include <memory>
+#include <string>
 
 #include "platform/tcp.h"
 
@@ -45,7 +44,12 @@ class TlsClient : public TcpClient {
 
     // The last error, as mbedTLS words it; its code (0: none).
     int lastError(char* text, size_t size) const;
+    // Before connect(): keep the chain the server showed, for peerCertificate(). mbedTLS 4 (ESP-IDF 6) keeps
+    // none once the handshake is done, so it is copied while it is checked; only the `tls` command asks.
+    void keepCertificates() { keepChain_ = true; }
+    // The server's certificate, its chain after it (`next`), while connected; null unless keepCertificates().
     const mbedtls_x509_crt* peerCertificate() const;
+    // The SHA-256 of the server's certificate, taken during the handshake (every connection).
     bool fingerprintSha256(uint8_t out[32]) const;
 
    private:
@@ -53,10 +57,15 @@ class TlsClient : public TcpClient {
         mbedtls_net_context net;
         mbedtls_ssl_context ssl;
         mbedtls_ssl_config config;
-        mbedtls_ctr_drbg_context drbg;
-        mbedtls_entropy_context entropy;
         mbedtls_x509_crt ca;
+        bool keepChain = false;
+        bool haveLeaf = false;
+        uint8_t leafSha256[32];
+        std::string chainDer;           // each certificate's DER, its length first (4 bytes), if kept
+        mbedtls_x509_crt chain;         // chainDer parsed, when peerCertificate() is first asked
+        bool chainParsed = false;
     };
+    static int onVerify(void* state, mbedtls_x509_crt* crt, int depth, uint32_t* flags);
     int fail(int err);
     std::unique_ptr<State> state_;
     const char* caPem_ = nullptr;
@@ -64,6 +73,7 @@ class TlsClient : public TcpClient {
     bool insecure_ = false;
     int lastError_ = 0;
     bool smallRecords_ = false;
+    bool keepChain_ = false;
 };
 
 }  // namespace roro::net

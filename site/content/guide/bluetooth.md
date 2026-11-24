@@ -49,7 +49,7 @@ What it **can't** do: change the device's name, position or radio settings (Sett
 
 ## Bluetooth and Wi-Fi together
 
-Wi-Fi stays on beside Bluetooth, with the [VPN](/guide/vpn/), [SSH](/guide/ssh/) and the mesh. But Bluetooth takes about 50 KB of memory, so what needs a secure (TLS) connection, **IRC, Gemini and update checks, waits** while it is on, and says so ("not enough memory"). Switch Bluetooth off to use them.
+Wi-Fi stays on beside Bluetooth, with the [VPN](/guide/vpn/) and the mesh. Bluetooth takes about 50 KB of memory; what is left, about 84 KB with the phone connected, is enough for **Gemini, IRC, [SSH](/guide/ssh/) and update checks**, one at a time. **SCP** needs more than that: it says "not enough memory" while Bluetooth is on, and names Bluetooth. Switch Bluetooth off for it.
 
 **Updates** need Bluetooth off too, whether checked and downloaded from the server or pushed over Wi-Fi: switch it off, update, and switch it on again after the restart.
 
