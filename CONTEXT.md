@@ -141,6 +141,18 @@ _Avoid_: file server, web server, FTP, upload mode
 The screen as a PNG in `/screenshots`, taken with Fn+p on any screen or the Shell's `screenshot`. Not the Debug Console's `screenshot`, which sends the screen to a PC.
 _Avoid_: capture (a **Capture** is radio packets), screen grab
 
+**Sound File**:
+A WAV, MP3 or FLAC file on the card, which the Player plays. Kept in `/music` and its folders, or anywhere else and opened from the Storage App.
+_Avoid_: track (a **Track** is a GNSS route), song, audio
+
+**Player**:
+The App that plays Sound Files: a folder from the chosen file onwards, shuffled or repeated if asked, and again from where it stopped.
+_Avoid_: music app, media player
+
+**Player Service**:
+The Service that plays, so that playing goes on after the user leaves the Player, and with the screen off.
+_Avoid_: audio service
+
 **Volume**:
 How loud every sound of the device is, 0 (silent) to 10: notifications, the Games, the Player, every other. Set in Settings > System or with Fn+`-` and Fn+`=` on any screen. Whether a notification sounds at all is Sound & LED's.
 _Avoid_: level, gain, loudness
@@ -226,6 +238,7 @@ _Avoid_: telnet, remote shell, Debug Build (there is one firmware)
 - A **Sweep** pauses the **Mesh Service**; a **Sniffer** does not.
 - Every transmission is bounded by the **Region** and its **Duty Cycle Budget**.
 - Past 90% SD usage, **Logs** stop being written; the remaining space is kept for **Captures**. Nothing is deleted without the user's confirmation.
+- The **Player Service** goes on playing after the user leaves the **Player**; meanwhile the Player has its **Badge**, and notifications still sound over it. **Volume** governs both.
 - A **Firmware Update** installs an **Update File**; the new firmware runs on **Probation**, and fails back by **Rollback**.
 - **Rollback** covers new firmware; **Safe Mode** covers confirmed firmware that keeps crashing.
 - A **Tunnel** rides on the **Wi-Fi Service**'s connection and ends with it; the next connection starts it afresh.
