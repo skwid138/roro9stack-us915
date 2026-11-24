@@ -14,15 +14,16 @@
 
 namespace roro {
 
-// `scp`: one file between the card and a server, over SSH (libssh's SCP), on a task of its own that
-// prints to the console that asked. It logs in with this device's key and, if the server doesn't
+// `scp`: one file between the card and a server, over SSH, on a task of its own that prints to the
+// console that asked. The file goes over the server's SFTP, not the old SCP protocol, which libssh 0.12
+// deprecates; OpenSSH's own scp has done the same since 9.0, so the command and this Service keep the name. It logs in with this device's key and, if the server doesn't
 // know it, asks for the password: but only when the command was typed in the Shell, which draws
 // the question masked (asking(), answer()). It goes only to servers the SSH App has already been
 // told to trust. One at a time, and not while an SSH session is open (they don't fit in memory
 // together).
 class ScpService {
    public:
-    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kScp);  // 88 KB: a download peaks at 78 (memory_room.h)
+    static constexpr size_t kNeedFree = memory::floorFor(memory::cost::kScp);  // 99 KB: an upload peaks at 89 (memory_room.h)
 
     ScpService(Settings& settings, StorageService& storage, FileOps& files) : settings_(settings), storage_(storage), files_(files) {}
 

@@ -234,7 +234,7 @@
 /* #undef WITH_ZLIB */
 
 /* Define to 1 if you want to enable SFTP */
-/* #undef WITH_SFTP */
+#define WITH_SFTP 1  /* roro9stack: scp goes over SFTP */
 
 /* Define to 1 if you want to enable server support */
 /* #undef WITH_SERVER */  /* roro9stack */

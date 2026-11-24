@@ -5,8 +5,10 @@
 # - 0003-0005: ours: a channel read without its buffer returns an error; the packet size and window settable (below);
 #   #warn spelt #warning (mbedTLS without threading, ESP-IDF 5.5); 0006: its constant tables in flash, as
 #   LibSSH-ESP32 had them (the cipher table alone is 7 KB).
+# SFTP's client is in (sftp.c, sftp_common.c, WITH_SFTP in config.h): the Shell's scp goes over it.
 # Left out:
-# - the server (bind, server), as config.h leaves out WITH_SERVER;
+# - the server (bind, server, sftpserver), as config.h leaves out WITH_SERVER;
+# - scp.c, its SCP, which 0.12 deprecates for SFTP; sftp_aio.c, its SFTP with requests in flight, which nothing uses;
 # - the post-quantum key exchanges (sntrup761, ML-KEM: 80 KB of code and 40 KB of stack, Espressif's note);
 # - its own Curve25519 and Ed25519 (external/curve25519_ref, ed25519, fe25519, ge25519, sc25519): libsodium's
 #   have the same names, and are already here for MeshCore and WireGuard; libssh uses them. Its private key is
@@ -21,7 +23,7 @@ set(srcs
     agent.c auth.c base64.c bignum.c buffer.c callbacks.c channels.c client.c config.c connect.c connector.c
     crypto_common.c curve25519.c dh.c ecdh.c error.c gzip.c init.c kdf.c kex.c known_hosts.c
     knownhosts.c log.c match.c messages.c misc.c options.c packet.c packet_cb.c packet_crypt.c pcap.c pki.c
-    pki_context.c pki_container_openssh.c poll.c session.c scp.c socket.c string.c threads.c ttyopts.c
+    pki_context.c pki_container_openssh.c poll.c session.c sftp.c sftp_common.c socket.c string.c threads.c ttyopts.c
     wrapper.c external/bcrypt_pbkdf.c external/blowfish.c config_parser.c token.c pki_ed25519_common.c
     threads/noop.c
     threads/mbedtls.c libmbedcrypto.c mbedcrypto_missing.c mbedcrypto_v4.c pki_mbedcrypto.c ecdh_mbedcrypto.c
