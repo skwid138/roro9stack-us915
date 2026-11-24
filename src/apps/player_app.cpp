@@ -195,6 +195,7 @@ bool PlayerApp::onFolderKey(const KeyEvent& e) {
 
 bool PlayerApp::onNowKey(const KeyEvent& e) {
     switch (e.key) {
+        case Key::Tab:
         case Key::Back: {
             view_ = View::Folder;
             std::string path = player_.status().path;

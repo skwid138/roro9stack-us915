@@ -5,6 +5,7 @@ weight = 14
 [extra]
 group = "Local"
 tag = "Player"
+screens = ["player.png", "player-now.png"]
 +++
 
 The Player plays **Sound Files** from the SD card: **WAV**, **MP3** and **FLAC**. Put them in **/music** on the card, in folders if you like (an album a folder); the Player opens there. A Sound File anywhere else plays too: choose it in the [Storage App](/guide/storage/).
@@ -13,7 +14,7 @@ The sound is mono: the device has one speaker. A stereo file plays with its two 
 
 ## A folder
 
-The folder lists its folders, then its Sound Files, by name. Each file shows its **title**, from its tags when it has some (an MP3's ID3 tags, a FLAC's Vorbis comments, a WAV's INFO), its name otherwise, and its **length**, as they are read. **Enter** on a file plays it, **then the rest of the folder after it**; at the end of the folder the Player stops, unless repeat is on. **Tab** shows what is playing.
+The folder lists its folders, then its Sound Files, by name. Each file shows its **title**, from its tags when it has some (an MP3's ID3 tags, a FLAC's Vorbis comments, a WAV's INFO), its name otherwise, and its **length**, as they are read. **Enter** on a file plays it, **then the rest of the folder after it**; at the end of the folder the Player stops, unless repeat is on. **Tab** shows what is playing, and Tab or Back there comes back to the folder.
 
 While nothing plays, the first row offers to **Resume** the last file where it stopped. The Player keeps that place across restarts: for a long podcast or an audiobook.
 

@@ -37,6 +37,17 @@ alt = "The Storage App at the top of the SD card: the folders captures, gemini, 
 caption = "Storage"
 
 [[screen]]
+file = "player.png"
+alt = "The Player App in the folder /music/Low Tide Signals: eight tracks by title with their lengths, from Morning on 869 MHz, 3:42, to Last Fix Before Dark, 6:12, the second, Packet Rain, marked as playing; the Status Bar says PLAY"
+caption = "Player"
+
+[[screen]]
+file = "player-now.png"
+alt = "The Player's Now Playing: Packet Rain in large letters, The Cardputer Ensemble under it, a progress bar a third of the way, 1:34 of 4:05, then 2/8, MP3 128 kbit/s, in order, no repeat"
+caption = "Player, Now Playing"
+home = false
+
+[[screen]]
 file = "update.png"
 alt = "Settings, System, Firmware: Version v0.28.2, Status confirmed, Push to 172.16.42.25 port 3232, Latest release not checked yet, Older releases, and No .ota files in /updates"
 caption = "Settings, Firmware"

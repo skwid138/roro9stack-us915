@@ -654,7 +654,7 @@ inline constexpr KeyHelp kPlayerNow[] = {
     {"; .", "the file before, the next"},
     {"s", "shuffle, on or off"},
     {"r", "repeat, on or off"},
-    {"`", "the folder"},
+    {"` Tab", "the folder"},
     {"Fn - =", "the Volume, down, up"},
 };
 

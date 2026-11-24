@@ -3,7 +3,7 @@
 # `featured`. Each says what the firmware does today (docs/milestones/W1.md, Q185); what isn't
 # built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg (three
 # across: 0 planned, 1 LoRa, 2 GNSS, 3 Wi-Fi, 4 Gemini, 5 IRC, 6 Notes, 7 System, 8 Storage,
-# 9 Settings, 10 SSH, 11 Shell, 12 Games). `screen` is a file in static/screens/, a screenshot
+# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player). `screen` is a file in static/screens/, a screenshot
 # from the device at 2x, in the default theme (roro9stack, dark); an App without one has none.
 
 [[app]]
@@ -109,6 +109,17 @@ guide = "/guide/storage/"
 screen = "storage.png"
 alt = "The Storage App at the top of the SD card: the folders captures, gemini, gnss, irc, mesh, notes, pictures and screenshots, with 15 GB free"
 featured = true
+
+[[app]]
+tag = "Player"
+group = "Local"
+title = "Music from the card"
+text = "WAV, MP3 and FLAC from /music, a folder at a time, with their tags, shuffle and repeat. It plays on when you leave the App and with the screen off; Fn+space pauses from anywhere."
+fact = "Picks up where it stopped, even after a restart"
+icon = 13
+guide = "/guide/player/"
+screen = "player.png"
+alt = "The Player App in the folder /music/Low Tide Signals: eight tracks by title with their lengths, from Morning on 869 MHz, 3:42, to Last Fix Before Dark, 6:12, the second, Packet Rain, marked as playing; the Status Bar says PLAY"
 
 [[app]]
 tag = "Games"
