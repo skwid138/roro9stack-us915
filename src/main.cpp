@@ -269,6 +269,7 @@ void setup() {
     geminiService = new GeminiService(nvs, *storageService, *clockService, bus);
     gnssService = new GnssService(settings, *clockService, *storageService, bus);
     radioService = new RadioService();
+    radioService->clockKnown = []() { return clockService->model().isSet(); };  // Q308: nothing transmits without the time
     savedNetworks = new SavedNetworks(nvs);
     savedNetworks->load();
     wifi = new WifiService(settings, *savedNetworks, *clockService);
@@ -1410,16 +1411,26 @@ static void runCommand(std::string line, bool fromSerial = false) {
             });
             break;
         }
-        case Cmd::Cat: {
-            card::File f = card::open(args.c_str());
-            if (!f) console.printf("cat: cannot open %s\n", args.c_str());
-            else {
-                console.printf("--- %s (%u B) ---\n", args.c_str(), (unsigned)f.size());
-                int shown = 0;
-                while (f.available() && shown < 1200) { console.write(f.read()); shown++; }
-                console.println("\n--- end ---");
+        case Cmd::Cat: {  // the first 1200 bytes, read on the storage task (card access stays there) and printed here
+            if (!storageService->state().present) return (void)console.println("cat: no SD card");
+            constexpr size_t kShown = 1200;
+            std::string text;
+            size_t size = 0;
+            bool opened = false;
+            bool ran = storageService->runAndWait([&]() {
+                card::File f = card::open(args.c_str());
+                if (!f) return;
+                opened = true;
+                size = f.size();
+                text.resize(kShown);
+                text.resize(f.read(reinterpret_cast<uint8_t*>(text.data()), kShown));
                 f.close();
-            }
+            });
+            if (!ran) return (void)console.println("cat: the card didn't answer, try again");
+            if (!opened) return (void)console.printf("cat: cannot open %s\n", args.c_str());
+            console.printf("--- %s (%u B) ---\n", args.c_str(), (unsigned)size);
+            console.print(text);
+            console.println("\n--- end ---");
             break;
         }
         case Cmd::SdFill: {  // sd fill <folder> <count>: small files, to test a crowded folder
@@ -2113,9 +2124,9 @@ static void loopPass() {
         autoRedraw = false;
         int volumeShown = volumeShownUntil ? settings.getInt(Setting::Volume) : -1;
         if (pinQuestion.open()) {
-            std::string pin = std::to_string(pinShown);
-            Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", &pinQuestion.dialog(),
-                                      pin.substr(0, 3) + " " + pin.substr(3)};
+            char pin[24];  // six digits, leading zeros kept: 012 345 (room for two whole %u, as GCC counts)
+            snprintf(pin, sizeof pin, "%03u %03u", (unsigned)(pinShown / 1000 % 1000), (unsigned)(pinShown % 1000));
+            Screen::Question question{"Pair with the phone", "Type this PIN on the phone:", &pinQuestion.dialog(), pin};
             screen.render(*apps, status, toast, &question, volumeShown);
         } else if (autoQuestion.open()) {
             Screen::Question question{"Update to " + autoUpdate.tag() + "?",

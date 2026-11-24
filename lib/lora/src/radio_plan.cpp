@@ -40,6 +40,7 @@ bool onMesh(const TxState& s) {
 TxVerdict admitTransmit(const TxState& s, size_t len, size_t maxLen) {
     if (!s.present) return TxVerdict::NoRadio;
     if (!s.allowed) return TxVerdict::NotAllowed;
+    if (!s.clockSet) return TxVerdict::NoClock;
     if (len == 0 || len > maxLen) return TxVerdict::BadLength;
     if (!onMesh(s)) return TxVerdict::NotOnMesh;
     if (s.pending) return TxVerdict::Busy;

@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include "airtime.h"
@@ -48,8 +49,8 @@ struct SweepFrame {
 // asks it to (Q100) and sleeps otherwise.
 //
 // **Transmitting (M5)** goes through transmit() and nothing else: only once the region is confirmed
-// (allowTransmit), only on MeshCore's settings while the mesh has the radio, at +22 dBm (Q315), and
-// never past MESH_AIRTIME_CAP_PERMILLE of any hour (Q305), whatever asks.
+// (allowTransmit) and the clock is set (Q308), only on MeshCore's settings while the mesh has the
+// radio, at +22 dBm (Q315), and never past MESH_AIRTIME_CAP_PERMILLE of any hour (Q305), whatever asks.
 //
 // Two kinds of users share it (M4, Q291): the Scanner's (its App, a Capture, `lora rx`), on the
 // settings the Scanner chose, and the Mesh Service, always on MeshCore's (Q292). On the same settings
@@ -88,13 +89,16 @@ class RadioService : public Service {
 
     // Transmitting (M5, Q305, Q315). From the main loop; the radio task sends it, then listens again.
     static constexpr int8_t kTxPowerDbm = 22;  // Q315: the SX1262's most, inside 500 mW e.r.p.
-    enum class TxResult : uint8_t { Queued, NotAllowed, NoRadio, NotOnMesh, Busy, BadLength, OverBudget };
+    enum class TxResult : uint8_t { Queued, NotAllowed, NoClock, NoRadio, NotOnMesh, Busy, BadLength, OverBudget };
     static const char* txResultText(TxResult r);
     TxResult transmit(const uint8_t* data, size_t len, uint32_t* waitMs = nullptr);
     bool txBusy() const { return txPending_; }  // queued or going out
     uint32_t txSent() const { return txSent_; }  // packets that went out
     void allowTransmit(bool on) { txAllowed_ = on; }  // the region is confirmed (Settings)
     bool transmitAllowed() const { return txAllowed_; }
+    // Whether the Clock has the time (Q308), asked by transmit() on the main loop. Set by main from the
+    // Clock Service; until it is, nothing goes out.
+    std::function<bool()> clockKnown;
     uint32_t airtimeUsedMs() const;  // in the last hour
     uint32_t airtimeWaitMs(uint32_t airtime) const;  // until that much more fits
     bool meshPaused() const { return meshPaused_; }  // the mesh wants the radio and doesn't have it

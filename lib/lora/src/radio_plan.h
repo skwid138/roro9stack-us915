@@ -44,10 +44,12 @@ RadioPlan planRadio(bool scannerWants, bool meshWants, bool sweep, const RadioSe
 
 // May a packet go on air now (M5, re-check of 2026-11-19 item 11): the one test, in this order, before the
 // hour's airtime is taken. Only while the mesh has the radio and listens on its own settings: never during a
-// Sweep, never while the Scanner holds the radio on other settings.
+// Sweep, never while the Scanner holds the radio on other settings. Never without the time either (Q308): a
+// node that thinks it is 1970 is ignored, then looks like a replay, whoever asked it to send.
 struct TxState {
     bool present = false;     // an SX1262 answered
     bool allowed = false;     // Settings::canTransmit(): the Region confirmed
+    bool clockSet = false;    // the Clock has the time
     bool meshClient = false;  // the Mesh Service is one of the radio's clients
     bool listening = false;
     bool sweeping = false;
@@ -55,7 +57,7 @@ struct TxState {
     bool pending = false;     // one is already queued or going out
     RadioSettings tuned{};    // what the radio listens on
 };
-enum class TxVerdict : uint8_t { Ok, NoRadio, NotAllowed, BadLength, NotOnMesh, Busy };
+enum class TxVerdict : uint8_t { Ok, NoRadio, NotAllowed, NoClock, BadLength, NotOnMesh, Busy };
 bool onMesh(const TxState& s);  // listening on the mesh's settings, for the mesh
 TxVerdict admitTransmit(const TxState& s, size_t len, size_t maxLen);
 

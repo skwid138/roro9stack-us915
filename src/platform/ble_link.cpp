@@ -84,8 +84,15 @@ int onGapEvent(ble_gap_event* event, void*) {
     return 0;
 }
 
-// A PIN of six digits, the first not 0, from the chip's generator.
-uint32_t freshPin() { return 100000 + esp_random() % 900000; }
+// A PIN of six digits from the chip's generator (Q322), any of them 0, shown with its leading zeros: NimBLE's
+// passkey is the number 0 to 999999, and the phone reads the six digits typed as that number. 000000 alone is drawn again, since 0
+// is what pin() answers while no PIN is showing.
+uint32_t freshPin() {
+    uint32_t pin;
+    do pin = esp_random() % 1000000;
+    while (pin == 0);
+    return pin;
+}
 
 std::string addressText(const uint8_t a[6]) {  // as phones show it: most significant byte first
     char out[18];

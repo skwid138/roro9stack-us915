@@ -69,6 +69,11 @@ void test_read_only() {
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/mesh/nodes.log", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/system/updates.log", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/ssh/id_ed25519.pub", {}).c_str());
+    // The ToDo App's lists and the Reminder Service's book.
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /todo", whyReadOnly("/todo", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("The firmware keeps its files in /reminders", whyReadOnly("/reminders", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/todo/shopping.md", {}).c_str());
+    TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/reminders/reminders.md", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("That's the card itself", whyReadOnly("/", {}).c_str());
     TEST_ASSERT_EQUAL_STRING("", whyReadOnly("/my stuff", {}).c_str());  // a top-level folder of the user's own
 }
