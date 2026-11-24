@@ -104,6 +104,8 @@ bool RemindersApp::onListKey(const KeyEvent& e) {
     }
     if (!storage_.state().present) return say("No SD card: reminders are kept on it"), true;
     if (ch == 'n') {
+        // Not before the book is read: the hundred are counted on it (one made meanwhile would be kept all the same).
+        if (!reminders_.loaded()) return say("Reading the reminders..."), true;
         if (reminders_.book().all().size() >= ReminderBook::kMost) return say("A hundred reminders: clear some first"), true;
         openForm(nullptr);
     } else if (ch == 'd' && selected()) {
@@ -250,7 +252,7 @@ void RemindersApp::drawList(Canvas& c) {
     }
     if (order_.empty()) {
         c.setTextColor(theme::kMuted);
-        c.drawString(reminders_.loaded() ? "No reminders yet." : "Reading...", 4, top + 4);
+        c.drawString(reminders_.loaded() ? "No reminders yet." : "Reading the reminders...", 4, top + 4);
         return;
     }
     for (int r = 0; r < rows_.visibleRows(); r++) {

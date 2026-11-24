@@ -24,6 +24,7 @@ bool ReminderService::clockSet() const { return clock_.model().isSet(); }
 int64_t ReminderService::now() const { return clock_.utcNow(); }
 
 void ReminderService::load() {
+    book_.loading();  // a change meanwhile is made again on what it reads
     auto load = std::make_shared<Load>();
     load_ = load;
     storage_.runJob([load]() {
@@ -38,6 +39,8 @@ void ReminderService::load() {
 
 void ReminderService::save() {
     revision_++;
+    // Not over the file a load is reading: saved once it has landed, with the change made again on top.
+    if (book_.isLoading()) return;
     std::string text = book_.toText();
     storage_.runJob([text]() {
         if (!card::exists("/reminders")) card::mkdir("/reminders");
@@ -48,19 +51,26 @@ void ReminderService::save() {
 void ReminderService::tick(uint32_t nowMs) {
     (void)nowMs;
     bool card = storage_.state().present;
-    if (card && !cardWas_ && loaded_) load();  // a card back: what's on it
-    cardWas_ = card;
     if (load_) {
-        std::lock_guard<std::mutex> g(load_->lock);
-        if (load_->done) {
-            size_t skipped = load_->read ? book_.fromText(load_->text) : (book_.fromText(""), 0);
-            if (skipped) console.printf("reminders: %u lines of %s could not be read, left out\n", (unsigned)skipped, kPath);
+        std::shared_ptr<Load> pending = load_;  // its lock lives on until let go, after load_ is reset
+        std::lock_guard<std::mutex> g(pending->lock);
+        if (pending->done && !card) load_.reset();  // read before the card went: a card back reads it again
+        else if (pending->done) {
+            bool changed = book_.changedWhileLoading();
+            size_t skipped = pending->read ? book_.fromText(pending->text) : (book_.fromText(""), 0);
+            if (skipped) console.printf("reminders: %u lines of %s could not be read, kept at its end\n", (unsigned)skipped, kPath);
             loaded_ = true;
             revision_++;
             load_.reset();
+            if (changed) save();
         }
     }
-    if (!loaded_ || !card || !clockSet()) return;
+    // The card out: a change meanwhile (from the console) is kept, and made again on what is on the card back.
+    if (!card) book_.loading();
+    // A card back, or the first one seen at start (the storage task drops a job when there's none): what's on it.
+    if (card && !cardWas_) load();
+    cardWas_ = card;
+    if (!loaded_ || load_ || !card || !clockSet()) return;  // a load on its way would undo what firing changes
     auto fired = book_.due(now());
     if (fired.empty()) return;
     for (const Fired& f : fired) {

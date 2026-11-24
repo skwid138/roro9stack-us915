@@ -38,6 +38,8 @@ x 2026-11-20 08:00 once | Call the bank |
 
 `x`: done. The times are local: if you change the time zone, they stay at their hour. Up to 100.
 
+A line it can't read (a typo made on the computer, say) isn't lost: it is kept as it is, at the end of the file under a `# Not read:` line, and read as soon as it is put right. The console says how many there were.
+
 ## The keys, as the device lists them
 
 {{ keys(scopes=["reminders", "reminder-form"]) }}
