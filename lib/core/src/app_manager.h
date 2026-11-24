@@ -57,7 +57,12 @@ class AppManager {
     void begin();
     bool open(const char* id);  // refused while a modal App runs
     void home();  // the Launcher's top level
-    void back();  // from an App to the Launcher, in the App's folder
+    void back();  // from an App to the Launcher, in the App's folder; from a visit, where it was made from
+
+    // An App opened over the screen in front (the Notifications, Fn+n): Back, or the same visit again,
+    // returns to that screen, an App or the Launcher's level, instead of the App's folder. Opening
+    // another App, or Home, forgets where the visit came from. Refused while a modal App runs.
+    bool visit(const char* id);
 
     // A modal App (e.g. the first-boot wizard) can't be left with Home or Back: those keys go to it,
     // and it ends itself with endModal(), which returns to the Launcher.
@@ -95,6 +100,9 @@ class AppManager {
     std::vector<FolderInfo> folders_;
     int folder_ = -1;            // the one open in the Launcher
     int returning_ = -1;         // the App Back just left, in apps_
+    App* visiting_ = nullptr;    // the App a visit opened, while it is in front
+    App* visitedFrom_ = nullptr;  // and the screen it was opened over
+    int visitedFolder_ = -1;
     HelpModel help_;
     bool redraw_ = true;
     bool modal_ = false;

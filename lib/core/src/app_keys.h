@@ -30,6 +30,7 @@ inline constexpr KeyHelp kEverywhere[] = {
     {"Fn p", "a screenshot, on the card"},
     {"Fn - =", "the Volume, down, up"},
     {"Fn space", "the Player, paused or on"},
+    {"Fn n", "the Notifications, or back"},
 };
 
 // dialog: A question
@@ -663,6 +664,15 @@ inline constexpr KeyHelp kLed[] = {
     {"; .", "up, down"},
     {", /", "change the value: less, more"},
     {"Enter", "switch, next colour, or try a Notification's flash"},
+};
+
+// notifications: The Notifications
+inline constexpr KeyHelp kNotifications[] = {
+    {"; .", "up, down"},
+    {"Enter", "open the App it came from"},
+    {"Del", "remove it"},
+    {"c", "clear them all"},
+    {"` Fn n", "back where you were"},
 };
 
 // demo: The widget demo

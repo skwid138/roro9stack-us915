@@ -22,7 +22,7 @@ void SettingsApp::onEnter() {
 }
 
 void SettingsApp::warn(const std::string& text) {
-    d_.bus.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(NotificationLevel::Warning)));
+    d_.bus.publish(Event::notification(text.c_str(), NotificationLevel::Warning, NotificationSource::Settings));
 }
 
 bool SettingsApp::onKey(const KeyEvent& e) {

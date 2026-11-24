@@ -19,6 +19,7 @@ struct StatusInfo {
     enum class Wifi { None, Searching, Connected, Monitoring } wifi = Wifi::None;
     int wifiBars = 0;  // 0..3 when Connected
     int unread = 0;    // unread messages across Services
+    int notifications = 0;  // Notifications that came since the Notifications App was last open
     enum class Gnss { None, Searching, TwoD, ThreeD } gnss = Gnss::None;  // None: GNSS off (Q61)
     int gnssSatellites = 0;  // used in the Fix
     bool tracking = false;   // a Track is recording (Q63)

@@ -115,6 +115,26 @@ void test_the_player_shows_play_or_paus() {
     TEST_ASSERT_EQUAL(std::string::npos, seen.find("PLAY"));
 }
 
+// Notifications not seen yet: N and how many, giving way after the recordings and before the SD card.
+void test_unseen_notifications_show_with_their_count() {
+    StatusInfo s;
+    std::string seen;
+    for (const Mark& k : marks(s)) seen += k.text + " ";
+    TEST_ASSERT_EQUAL(std::string::npos, seen.find("N"));
+    s.notifications = 3;
+    s.tracking = true;
+    s.sdPresent = true;
+    int n = -1, rec = -1, sd = -1;
+    for (const Mark& k : marks(s)) {
+        if (k.text == "N3") n = k.priority;
+        if (k.text == "REC") rec = k.priority;
+        if (k.text == "SD") sd = k.priority;
+    }
+    TEST_ASSERT_TRUE(n >= 0);
+    TEST_ASSERT_TRUE(n < rec);
+    TEST_ASSERT_TRUE(n > sd);
+}
+
 void test_muted_shows_when_nothing_else_is_on() {
     StatusInfo s;
     s.muted = true;
@@ -129,6 +149,7 @@ int main() {
     RUN_TEST(test_the_numbers);
     RUN_TEST(test_muted_shows_when_nothing_else_is_on);
     RUN_TEST(test_the_player_shows_play_or_paus);
+    RUN_TEST(test_unseen_notifications_show_with_their_count);
     RUN_TEST(test_a_quiet_bar_keeps_everything);
     RUN_TEST(test_everything_on_fits_and_keeps_a_name);
     RUN_TEST(test_a_full_card_is_kept_longer);

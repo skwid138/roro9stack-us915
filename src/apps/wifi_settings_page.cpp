@@ -74,7 +74,7 @@ void WifiSettingsPage::edit(Field field, const std::string& title, const std::st
 }
 
 void WifiSettingsPage::warn(const std::string& text, NotificationLevel level) {
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(level)));
+    bus_.publish(Event::notification(text.c_str(), level, NotificationSource::Settings));
 }
 
 std::string WifiSettingsPage::statusText() const {

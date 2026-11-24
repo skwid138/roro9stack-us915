@@ -58,7 +58,7 @@ void LoraCaptureService::tick(uint32_t nowMs) {
 }
 
 void LoraCaptureService::notify(const std::string& text) {
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(NotificationLevel::Info)));
+    bus_.publish(Event::notification(text.c_str(), NotificationLevel::Info, NotificationSource::Lora));
 }
 
 }  // namespace roro

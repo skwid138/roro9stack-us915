@@ -136,7 +136,7 @@ UpdateService::UpdateService(KeyValueStore& store, WifiService& wifi, SavedNetwo
 }
 
 void UpdateService::notify(const std::string& text, NotificationLevel level) {
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(level)));
+    bus_.publish(Event::notification(text.c_str(), level, NotificationSource::Settings));
 }
 
 // A line in the record of updates on the card (issue #52): the firmware can change without

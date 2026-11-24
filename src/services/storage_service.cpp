@@ -193,8 +193,7 @@ void StorageService::format() {
     if (mounted_) card::unmount();
     mounted_ = false;
     bool ok = card::format(pins::kSdCs, kSdHz);
-    bus_.publish(Event::withText(EventType::Notification, ok ? "SD card formatted" : "SD card format failed",
-                                 static_cast<int32_t>(ok ? NotificationLevel::Info : NotificationLevel::Warning)));
+    bus_.publish(Event::notification(ok ? "SD card formatted" : "SD card format failed", ok ? NotificationLevel::Info : NotificationLevel::Warning, NotificationSource::Storage));
 }
 
 bool StorageService::mount() { return card::mount(pins::kSdCs, kSdHz); }
@@ -282,8 +281,7 @@ void StorageService::remove(const std::vector<std::string>& paths) {
         else failed++;
     }
     std::string text = "Freed " + formatBytes(freed) + (failed ? " (" + std::to_string(failed) + " failed)" : "");
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(),
-                                 static_cast<int32_t>(failed ? NotificationLevel::Warning : NotificationLevel::Info)));
+    bus_.publish(Event::notification(text.c_str(), failed ? NotificationLevel::Warning : NotificationLevel::Info, NotificationSource::Storage));
 }
 
 }  // namespace roro

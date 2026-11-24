@@ -202,7 +202,7 @@ void IrcService::flushEffects() {
         storage_.appendLine(storage::dailyLogPath({"irc", host, entry.buffer}, date), when + " " + text);
     }
     for (auto& n : fx.notifications)
-        bus_.publish(Event::withText(EventType::Notification, n.c_str(), static_cast<int32_t>(NotificationLevel::Message)));
+        bus_.publish(Event::notification(n.c_str(), NotificationLevel::Message, NotificationSource::Irc));
 
     if (registered && status_ == Status::Registering) {
         status_ = Status::Online;

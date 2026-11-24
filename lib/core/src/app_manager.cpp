@@ -93,12 +93,30 @@ App* AppManager::find(const char* id) const {
 bool AppManager::open(const char* id) {
     App* app = find(id);
     if (!app || modal_) return false;
+    visiting_ = nullptr;
     switchTo(*app);
+    return true;
+}
+
+bool AppManager::visit(const char* id) {
+    App* app = find(id);
+    if (!app || modal_) return false;
+    if (foreground_ == app) {
+        if (visiting_ == app) back();  // the same visit again: back where it came from
+        return true;
+    }
+    App* from = foreground_;
+    int folder = folder_;
+    switchTo(*app);
+    visiting_ = app;
+    visitedFrom_ = from;
+    visitedFolder_ = folder;
     return true;
 }
 
 void AppManager::home() {
     if (modal_) return;
+    visiting_ = nullptr;
     bool inFolder = folder_ >= 0;
     folder_ = -1;
     if (foreground_ == &launcher_) {
@@ -110,6 +128,13 @@ void AppManager::home() {
 
 void AppManager::back() {
     if (modal_ || foreground_ == &launcher_) return;
+    if (visiting_ && foreground_ == visiting_) {
+        visiting_ = nullptr;
+        folder_ = visitedFolder_;
+        switchTo(*visitedFrom_);
+        return;
+    }
+    visiting_ = nullptr;
     for (size_t i = 0; i < apps_.size(); ++i)
         if (apps_[i].app == foreground_) {
             folder_ = folderIndex(apps_[i].folder);
@@ -121,6 +146,7 @@ void AppManager::back() {
 bool AppManager::openModal(const char* id) {
     App* app = find(id);
     if (!app) return false;
+    visiting_ = nullptr;
     switchTo(*app);
     modal_ = true;
     return true;
