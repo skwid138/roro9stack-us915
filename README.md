@@ -60,6 +60,8 @@ Gitea Actions (`.gitea/workflows/ci.yml`, docs/milestones/R1.md) runs the host t
 - `roro9stack-<version>.elf.gz`, to decode crash reports from that build;
 - `SHA256SUMS`.
 
+The release's text is the tag's message, then the files and the commits since the tag before. Its first line is what a device says when it finds the release. Make the tag annotated and verbatim: `git tag -a v0.31.0 --cleanup=verbatim -F notes.md`. Without `--cleanup=verbatim`, git drops every line that starts with `#`, so a Markdown heading disappears; v0.31.0's lost all of them, and its release text was put back on Gitea by hand.
+
 CI signs with the project's key, held as a repository secret (ADR 0008). There is one firmware: the Debug Console is in every build, switched off until its owner switches it on (ADR 0010).
 
 `scripts/ota_verify.py <file.ota>` checks an Update File on a PC the way a device does. `scripts/release_build.sh` and `scripts/release_publish.py` are what the workflow runs; they work the same by hand.
