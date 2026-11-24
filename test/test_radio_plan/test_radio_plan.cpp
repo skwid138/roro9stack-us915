@@ -82,7 +82,7 @@ void test_a_sweep_takes_the_radio_and_pauses_the_mesh() {
 // Transmit admission, the one test (re-check item 11).
 static TxState onTheMesh() {
     TxState s;
-    s.present = s.allowed = s.meshClient = s.listening = true;
+    s.present = s.allowed = s.clockSet = s.meshClient = s.listening = true;
     s.tuned = meshSettings();
     return s;
 }
@@ -114,10 +114,21 @@ void test_admission_says_the_first_reason_in_order() {
     TEST_ASSERT_EQUAL((int)TxVerdict::Busy, (int)admitTransmit(s, 100, 255));
     TEST_ASSERT_EQUAL((int)TxVerdict::BadLength, (int)admitTransmit(s, 0, 255));
     TEST_ASSERT_EQUAL((int)TxVerdict::BadLength, (int)admitTransmit(s, 256, 255));
-    s.allowed = false;  // the Region not confirmed comes before the length
+    s.clockSet = false;  // no time comes before the length
+    TEST_ASSERT_EQUAL((int)TxVerdict::NoClock, (int)admitTransmit(s, 0, 255));
+    s.allowed = false;  // the Region not confirmed comes before the time
     TEST_ASSERT_EQUAL((int)TxVerdict::NotAllowed, (int)admitTransmit(s, 0, 255));
     s.present = false;
     TEST_ASSERT_EQUAL((int)TxVerdict::NoRadio, (int)admitTransmit(s, 100, 255));
+}
+
+// Q308: nothing goes on air without the time, whoever asks: the console's `lora tx` as much as the mesh.
+void test_nothing_goes_out_while_the_clock_is_not_set() {
+    TxState s = onTheMesh();
+    s.clockSet = false;
+    TEST_ASSERT_EQUAL((int)TxVerdict::NoClock, (int)admitTransmit(s, 100, 255));
+    TEST_ASSERT_TRUE(onMesh(s));  // it still listens on the mesh, it only doesn't send
+    TEST_ASSERT_FALSE(TxState{}.clockSet);  // a state nobody filled in sends nothing
 }
 
 // Issue #20, as main.cpp had it: unchanged here (issue #23 is the owner's open question).
@@ -149,6 +160,7 @@ int main() {
     RUN_TEST(test_a_sweep_takes_the_radio_and_pauses_the_mesh);
     RUN_TEST(test_a_packet_goes_only_while_the_mesh_listens_on_its_own_settings);
     RUN_TEST(test_admission_says_the_first_reason_in_order);
+    RUN_TEST(test_nothing_goes_out_while_the_clock_is_not_set);
     RUN_TEST(test_gnss_waits_for_lora_only_if_chosen_and_never_while_tracking);
     RUN_TEST(test_bandwidths_in_hz_are_the_sx1262s);
     return UNITY_END();

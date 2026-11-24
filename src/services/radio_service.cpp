@@ -237,6 +237,7 @@ const char* RadioService::txResultText(TxResult r) {
     switch (r) {
         case TxResult::Queued: return "sending";
         case TxResult::NotAllowed: return "not allowed: confirm the region in Settings first";
+        case TxResult::NoClock: return "the clock isn't set";
         case TxResult::NoRadio: return "no radio";
         case TxResult::NotOnMesh: return "the radio isn't on the mesh (off, or the Scanner has it)";
         case TxResult::Busy: return "a packet is going out already";
@@ -250,6 +251,7 @@ lora::TxState RadioService::txState() const {
     lora::TxState s;
     s.present = present_;
     s.allowed = txAllowed_;
+    s.clockSet = clockKnown && clockKnown();
     s.meshClient = clients_ & Mesh;
     s.listening = listening_;
     s.sweeping = sweeping_;
@@ -270,6 +272,7 @@ RadioService::TxResult RadioService::transmit(const uint8_t* data, size_t len, u
         case lora::TxVerdict::Ok: break;
         case lora::TxVerdict::NoRadio: return TxResult::NoRadio;
         case lora::TxVerdict::NotAllowed: return TxResult::NotAllowed;
+        case lora::TxVerdict::NoClock: return TxResult::NoClock;
         case lora::TxVerdict::BadLength: return TxResult::BadLength;
         case lora::TxVerdict::NotOnMesh: return TxResult::NotOnMesh;
         case lora::TxVerdict::Busy: return TxResult::Busy;
