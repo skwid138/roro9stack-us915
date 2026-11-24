@@ -212,3 +212,8 @@ file = "launcher-system.png"
 alt = "The System folder of the Launcher: Settings, System, Shell, and Notifications, chosen, its bell with a dot; the Status Bar says N5, five Notifications not seen yet"
 caption = "The System folder, five not seen"
 home = false
+
+[[screen]]
+file = "todo.png"
+alt = "The ToDo App on the list Groceries, 3 of 6 checked: Milk and Bread ticked and struck through, Coffee beans chosen, then the heading Fruit with Apples, Pears ticked, and Lemons"
+caption = "ToDo, a list"

@@ -70,6 +70,7 @@ class NoteDocument {
     bool jump(uint32_t to, std::string& why);     // [card] the cursor, anywhere in the note
 
     bool dirty() const { return text_.revision() != savedRevision_ || flushedSinceSave_; }  // the card doesn't have it
+    void markClean() { savedRevision_ = text_.revision(); }  // what's there needn't be saved (a new list's "# ")
     bool filePending() const { return sidePending_; }  // saved, but in the side file: a rewrite is owed
     bool wantsRewrite() const;                         // the next save should be a rewrite
     bool journal(std::string& why);                    // [card]

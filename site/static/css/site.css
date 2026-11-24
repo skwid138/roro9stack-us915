@@ -145,6 +145,7 @@ section { padding-top: 64px; padding-bottom: 64px; }
 .i6 { background-position: 0 -96px; } .i7 { background-position: -48px -96px; } .i8 { background-position: -96px -96px; }
 .i9 { background-position: 0 -144px; } .i10 { background-position: -48px -144px; } .i11 { background-position: -96px -144px; }
 .i12 { background-position: 0 -192px; } .i13 { background-position: -48px -192px; } .i14 { background-position: -96px -192px; }
+.i15 { background-position: 0 -240px; }
 /* The Apps page: an App a row, its words beside a screen from the device. */
 .apps { display: flex; flex-direction: column; gap: 24px; margin-top: 24px; }
 .apps-group { margin-top: 56px; scroll-margin-top: 96px; }

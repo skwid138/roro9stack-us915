@@ -519,6 +519,26 @@ inline constexpr KeyHelp kNotesEditor[] = {
     {"`", "done: it saves by itself"},
 };
 
+// todo: ToDo, the lists
+inline constexpr KeyHelp kTodo[] = {
+    {"; .", "up, down"},
+    {", /", "a page up, down"},
+    {"Enter", "open the list"},
+    {"n", "a new list"},
+    {"r", "rename its file"},
+    {"d  Del", "delete it"},
+};
+
+// todo-check: ToDo, a list
+inline constexpr KeyHelp kTodoCheck[] = {
+    {"; .", "up, down"},
+    {", /", "a page up, down"},
+    {"Enter  Space", "check it, or uncheck it"},
+    {"e", "edit the list"},
+    {"c", "clear the checked items"},
+    {"`", "the lists"},
+};
+
 // notes-view: Notes, a note
 inline constexpr KeyHelp kNotesView[] = {
     {"; .", "scroll"},

@@ -191,6 +191,14 @@ The screen where the user deletes old Logs and Captures by category and age, wit
 A text file in `/notes`, written on the device in the Notes App: Gemtext (`.gmi`), or plain text (`.txt`). Listed by its first line. Opened in **view mode**, drawn as a page (Gemtext) or as it is (plain text), and changed in **edit mode**, as raw text. Saved without being asked; never offered by Storage Clean-up.
 _Avoid_: memo, document
 
+**ToDo list**:
+A Markdown task list in `/todo`, made in the ToDo App: its first line the title, then an **Item** a line, `- [ ]` or `- [x]`. Opened in **check mode**, where an Item is checked or unchecked with a key, and changed in edit mode, as raw text. Lines that aren't Items (a `##` heading, text) are kept and shown, with nothing to check.
+_Avoid_: checklist, task
+
+**Item**:
+One line of a ToDo list that can be checked: `- [ ] milk`. Checked, it stays in its place until the checked Items are cleared.
+_Avoid_: task, entry
+
 **Gemtext**:
 The text format of Gemini pages, in `.gmi` files: one kind of line per line, text, a link, a heading of three levels, a list item, a quote, and blocks kept as they are. The Gemini App, Notes and Storage draw it the same way, as a page.
 _Avoid_: markdown, gemini file, `.gemtext`
