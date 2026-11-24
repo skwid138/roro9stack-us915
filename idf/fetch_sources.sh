@@ -24,7 +24,7 @@ fetch() {  # name repository tag
 }
 
 fetch RadioLib https://github.com/jgromes/RadioLib.git 7.8.1
-fetch LibSSH-ESP32 https://github.com/ewpa/LibSSH-ESP32.git 5.10.0
+fetch libssh https://gitlab.com/libssh/libssh-mirror.git libssh-0.12.2
 fetch wireguard https://github.com/esphome-libs/wireguard.git v0.4.8
 # M5GFX and M5Unified are used in place (main/idf_component.yml, override_path): asked for by git tag,
 # the component manager still took M5GFX 0.3.0 from the registry for M5Unified's ">=0.2.31".

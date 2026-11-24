@@ -3,21 +3,21 @@ A channel's buffer is freed, and set to NULL, when a packet can't be added to it
 the device restarted (2026-11-23, a 200 KB scp download). They return an error instead.
 
 diff --git a/src/channels.c b/src/channels.c
-index 8364b42..228fcff 100644
+index 8f68257..aca8b00 100644
 --- a/src/channels.c
 +++ b/src/channels.c
-@@ -3144,6 +3144,10 @@ int ssh_channel_read_timeout(ssh_channel channel,
-   if (is_stderr) {
-     stdbuf=channel->stderr_buffer;
-   }
-+  if (stdbuf == NULL) {  /* freed when a packet couldn't be added to it (out of memory): the data is lost */
-+    ssh_set_error(session, SSH_FATAL, "Out of memory for the channel's data");
-+    return SSH_ERROR;
-+  }
+@@ -3199,6 +3199,10 @@ int ssh_channel_read_timeout(ssh_channel channel,
+     if (is_stderr) {
+         stdbuf = channel->stderr_buffer;
+     }
++    if (stdbuf == NULL) {  /* freed when a packet couldn't be added to it (out of memory): the data is lost */
++        ssh_set_error(session, SSH_FATAL, "Out of memory for the channel's data");
++        return SSH_ERROR;
++    }
  
-   SSH_LOG(SSH_LOG_PACKET,
-       "Read (%" PRIu32 ") buffered : %" PRIu32 " bytes. Window: %" PRIu32,
-@@ -3299,6 +3303,9 @@ int ssh_channel_poll(ssh_channel channel, int is_stderr)
+     SSH_LOG(SSH_LOG_PACKET,
+             "Read (%" PRIu32 ") buffered : %" PRIu32 " bytes. Window: %" PRIu32,
+@@ -3353,6 +3357,9 @@ int ssh_channel_poll(ssh_channel channel, int is_stderr)
    if (is_stderr) {
      stdbuf = channel->stderr_buffer;
    }
@@ -27,7 +27,7 @@ index 8364b42..228fcff 100644
  
    if (channel->remote_eof == 0) {
      if (channel->session->session_state == SSH_SESSION_STATE_ERROR){
-@@ -3358,6 +3365,9 @@ int ssh_channel_poll_timeout(ssh_channel channel, int timeout, int is_stderr)
+@@ -3413,6 +3420,9 @@ int ssh_channel_poll_timeout(ssh_channel channel, int timeout, int is_stderr)
      if (is_stderr) {
          stdbuf = channel->stderr_buffer;
      }

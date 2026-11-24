@@ -38,12 +38,12 @@ ESP-IDF's settings tool drops a setting whose dependencies aren't met without a 
 | **M5GFX** | 0.2.33 | The screen's driver and drawing; our widget kit is on it ([ADR 0002](/dev/decisions/0002-own-widget-kit-on-m5gfx/)) | its own build file |
 | **RadioLib** | 7.8.1 | The SX1262 LoRa radio: the scanner and the mesh | ours, without its hardware layers: `src/platform/radio_hal` is the one used |
 | **WireGuard** (esphome) | 0.4.8 | The WireGuard VPN | ours, on Espressif's libsodium |
-| **LibSSH-ESP32** | 5.10.0 | The SSH and SCP clients | ours, without its own copies of curve25519 and Ed25519 |
+| **libssh** | 0.12.2 | The SSH and SCP clients | ours, from Espressif's port ([ADR 0013](/dev/decisions/0013-esp-idf-without-arduino/), *Later*): its mbedTLS 4 support patched in, without its own copies of curve25519 and Ed25519, its constant tables in flash, 4 KB packets and an 8 KB window |
 | **libsodium** (Espressif) | 1.0.22~1 | Ed25519 and X25519 for SSH, WireGuard and MeshCore, and random numbers | ESP-IDF's component manager |
 
 M5Unified and M5GFX run without `ARDUINO` defined, a path their authors test less. Their pins hold back a known break: 0.3.0 of both draws the screen turned a quarter. They are used from their tags in place (`override_path`), since M5Unified's own request for M5GFX brought 0.3.0 from the registry whatever else was asked. The other three are built by our own files in `idf/components/`, on sources `idf/fetch_sources.sh` clones at their tags.
 
-There is **one libsodium**, Espressif's: ESP-IDF refuses two components of that name, and LibSSH's own copies of the same functions are left out of its build.
+There is **one libsodium**, Espressif's: ESP-IDF refuses two components of that name, and libssh's own copies of the same functions are left out of its build.
 
 ## Kept in the repository
 

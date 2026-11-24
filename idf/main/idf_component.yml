@@ -1,5 +1,5 @@
 # The libraries the firmware is built with (ADR 0013). Those built by our
-# own build files (RadioLib with our hardware layer, LibSSH-ESP32, WireGuard) are in components/, their
+# own build files (RadioLib with our hardware layer, libssh, WireGuard) are in components/, their
 # sources fetched by fetch_sources.sh.
 dependencies:
   idf: "5.5.5"

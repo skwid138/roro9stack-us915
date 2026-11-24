@@ -143,6 +143,8 @@ void ScpService::Job::run() {
     ssh_options_set(s, SSH_OPTIONS_USER, args.target.user.c_str());
     ssh_options_set(s, SSH_OPTIONS_TIMEOUT, &timeout);
     ssh_options_set(s, SSH_OPTIONS_LOG_VERBOSITY, &verbosity);
+    bool noConfigFiles = false;  // libssh 0.12 reads ~/.ssh/config and /etc/ssh/ssh_config otherwise: there are none
+    ssh_options_set(s, SSH_OPTIONS_PROCESS_CONFIG, &noConfigFiles);
     if (ssh_connect(s) != SSH_OK) {
         console.printf("scp: error no connection to %s: %s\n", args.target.hostPort().c_str(), ssh_get_error(s));
     } else if (known.empty()) {

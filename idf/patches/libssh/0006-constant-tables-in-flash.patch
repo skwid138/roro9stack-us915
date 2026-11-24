@@ -1,0 +1,106 @@
+Constant tables in flash, as LibSSH-ESP32 had them: the cipher table (7 KB: each entry holds mbedTLS contexts)
+and the Diffie-Hellman primes were writable, so in RAM, the whole time. The table was written once, at
+ssh_init(), for chacha20-poly1305 when mbedTLS has none (ESP-IDF 5.5 without CHACHA20_C/POLY1305_C, and
+mbedTLS 4): cipher_new() now fills it in its own copy.
+
+diff --git a/src/dh.c b/src/dh.c
+index c04418d..a2216b0 100644
+--- a/src/dh.c
++++ b/src/dh.c
+@@ -42,7 +42,7 @@
+ #include "libssh/bignum.h"
+ #include "libssh/string.h"
+ 
+-static unsigned char p_group1_value[] = {
++static const unsigned char p_group1_value[] = {
+         0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC9, 0x0F, 0xDA, 0xA2,
+         0x21, 0x68, 0xC2, 0x34, 0xC4, 0xC6, 0x62, 0x8B, 0x80, 0xDC, 0x1C, 0xD1,
+         0x29, 0x02, 0x4E, 0x08, 0x8A, 0x67, 0xCC, 0x74, 0x02, 0x0B, 0xBE, 0xA6,
+@@ -56,7 +56,7 @@ static unsigned char p_group1_value[] = {
+         0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+ #define P_GROUP1_LEN 128	/* Size in bytes of the p number */
+ 
+-static unsigned char p_group14_value[] = {
++static const unsigned char p_group14_value[] = {
+         0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC9, 0x0F, 0xDA, 0xA2,
+         0x21, 0x68, 0xC2, 0x34, 0xC4, 0xC6, 0x62, 0x8B, 0x80, 0xDC, 0x1C, 0xD1,
+         0x29, 0x02, 0x4E, 0x08, 0x8A, 0x67, 0xCC, 0x74, 0x02, 0x0B, 0xBE, 0xA6,
+@@ -82,7 +82,7 @@ static unsigned char p_group14_value[] = {
+ 
+ #define P_GROUP14_LEN 256 /* Size in bytes of the p number for group 14 */
+ 
+-static unsigned char p_group16_value[] = {
++static const unsigned char p_group16_value[] = {
+     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC9, 0x0F, 0xDA, 0xA2,
+     0x21, 0x68, 0xC2, 0x34, 0xC4, 0xC6, 0x62, 0x8B, 0x80, 0xDC, 0x1C, 0xD1,
+     0x29, 0x02, 0x4E, 0x08, 0x8A, 0x67, 0xCC, 0x74, 0x02, 0x0B, 0xBE, 0xA6,
+@@ -129,7 +129,7 @@ static unsigned char p_group16_value[] = {
+ 
+ #define P_GROUP16_LEN 512 /* Size in bytes of the p number for group 16 */
+ 
+-static unsigned char p_group18_value[] = {
++static const unsigned char p_group18_value[] = {
+     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC9, 0x0F, 0xDA, 0xA2,
+     0x21, 0x68, 0xC2, 0x34, 0xC4, 0xC6, 0x62, 0x8B, 0x80, 0xDC, 0x1C, 0xD1,
+     0x29, 0x02, 0x4E, 0x08, 0x8A, 0x67, 0xCC, 0x74, 0x02, 0x0B, 0xBE, 0xA6,
+diff --git a/src/libmbedcrypto.c b/src/libmbedcrypto.c
+index a6df81a..618eb77 100644
+--- a/src/libmbedcrypto.c
++++ b/src/libmbedcrypto.c
+@@ -915,7 +915,7 @@ none_crypt(UNUSED_PARAM(struct ssh_cipher_struct *cipher),
+ }
+ #endif /* WITH_INSECURE_NONE */
+ 
+-static struct ssh_cipher_struct ssh_ciphertab[] = {
++static const struct ssh_cipher_struct ssh_ciphertab[] = {  /* const: in flash, not 7 KB of RAM */
+ #ifdef HAVE_BLOWFISH
+     {
+         .name = "blowfish-cbc",
+@@ -1078,7 +1078,8 @@ static struct ssh_cipher_struct ssh_ciphertab[] = {
+ 
+ struct ssh_cipher_struct *ssh_get_ciphertab(void)
+ {
+-    return ssh_ciphertab;
++    /* read only: cipher_new() copies an entry, and fills in chacha20-poly1305 there (wrapper.c) */
++    return (struct ssh_cipher_struct *)ssh_ciphertab;
+ }
+ 
+ int ssh_crypto_init(void)
+@@ -1110,19 +1111,7 @@ int ssh_crypto_init(void)
+     }
+ #endif
+ 
+-#if !(defined(MBEDTLS_CHACHA20_C) && defined(MBEDTLS_POLY1305_C))
+-    for (i = 0; ssh_ciphertab[i].name != NULL; i++) {
+-        int cmp;
+-
+-        cmp = strcmp(ssh_ciphertab[i].name, "chacha20-poly1305@openssh.com");
+-        if (cmp == 0) {
+-            memcpy(&ssh_ciphertab[i],
+-                   ssh_get_chacha20poly1305_cipher(),
+-                   sizeof(struct ssh_cipher_struct));
+-            break;
+-        }
+-    }
+-#endif
++    /* chacha20-poly1305 without mbedTLS's: filled in by cipher_new() (wrapper.c), the table being const */
+ 
+ #if MBEDTLS_VERSION_MAJOR < 4
+     libmbedcrypto_initialized = 1;
+diff --git a/src/wrapper.c b/src/wrapper.c
+index d7c8acd..6667a8f 100644
+--- a/src/wrapper.c
++++ b/src/wrapper.c
+@@ -117,6 +117,12 @@ static struct ssh_cipher_struct *cipher_new(uint8_t offset) {
+ 
+   /* note the memcpy will copy the pointers : so, you shouldn't free them */
+   memcpy(cipher, &ssh_get_ciphertab()[offset], sizeof(*cipher));
++#if defined(HAVE_LIBMBEDCRYPTO) && !(defined(MBEDTLS_CHACHA20_C) && defined(MBEDTLS_POLY1305_C))
++  /* the table is const (libmbedcrypto.c): its chacha20-poly1305 is a name, the implementation libssh's own */
++  if (cipher->name != NULL && strcmp(cipher->name, "chacha20-poly1305@openssh.com") == 0) {
++      memcpy(cipher, ssh_get_chacha20poly1305_cipher(), sizeof(*cipher));
++  }
++#endif
+ 
+   return cipher;
+ }

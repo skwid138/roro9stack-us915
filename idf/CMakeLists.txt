@@ -88,7 +88,7 @@ set_property(TARGET mbedtls PROPERTY SOURCES "${sources}")
 
 # Our code and the libraries built from source: return-type is an error; C++20 (gnu++2a), where ESP-IDF
 # 5.5 takes gnu++2b.
-foreach(name main roro_lib RadioLib LibSSH-ESP32 wireguard m5stack__m5unified m5stack__m5gfx)
+foreach(name main roro_lib RadioLib libssh wireguard m5stack__m5unified m5stack__m5gfx)
     idf_component_get_property(lib ${name} COMPONENT_LIB)
     target_compile_options(${lib} PRIVATE -Werror=return-type $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++2a>)
 endforeach()

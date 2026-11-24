@@ -11,7 +11,7 @@ file(GLOB_RECURSE srcs ${configure_depends} ${root}/src/*.cpp ${root}/src/*.c)
 
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS ${root}/src
-                       REQUIRES roro_lib RadioLib LibSSH-ESP32 wireguard
+                       REQUIRES roro_lib RadioLib libssh wireguard
                                 m5stack__m5unified m5stack__m5gfx espressif__libsodium
                                 app_update bt esp_adc esp_driver_gpio esp_driver_rmt esp_driver_sdspi esp_driver_spi esp_driver_uart
                                 esp_driver_tsens esp_driver_usb_serial_jtag esp_http_server

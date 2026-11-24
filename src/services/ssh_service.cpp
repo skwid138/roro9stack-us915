@@ -1,7 +1,6 @@
 #include "platform/memory_holders.h"
 #include "services/ssh_service.h"
 
-#include <libssh_esp32.h>
 #include <libssh/libssh.h>
 
 #include "platform/libssh_util.h"
@@ -10,6 +9,13 @@
 #include "tls_room.h"
 
 namespace roro {
+
+namespace {
+// The terminal modes asked for with the pty: none, so the server's defaults (CR before LF, and so on). libssh
+// 0.12 sends the local terminal's otherwise, and here stdin is the USB console, raw: prompts then started where
+// the last line ended (2026-11-24).
+const unsigned char kNoModes[] = {0};  // TTY_OP_END
+}  // namespace
 
 namespace {
 constexpr uint32_t kStack = 20480;  // a session used 13 KB of it at most (measured)
@@ -164,6 +170,8 @@ void SshService::session(Run& run) {
     ssh_options_set(s, SSH_OPTIONS_USER, run.user.c_str());
     ssh_options_set(s, SSH_OPTIONS_TIMEOUT, &timeout);
     ssh_options_set(s, SSH_OPTIONS_LOG_VERBOSITY, &verbosity);
+    bool noConfigFiles = false;  // libssh 0.12 reads ~/.ssh/config and /etc/ssh/ssh_config otherwise: there are none
+    ssh_options_set(s, SSH_OPTIONS_PROCESS_CONFIG, &noConfigFiles);
     auto fail = [&](const std::string& what) {
         std::string why = what;
         const char* detail = ssh_get_error(s);
@@ -250,7 +258,7 @@ void SshService::session(Run& run) {
         rows = resized_ ? wantRows_ : run.rows;
         resized_ = false;
     }
-    if (!ch || ssh_channel_open_session(ch) != SSH_OK || ssh_channel_request_pty_size(ch, "xterm", cols, rows) != SSH_OK ||
+    if (!ch || ssh_channel_open_session(ch) != SSH_OK || ssh_channel_request_pty_size_modes(ch, "xterm", cols, rows, kNoModes, sizeof kNoModes) != SSH_OK ||
         ssh_channel_request_shell(ch) != SSH_OK) {
         if (ch) ssh_channel_free(ch);
         return fail("No shell:");

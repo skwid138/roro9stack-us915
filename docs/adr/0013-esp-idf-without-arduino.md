@@ -41,3 +41,13 @@ Checked on the device: everything the firmware did before, by its owner with han
 - A tag from before this change can't be built by today's CI: its release needs v0.30.0's scripts and PlatformIO.
 - A developer pulls a 14 GB image once.
 - Supersedes ADR 0007; supersedes in part ADR 0006 (how the settings are applied, not the TLS choices) and ADR 0012 (the link fix, not running the controller from flash or choosing Bluetooth at boot).
+
+## Later (2026-11-24): libssh 0.12.2 in place of LibSSH-ESP32
+
+LibSSH-ESP32 (libssh 0.11.5) doesn't build on ESP-IDF 6, whose mbedTLS 4 keeps the low-level crypto it is written against private, and its maintainer has no port yet (its issue #56). Upstream libssh has one, on its master branch only (commits `ac4b723c` and `4a19e3c7`, by Espressif), which keeps the mbedTLS 3 code too. So the firmware now builds libssh 0.12.2 itself (`idf/components/libssh`), on ESP-IDF 5.5 first, the first step to ESP-IDF 6.1:
+
+- the sources are upstream's tag, cloned by `fetch_sources.sh`; the mbedTLS 4 support and ESP-IDF's build fixes come as patches, as Espressif's port of libssh carries them (github.com/david-cermak/libssh), whose `config.h` and stubs for what ESP-IDF lacks are the starting point of `port/`;
+- what LibSSH-ESP32 did for us is ours now: libsodium's Curve25519 and Ed25519 instead of libssh's copies (the device's key is the same one), no-op locks, a fake user whose home has no files, `getnameinfo` for numbers (ESP-IDF 5.5 declares it and has none), packets of 4 KB and an 8 KB window (upstream's would be 256 KB with 4 KB packets: a 200 KB SCP download then took the heap to 13 KB), and the constant tables in flash (the cipher table alone is 7 KB of RAM otherwise);
+- the SSH and SCP services tell libssh to read no configuration files, and ask for the pty with no terminal modes: libssh 0.12 sends the local terminal's, and here that is the raw USB console (prompts started where the last line ended).
+
+Measured with Bluetooth off against OpenSSH in a container, three times each: a session costs 51 KB at its peak, as before (58 the first one after a restart: `ssh_init()` keeps 7 KB); a 200 KB SCP download 78 to 79 KB in 2.1 s (79 in 2.6 s before), an upload 72 to 76 in 1.0 s (76). The keys negotiated are curve25519 and chacha20-poly1305, the host key Ed25519. The thresholds stay.
