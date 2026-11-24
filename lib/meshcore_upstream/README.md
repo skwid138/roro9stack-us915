@@ -1,8 +1,8 @@
 # Upstream MeshCore's protocol core
 
-The files in `src/` are copied unchanged from **[meshcore-dev/MeshCore](https://github.com/meshcore-dev/MeshCore)**, MIT-licensed (`LICENSE`). Why we vendor them instead of writing our own: ADR 0011 and docs/milestones/M4.md, Q293–Q295.
+The files in `src/` are copied from **[meshcore-dev/MeshCore](https://github.com/meshcore-dev/MeshCore)**, MIT-licensed (`LICENSE`). Why we vendor them instead of writing our own: ADR 0011 and docs/milestones/M4.md, Q293–Q295.
 
-**Pinned at:** `81dbae592ffad40b4212bc0b37e82b38da08f4bc` (2026-10-15), library version 1.10.0.
+**Pinned at:** `81dbae592ffad40b4212bc0b37e82b38da08f4bc` (2026-10-15), library version 1.10.0. Three fixes from upstream's `dev` branch are applied on top (`PATCHES.md`).
 
 | Here | Upstream |
 |---|---|
