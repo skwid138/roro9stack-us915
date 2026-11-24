@@ -98,7 +98,7 @@ int onAccess(uint16_t, uint16_t attr, ble_gatt_access_ctxt* ctxt, void*) {
         uint8_t buf[BleLink::kMaxFrame];
         uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
         if (len > sizeof buf) {
-            if (active) active->onWrite(buf, len);  // counted as dropped: too long
+            if (active) active->onWrite(nullptr, len);  // counted as dropped: too long, before any byte is read
             return 0;
         }
         if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof buf, &len) != 0) return BLE_ATT_ERR_UNLIKELY;

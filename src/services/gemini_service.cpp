@@ -119,7 +119,9 @@ void GeminiService::notify(const std::string& text) {
 bool GeminiService::start(Job job) {
     if (busy_) return false;
     busy_ = true;
-    ready_ = messageReady_ = cancel_ = false;
+    ready_ = false;  // one by one: chained, a volatile's assignment is read again (deprecated, C++20)
+    messageReady_ = false;
+    cancel_ = false;
     job_ = job;
     if (xTaskCreate(taskEntry, "gemini", 6144, this, 1, nullptr) != pdPASS) {  // peak 3.6 KB (step 1)
         busy_ = false;

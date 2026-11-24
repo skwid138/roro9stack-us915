@@ -1,5 +1,6 @@
 #include "platform/card.h"
 
+#include <sd_protocol_defs.h>  // SD_OCR_SDHC_CAP: no longer through sdmmc_cmd.h in ESP-IDF 6
 #include <dirent.h>
 #include <driver/sdspi_host.h>
 #include <esp_vfs_fat.h>

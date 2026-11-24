@@ -1,11 +1,11 @@
 # The firmware's build: ESP-IDF, without Arduino
 
-roro9stack is built by **ESP-IDF 5.5.5** alone, in Espressif's Docker image (ADR 0013). Our code calls
+roro9stack is built by **ESP-IDF 6.1.1** alone, in Espressif's Docker image (ADR 0013). Our code calls
 ESP-IDF, lwIP, mbedTLS and NimBLE directly, through small modules of its own in `src/platform/`. The host
 tests are not built here: PlatformIO runs them (`platformio.ini`, `scripts/ci.sh tests`).
 
 ```sh
-idf/build.sh                    # fetches the sources below, then idf.py build in espressif/idf:v5.5.5
+idf/build.sh                    # fetches the sources below, then idf.py build in espressif/idf:v6.1.1
 idf/build.sh --release          # a release (RORO_RELEASE_BUILD: the radio capped at 10%), in build-release/
 idf/build.sh --airtime-test     # development only: the cap at 0.1% (CMakeLists.txt), in build-airtime-test/
 idf/build.sh size-components    # any idf.py command, on the same build folder

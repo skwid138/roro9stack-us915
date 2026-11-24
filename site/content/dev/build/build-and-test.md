@@ -10,7 +10,7 @@ tag = "Build"
 +++
 ## Requirements
 
-Only **Docker** is needed. The firmware is built by **ESP-IDF 5.5.5** in Espressif's own image (`espressif/idf:v5.5.5`, about 14 GB on disk once pulled), with no Arduino (ADR 0013); the host tests run with PlatformIO in a small image of ours (`docker/`). Their downloads are kept in the `roro9stack-idf-cache` and `roro9stack-pio` Docker volumes.
+Only **Docker** is needed. The firmware is built by **ESP-IDF 6.1.1** in Espressif's own image (`espressif/idf:v6.1.1`, about 13 GB on disk once pulled), with no Arduino (ADR 0013); the host tests run with PlatformIO in a small image of ours (`docker/`). Their downloads are kept in the `roro9stack-idf-cache` and `roro9stack-pio` Docker volumes.
 
 ## Build and test (local CI)
 
