@@ -67,24 +67,30 @@ std::string ReminderBook::toText() const {
         std::snprintf(when, sizeof when, "%c %04d-%02d-%02d %02d:%02d %s", r.done ? 'x' : '-', y, mo, d, h, mi, repeatName(r.repeat));
         out += std::string(when) + " | " + clean(r.name) + " | " + clean(r.description) + "\n";
     }
+    // Under a comment line, which reading the file again takes as no more than that.
+    if (!unread_.empty()) out += "# Not read:\n";
+    for (const std::string& line : unread_) out += line + "\n";
     return out;
 }
 
 size_t ReminderBook::fromText(const std::string& text) {
-    items_.clear();
-    size_t skipped = 0, at = 0;
+    std::vector<Reminder> read;
+    unread_.clear();
+    size_t at = 0;
     while (at < text.size()) {
         size_t end = text.find('\n', at);
         if (end == std::string::npos) end = text.size();
-        std::string line = trimmed(text.substr(at, end - at));
+        std::string raw = text.substr(at, end - at);
         at = end + 1;
+        if (!raw.empty() && raw.back() == '\r') raw.pop_back();
+        std::string line = trimmed(raw);
         if (line.empty() || line[0] == '#') continue;
         Reminder r;
         char state = 0, repeat[12] = {};
         int y, mo, d, h, mi, used = 0;
         if (std::sscanf(line.c_str(), "%c %d-%d-%d %d:%d %11s %n", &state, &y, &mo, &d, &h, &mi, repeat, &used) < 7 || used == 0 ||
             (state != '-' && state != 'x') || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59) {
-            skipped++;
+            unread_.push_back(raw);
             continue;
         }
         std::string rep = repeat, rest = line.substr(static_cast<size_t>(used));
@@ -95,14 +101,52 @@ size_t ReminderBook::fromText(const std::string& text) {
         size_t bar = rest.find('|');
         r.name = trimmed(rest.substr(0, bar));
         r.description = bar == std::string::npos ? "" : trimmed(rest.substr(bar + 1));
-        if (r.name.empty() || items_.size() >= kMost) {
-            skipped++;
+        if (r.name.empty() || read.size() >= kMost) {  // over a hundred: kept too, read once there's room
+            unread_.push_back(raw);
             continue;
         }
-        r.id = nextId_++;
-        items_.push_back(r);
+        read.push_back(r);
     }
-    return skipped;
+
+    // The ids the book had, so a change made by id (in the form, or kept while loading) still finds its
+    // reminder. The same time first; then any, as another time zone reads the same line at another time.
+    const std::vector<Reminder>& was = loading_ ? before_ : items_;
+    std::vector<bool> taken(was.size(), false);
+    for (int pass = 0; pass < 2; pass++)
+        for (Reminder& r : read)
+            for (size_t i = 0; i < was.size() && !r.id; i++)
+                if (!taken[i] && r.name == was[i].name && r.description == was[i].description && r.repeat == was[i].repeat &&
+                    r.done == was[i].done && (pass == 1 || r.at == was[i].at)) {
+                    r.id = was[i].id;
+                    taken[i] = true;
+                }
+    for (Reminder& r : read)
+        if (!r.id) r.id = nextId_++;
+    items_ = std::move(read);
+    if (loading_) replay();
+    return unread_.size();
+}
+
+void ReminderBook::loading() {
+    if (loading_) return;  // a second load reads the same file: the book as the first one began says what's in it
+    loading_ = true;
+    before_ = items_;
+}
+
+void ReminderBook::replay() {
+    loading_ = false;
+    std::vector<Change> changes;
+    changes.swap(changes_);
+    std::vector<Reminder>().swap(before_);
+    for (const Change& c : changes) switch (c.kind) {
+            // With its id, which the App may hold; over a hundred too, as it was taken when it was made.
+            case Change::Kind::Add: items_.push_back(c.reminder); break;
+            case Change::Kind::Update:  // not in the file (another card): kept as it was made
+                if (!update(c.reminder)) items_.push_back(c.reminder);
+                break;
+            case Change::Kind::Remove: remove(c.reminder.id); break;
+            case Change::Kind::ClearDone: clearDone(); break;
+        }
 }
 
 uint32_t ReminderBook::add(Reminder r) {
@@ -111,6 +155,7 @@ uint32_t ReminderBook::add(Reminder r) {
     r.name = clean(r.name);
     r.description = clean(r.description);
     items_.push_back(r);
+    if (loading_) changes_.push_back({Change::Kind::Add, r});
     return r.id;
 }
 
@@ -120,6 +165,7 @@ bool ReminderBook::update(const Reminder& r) {
             mine = r;
             mine.name = clean(r.name);
             mine.description = clean(r.description);
+            if (loading_) changes_.push_back({Change::Kind::Update, mine});
             return true;
         }
     return false;
@@ -129,12 +175,18 @@ bool ReminderBook::remove(uint32_t id) {
     auto it = std::find_if(items_.begin(), items_.end(), [id](const Reminder& r) { return r.id == id; });
     if (it == items_.end()) return false;
     items_.erase(it);
+    if (loading_) {
+        Reminder gone;
+        gone.id = id;
+        changes_.push_back({Change::Kind::Remove, gone});
+    }
     return true;
 }
 
 size_t ReminderBook::clearDone() {
     size_t before = items_.size();
     items_.erase(std::remove_if(items_.begin(), items_.end(), [](const Reminder& r) { return r.done; }), items_.end());
+    if (loading_ && items_.size() != before) changes_.push_back({Change::Kind::ClearDone, Reminder()});
     return before - items_.size();
 }
 

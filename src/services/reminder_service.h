@@ -16,7 +16,8 @@ class StorageService;
 
 // Reminders (CONTEXT.md): the book read from the card at start (and when a card comes back), each reminder
 // fired as a Notification when its time comes, the book saved after. Nothing fires before the clock is set;
-// what came due meanwhile fires then, marked missed.
+// what came due meanwhile fires then, marked missed. A change made while the book is read (or the card is
+// out) is made again on what is read, then saved: a load never replaces it.
 class ReminderService : public Service {
    public:
     static constexpr const char* kPath = "/reminders/reminders.md";
