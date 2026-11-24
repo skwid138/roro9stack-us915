@@ -16,6 +16,10 @@ struct RadioSettings {
 };
 
 RadioSettings settingsOf(const ScanPreset& p);
+
+// A bandwidth as RadioLib 8 takes it: whole Hz, rounded. Our settings keep kHz (62.5, 41.7...), the SX1262's ten
+// bandwidths each land on the value its setBandwidth() switch has (test_radio_plan). Frequencies are in Hz already.
+constexpr uint32_t bandwidthHz(float kHz) { return static_cast<uint32_t>(kHz * 1000.0f + 0.5f); }
 bool sameSettings(const RadioSettings& a, const RadioSettings& b);
 
 // The Mesh Service's settings: always MeshCore's EU/UK Narrow preset, a constant (M4, Q292).

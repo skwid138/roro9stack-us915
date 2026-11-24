@@ -19,8 +19,8 @@ void IRAM_ATTR trampoline(void* callback) { reinterpret_cast<void (*)()>(callbac
 
 RadioHal::RadioHal() : RadioLibHal(kInput, kOutput, kLow, kHigh, kRising, kFalling) {}
 
-void RadioHal::init() { spiBegin(); }
-void RadioHal::term() { spiEnd(); }
+int16_t RadioHal::init() { return spiBegin(); }
+int16_t RadioHal::term() { return spiEnd(); }
 
 void RadioHal::pinMode(uint32_t pin, uint32_t mode) {
     if (pin == RADIOLIB_NC) return;
@@ -72,37 +72,44 @@ long RadioHal::pulseIn(uint32_t pin, uint32_t state, RadioLibTime_t timeout) {
     return nowUs() - began;
 }
 
-void RadioHal::spiBegin() {
-    if (device_ || !spi::begin()) return;
+int16_t RadioHal::spiBegin() {
+    if (device_) return RADIOLIB_ERR_NONE;
+    if (!spi::begin()) return RADIOLIB_ERR_SPI_WRITE_FAILED;
     spi_device_interface_config_t dev = {};
     dev.mode = 0;
     dev.clock_speed_hz = kClockHz;
     dev.spics_io_num = -1;  // RadioLib drives the chip select
     dev.queue_size = 1;
-    spi_bus_add_device(spi::kHost, &dev, &device_);
+    if (spi_bus_add_device(spi::kHost, &dev, &device_) != ESP_OK) {
+        device_ = nullptr;
+        return RADIOLIB_ERR_SPI_WRITE_FAILED;
+    }
+    return RADIOLIB_ERR_NONE;
 }
 
 void RadioHal::spiBeginTransaction() {
     if (device_) spi_device_acquire_bus(device_, portMAX_DELAY);
 }
 
-void RadioHal::spiTransfer(uint8_t* out, size_t len, uint8_t* in) {
-    if (!device_ || len == 0) return;
+int16_t RadioHal::spiTransfer(uint8_t* out, size_t len, uint8_t* in) {
+    if (!device_) return RADIOLIB_ERR_SPI_WRITE_FAILED;
+    if (len == 0) return RADIOLIB_ERR_NONE;
     spi_transaction_t t = {};
     t.length = len * 8;
     t.tx_buffer = out;
     t.rx_buffer = in;
-    spi_device_polling_transmit(device_, &t);
+    return spi_device_polling_transmit(device_, &t) == ESP_OK ? RADIOLIB_ERR_NONE : RADIOLIB_ERR_SPI_WRITE_FAILED;
 }
 
 void RadioHal::spiEndTransaction() {
     if (device_) spi_device_release_bus(device_);
 }
 
-void RadioHal::spiEnd() {
-    if (!device_) return;
+int16_t RadioHal::spiEnd() {
+    if (!device_) return RADIOLIB_ERR_NONE;
     spi_bus_remove_device(device_);
     device_ = nullptr;
+    return RADIOLIB_ERR_NONE;
 }
 
 }  // namespace roro

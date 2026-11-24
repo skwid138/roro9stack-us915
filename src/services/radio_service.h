@@ -176,7 +176,7 @@ class RadioService : public Service {
     Config config_;  // the Scanner's
     Config tuned_;   // on the radio; under lock_
     bool present_ = false, expander_ = false;
-    float tcxo_ = 1.8f;
+    bool tcxo_ = true;  // a 1.8 V TCXO, as Meshtastic's TCXO_OPTIONAL: false once begin() needed the crystal
     std::atomic<bool> ldo_{false}, boostedGain_{true};
     std::atomic<uint8_t> clients_{0};
     std::atomic<bool> listening_{false}, probeWanted_{false}, echo_{false}, meshPaused_{false};

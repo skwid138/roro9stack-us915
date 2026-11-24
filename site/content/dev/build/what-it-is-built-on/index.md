@@ -36,7 +36,7 @@ ESP-IDF's settings tool drops a setting whose dependencies aren't met without a 
 |---|---|---|---|
 | **M5Unified** | 0.3.0 | The board's start-up, the speaker, the IMU, the internal I2C bus (the keyboard, the radio cap's expander) | its own build file |
 | **M5GFX** | 0.3.0 | The screen's driver and drawing; our widget kit is on it ([ADR 0002](/dev/decisions/0002-own-widget-kit-on-m5gfx/)) | its own build file |
-| **RadioLib** | 7.8.1 | The SX1262 LoRa radio: the scanner and the mesh | ours, without its hardware layers: `src/platform/radio_hal` is the one used |
+| **RadioLib** | 8.0.0 | The SX1262 LoRa radio: the scanner and the mesh | ours, without its hardware layers: `src/platform/radio_hal` is the one used |
 | **WireGuard** (esphome) | 0.4.8 | The WireGuard VPN | ours, on Espressif's libsodium |
 | **libssh** | 0.12.2 | The SSH and SCP clients | ours, from Espressif's port ([ADR 0013](/dev/decisions/0013-esp-idf-without-arduino/), *Later*): its mbedTLS 4 support patched in, without its own copies of curve25519 and Ed25519, its constant tables in flash, 4 KB packets and an 8 KB window |
 | **libsodium** (Espressif) | 1.0.22~1 | Ed25519 and X25519 for SSH, WireGuard and MeshCore, and random numbers | ESP-IDF's component manager |

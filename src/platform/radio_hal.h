@@ -12,8 +12,9 @@ class RadioHal : public RadioLibHal {
    public:
     RadioHal();
 
-    void init() override;
-    void term() override;
+    // RadioLib 8: these report how it went (RADIOLIB_ERR_NONE, or the SPI error).
+    int16_t init() override;
+    int16_t term() override;
 
     void pinMode(uint32_t pin, uint32_t mode) override;
     void digitalWrite(uint32_t pin, uint32_t value) override;
@@ -27,11 +28,11 @@ class RadioHal : public RadioLibHal {
     RadioLibTime_t micros() override;
     long pulseIn(uint32_t pin, uint32_t state, RadioLibTime_t timeout) override;
 
-    void spiBegin() override;
+    int16_t spiBegin() override;
     void spiBeginTransaction() override;
-    void spiTransfer(uint8_t* out, size_t len, uint8_t* in) override;
+    int16_t spiTransfer(uint8_t* out, size_t len, uint8_t* in) override;
     void spiEndTransaction() override;
-    void spiEnd() override;
+    int16_t spiEnd() override;
 
     static constexpr uint32_t kClockHz = 8000000;  // as before: SPISettings(8000000, MSBFIRST, SPI_MODE0)
 

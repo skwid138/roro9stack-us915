@@ -23,7 +23,7 @@ fetch() {  # name repository tag
     echo "$want" > "third_party/$1/.roro-patches"
 }
 
-fetch RadioLib https://github.com/jgromes/RadioLib.git 7.8.1
+fetch RadioLib https://github.com/jgromes/RadioLib.git 8.0.0
 fetch libssh https://gitlab.com/libssh/libssh-mirror.git libssh-0.12.2
 fetch wireguard https://github.com/esphome-libs/wireguard.git v0.4.8
 # M5GFX and M5Unified are used in place (main/idf_component.yml, override_path): asked for by git tag,

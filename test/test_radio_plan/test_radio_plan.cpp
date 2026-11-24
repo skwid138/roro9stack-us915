@@ -128,6 +128,15 @@ void test_gnss_waits_for_lora_only_if_chosen_and_never_while_tracking() {
     TEST_ASSERT_FALSE(gnssHoldsForLora(true, false, false));
 }
 
+// RadioLib 8 takes a bandwidth in whole Hz, one of the SX1262's ten exactly (SX126x::setBandwidth's switch):
+// each, as our settings write it in kHz, lands on it; 125 alone would be 125 Hz, refused.
+void test_bandwidths_in_hz_are_the_sx1262s() {
+    const float kHz[] = {7.8f, 10.4f, 15.6f, 20.8f, 31.25f, 41.7f, 62.5f, 125, 250, 500};
+    const uint32_t hz[] = {7800, 10400, 15600, 20800, 31250, 41700, 62500, 125000, 250000, 500000};
+    for (size_t i = 0; i < sizeof hz / sizeof hz[0]; ++i) TEST_ASSERT_EQUAL_UINT32(hz[i], bandwidthHz(kHz[i]));
+    TEST_ASSERT_EQUAL_UINT32(62500, bandwidthHz(meshSettings().bwKHz));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_mesh_settings_are_meshcore_eu_narrow);
@@ -141,5 +150,6 @@ int main() {
     RUN_TEST(test_a_packet_goes_only_while_the_mesh_listens_on_its_own_settings);
     RUN_TEST(test_admission_says_the_first_reason_in_order);
     RUN_TEST(test_gnss_waits_for_lora_only_if_chosen_and_never_while_tracking);
+    RUN_TEST(test_bandwidths_in_hz_are_the_sx1262s);
     return UNITY_END();
 }
