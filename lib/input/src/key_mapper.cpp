@@ -140,6 +140,15 @@ void KeyMapper::onChar(char c, const RawKeys& keys, std::vector<KeyEvent>& out) 
                     return;
                 }
                 break;
+            case '-':
+            case '_':
+            case '=':
+            case '+':
+                if (keys.fn) {  // Fn+- and Fn+=: the Volume, while typing too
+                    out.push_back(KeyEvent::of(c == '-' || c == '_' ? Key::VolumeDown : Key::VolumeUp));
+                    return;
+                }
+                break;
             case '?':
                 if (!textEntry_ && !keys.fn) {  // ? alone, when it wouldn't be typed
                     out.push_back(KeyEvent::of(Key::Help));

@@ -67,7 +67,7 @@ void test_every_setting_is_in_one_group() {
         total += f.menu.count();
         f.menu.close();
     }
-    TEST_ASSERT_EQUAL(25, total);
+    TEST_ASSERT_EQUAL(26, total);
     int i = -1;
     TEST_ASSERT_TRUE(f.menu.reveal(SettingsMenu::Row::Vpn, i));
     TEST_ASSERT_EQUAL_STRING("Network", f.menu.title().c_str());
@@ -161,6 +161,20 @@ void test_brightness_steps_with_left_right_within_bounds() {
     TEST_ASSERT_EQUAL(70, f.settings.getInt(Setting::Brightness));
     for (int i = 0; i < 10; i++) f.menu.adjust(b, -1);
     TEST_ASSERT_EQUAL(10, f.settings.getInt(Setting::Brightness));
+}
+
+// The Volume, beside Sound & LED: a step at a time, 0 (Muted) to 10.
+void test_volume_steps_and_says_muted() {
+    Fixture f;
+    int v = f.row(SettingsMenu::Row::Volume);
+    TEST_ASSERT_EQUAL(f.row(SettingsMenu::Row::Sound) + 1, v);
+    TEST_ASSERT_EQUAL(static_cast<int>(SettingsMenu::Kind::Slider), static_cast<int>(f.menu.kind(v)));
+    TEST_ASSERT_EQUAL_STRING("6/10", f.menu.value(v).c_str());
+    for (int i = 0; i < 12; i++) f.menu.adjust(v, +1);
+    TEST_ASSERT_EQUAL(10, f.settings.getInt(Setting::Volume));
+    for (int i = 0; i < 12; i++) f.menu.adjust(v, -1);
+    TEST_ASSERT_EQUAL(0, f.settings.getInt(Setting::Volume));
+    TEST_ASSERT_EQUAL_STRING("Muted", f.menu.value(v).c_str());
 }
 
 void test_wifi_is_a_page() {
@@ -292,6 +306,7 @@ int main() {
     RUN_TEST(test_installing_updates_by_itself_is_off_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
     RUN_TEST(test_mesh_rows);
+    RUN_TEST(test_volume_steps_and_says_muted);
     RUN_TEST(test_the_debug_console_is_a_page_that_says_off);
     return UNITY_END();
 }

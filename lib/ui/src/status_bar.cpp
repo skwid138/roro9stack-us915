@@ -40,6 +40,7 @@ std::vector<Mark> marks(const StatusInfo& s) {
         case StatusInfo::Debug::Client: text("DBG", T::Accent, 40); break;
         case StatusInfo::Debug::Off: break;
     }
+    if (s.muted) text("MUTE", T::Muted, 35);  // merely a setting: it gives way early
     if (s.tracking) text("REC", T::Warning, 80);
     if (s.capturing) text("CAP", T::Warning, 80);
     if (s.meshUnread && s.radio != StatusInfo::Radio::None) m.push_back({Shape::Dot, "", T::Message, 0, 49});  // M4, Q301

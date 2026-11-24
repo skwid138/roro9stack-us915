@@ -154,7 +154,7 @@ The Service that plays, so that playing goes on after the user leaves the Player
 _Avoid_: audio service
 
 **Volume**:
-How loud every sound of the device is, 0 (silent) to 10: notifications, the Games, the Player, every other. Set in Settings > System or with Fn+`-` and Fn+`=` on any screen. Whether a notification sounds at all is Sound & LED's.
+How loud every sound of the device is, 0 (silent) to 10: notifications, the Games, the Player, every other. Set in Settings > This device or with Fn+`-` and Fn+`=` on any screen. Whether a notification sounds at all is Sound & LED's.
 _Avoid_: level, gain, loudness
 
 **Help panel**:

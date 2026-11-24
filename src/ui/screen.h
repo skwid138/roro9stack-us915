@@ -16,7 +16,8 @@ class Screen {
         const DialogModel* dialog;
         std::string big = {};  // under the message, large: a PIN to copy (Q322)
     };
-    void render(AppManager& apps, const StatusInfo& status, const Toast* toast, const Question* question = nullptr);
+    // volume: the Volume just set, shown over everything for a moment; -1 for none.
+    void render(AppManager& apps, const StatusInfo& status, const Toast* toast, const Question* question = nullptr, int volume = -1);
     // Takes over the screen while a Firmware Update is received or about to restart.
     void renderUpdate(const std::string& title, const std::string& detail, int percent);
     Canvas& canvas() { return canvas_; }

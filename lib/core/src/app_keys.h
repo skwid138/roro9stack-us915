@@ -28,6 +28,7 @@ inline constexpr KeyHelp kEverywhere[] = {
     {"; . , /", "arrows (Fn+ while typing)"},
     {"Fn h  ?", "these keys (? not typing)"},
     {"Fn p", "a screenshot, on the card"},
+    {"Fn - =", "the Volume, down, up"},
 };
 
 // dialog: A question
@@ -417,7 +418,6 @@ inline constexpr KeyHelp kGamesTetris[] = {
     {".", "fall faster, while held"},
     {"1", "drop"},
     {"0", "the music, on or off"},
-    {"8 9", "the music, quieter, louder"},
     {"Enter", "start, or start again"},
     {"p", "pause; any key carries on"},
     {"`", "the other games; this one waits"},

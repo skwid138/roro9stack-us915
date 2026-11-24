@@ -195,6 +195,25 @@ void toast(Canvas& c, const Toast& t) {
     c.clearClipRect();
 }
 
+void volumeBar(Canvas& c, int level) {
+    const int w = 150, h = 34, x = (kWidth - w) / 2, y = kContent.y + (kContent.h - h) / 2;
+    c.fillRect(x, y, w, h, kBackground);
+    c.drawRect(x, y, w, h, kAccent);
+    c.setFont(&fonts::body);
+    c.setTextColor(kText);
+    c.setTextDatum(top_center);
+    std::string label = level ? "Volume " + std::to_string(level) + "/10" : "Muted";
+    c.drawString(label.c_str(), kWidth / 2, y + 4);
+    c.setTextDatum(top_left);
+    const int steps = 10, gap = 2, stepW = 11, stepH = 7;
+    int left = x + (w - (steps * stepW + (steps - 1) * gap)) / 2, top = y + 21;
+    for (int i = 0; i < steps; i++) {
+        int sx = left + i * (stepW + gap);
+        if (i < level) c.fillRect(sx, top, stepW, stepH, kAccent);
+        else c.drawRect(sx, top, stepW, stepH, kMuted);
+    }
+}
+
 void help(Canvas& c, const HelpModel& model) {
     const auto& area = kContent;
     c.fillRect(area.x, area.y, area.w, area.h, kBackground);

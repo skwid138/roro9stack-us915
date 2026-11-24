@@ -2,6 +2,7 @@
 
 #include "choices.h"
 #include "palette.h"
+#include "volume.h"
 
 namespace roro {
 
@@ -34,6 +35,7 @@ const Member kRows[] = {
     {0, {Row::Region, Kind::Choice, "Region"}},
     {0, {Row::Timezone, Kind::Choice, "Timezone"}},
     {0, {Row::Sound, Kind::Toggle, "Sound & LED"}},
+    {0, {Row::Volume, Kind::Slider, "Volume"}},
     {1, {Row::Brightness, Kind::Slider, "Brightness"}},
     {1, {Row::DimTimeout, Kind::Choice, "Dim after"}},
     {1, {Row::OffTimeout, Kind::Choice, "Screen off after"}},
@@ -156,6 +158,10 @@ std::string SettingsMenu::value(int i) const {
         case Row::Theme: return ui::themeName(settings_.getInt(Setting::Theme));
         case Row::ThemeLight: return settings_.getBool(Setting::ThemeLight) ? "Light" : "Dark";
         case Row::Sound: return settings_.getBool(Setting::Sound) ? "On" : "Off";
+        case Row::Volume: {
+            int level = settings_.getInt(Setting::Volume);
+            return level ? std::to_string(level) + "/10" : "Muted";
+        }
         case Row::Gnss: return settings_.getBool(Setting::GnssEnabled) ? "On" : "Off";
         case Row::GnssQuiet: return settings_.getBool(Setting::GnssQuietForLora) ? "On" : "Off";
         case Row::Mesh: return kMeshModes[currentChoice(i)];
@@ -240,6 +246,10 @@ void SettingsMenu::toggle(int i) {
 }
 
 void SettingsMenu::adjust(int i, int direction) {
+    if (row(i) == Row::Volume) {
+        settings_.setInt(Setting::Volume, sound::stepped(settings_.getInt(Setting::Volume), direction));
+        return;
+    }
     if (row(i) != Row::Brightness) return;
     int next = settings_.getInt(Setting::Brightness) + (direction > 0 ? 10 : -10);
     if (next < 10) next = 10;

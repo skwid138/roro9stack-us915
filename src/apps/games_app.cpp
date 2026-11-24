@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <M5Unified.h>
-#include <M5Unified.h>
 #include <esp_random.h>
 
 #include <algorithm>
@@ -64,47 +63,13 @@ bool GamesApp::musicOn() {
     return music_ == 1;
 }
 
-// The tune's loudness, in eight steps. The speaker is set for short beeps, at a quarter of what
-// it can do: for the tune it is turned up all the way, and each channel's own volume does the
-// rest, the tune's by the step chosen, the others' a quarter so a beep stays as loud as it was.
-constexpr int kLoudest = 8, kUsualVolume = 4;
-// The top is four fifths of all the speaker can do: above that the small speaker distorts.
-constexpr uint8_t kStepVolume[kLoudest] = {5, 10, 16, 26, 45, 77, 128, 204};  // 64 is the speaker's usual
-
-int GamesApp::volume() {
-    if (volume_ < 0) {
-        int32_t stored = kUsualVolume;
-        volume_ = store_.getInt("tetris_volume", stored) && stored >= 1 && stored <= kLoudest ? stored : kUsualVolume;
-    }
-    return volume_;
-}
-
-void GamesApp::setVolume(int level) {
-    level = std::clamp(level, 1, kLoudest);
-    if (level == volume()) return;
-    volume_ = level;
-    store_.putInt("tetris_volume", level);
-    if (masterWas_ >= 0) M5.Speaker.setChannelVolume(kTuneChannel, kStepVolume[level - 1]);
-}
-
-void GamesApp::loud(bool on) {
-    auto& speaker = M5.Speaker;
-    if (on == (masterWas_ >= 0)) return;
-    if (on) {
-        masterWas_ = speaker.getVolume();
-        speaker.setAllChannelVolume(static_cast<uint8_t>(masterWas_));  // times a master of 255: as before
-        speaker.setChannelVolume(kTuneChannel, kStepVolume[volume() - 1]);
-        speaker.setVolume(255);
-    } else {
-        speaker.setVolume(static_cast<uint8_t>(masterWas_));
-        speaker.setAllChannelVolume(255);
-        masterWas_ = -1;
-    }
-}
+// The tune sits under the beeps: its channel at two fifths, about 8 dB below them (both channel
+// and speaker volumes count squared). How loud both are is the Volume's, set for every sound.
+constexpr uint8_t kTuneVolume = 104;
 
 void GamesApp::quiet() {
     M5.Speaker.stop(kTuneChannel);
-    loud(false);
+    M5.Speaker.setChannelVolume(kTuneChannel, 255);  // a tone on any free channel is at full again
 }
 
 int GamesApp::best(Which w) {
@@ -185,10 +150,6 @@ bool GamesApp::onKey(const KeyEvent& e) {
         music_ = musicOn() ? 0 : 1;
         store_.putInt("tetris_music", music_);
         if (!music_) quiet();
-        return true;
-    }
-    if (which_ == Tetris && e.key == Key::Char && (e.ch == '8' || e.ch == '9')) {  // quieter, louder
-        setVolume(volume() + (e.ch == '9' ? 1 : -1));
         return true;
     }
     if (which_ == Pong && e.key == Key::Char && e.ch == '0') {  // the keys, or tilting: at any moment
@@ -424,7 +385,7 @@ void GamesApp::update(uint32_t nowMs) {
         uint32_t length = 0;
         tune_.setEighthMs(korobeiniki::eighthMsAt(tetris_->level()));  // it hurries as the game does
         if (state_[Tetris] == State::Playing && musicOn() && settings_.getBool(Setting::Sound) && tune_.step(ms, note, length) && note.hz) {
-            loud(true);
+            M5.Speaker.setChannelVolume(kTuneChannel, kTuneVolume);
             M5.Speaker.tone(note.hz, length - kBreathMs, kTuneChannel, true);
         }
     }
@@ -592,9 +553,7 @@ void GamesApp::drawTetris(Canvas& c) {
     readout(right, area.y + 72, "Level", tetris_ ? tetris_->level() + 1 : 1);
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
-    char music[20];
-    std::snprintf(music, sizeof music, "music %d/%d", volume(), kLoudest);
-    c.drawString(!settings_.getBool(Setting::Sound) ? "sound off" : musicOn() ? music : "music off", right, area.y + area.h - 10);
+    c.drawString(!settings_.getBool(Setting::Sound) ? "sound off" : musicOn() ? "music on" : "music off", right, area.y + area.h - 10);
     c.setFont(&fonts::body);
 
     if (tetris_) {

@@ -110,6 +110,7 @@ const CommandSpec kCommands[] = {
     {"theme", Cmd::Theme, Args::Optional, false},
     {"sound on", Cmd::Sound, Args::None, false},
     {"sound off", Cmd::Sound, Args::None, false},
+    {"volume", Cmd::Volume, Args::Optional, false},
     {"short", Cmd::Short, Args::None, false},
     {"normal", Cmd::Normal, Args::None, false},
     {"wifi status", Cmd::WifiStatus, Args::None, true},
@@ -166,7 +167,7 @@ const char* const kCommandHelp =
     "install <path.ota>   Update from SD\n"
     "update check | update list | update status | update install <tag>   the project's releases on Gitea\n"
     "sd put <card path> <size> <sha256>   (USB serial) a file onto the card, its bytes following: scripts/sd_put.sh speaks it\n"
-    "sd card | sd list | cat <path> | log <text> | burst | sound on|off | theme [0-6] [light|dark] | short | normal\n"
+    "sd card | sd list | cat <path> | log <text> | burst | sound on|off | volume [0-10] | theme [0-6] [light|dark] | short | normal\n"
     "Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command\n"
     "ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time\n"
     "tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one\n"
