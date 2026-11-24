@@ -6,7 +6,7 @@ namespace roro::mesh {
 
 std::string channelPath(const ChannelSpec& channel) { return std::string(kFolder) + "/" + channelFileName(channel); }
 
-std::string directPath(const uint8_t peer[32]) { return std::string(kFolder) + "/" + directFileName(peer); }
+std::string directPath(const PublicKey& node) { return std::string(kFolder) + "/" + directFileName(node); }
 
 std::string directFilePrefix(const std::string& name) {
     if (name.size() != 15 || name.compare(0, 3, "dm-") != 0 || name.compare(11, 4, ".log") != 0) return "";
@@ -48,10 +48,10 @@ std::string Conversations::heard(const DirectMessage& message, const std::string
     m.snr = message.snr;
     m.hops = message.hops;
     m.text = message.roomPost ? author + ": " + message.text : message.text;  // Q340
-    bool open = viewingDirect_ && std::memcmp(viewingPeer_, message.peer, 32) == 0;
-    direct_.add(message.peer, message.peerName, m, !open);
-    write(directPath(message.peer), formatMessageLine(m));
-    return open ? "" : message.peerName + " (private): " + message.text;
+    bool open = viewingDirect_ && viewingNode_ == message.node;
+    direct_.add(message.node, message.nodeName, m, !open);
+    write(directPath(message.node), formatMessageLine(m));
+    return open ? "" : message.nodeName + " (private): " + message.text;
 }
 
 void Conversations::sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc) {
@@ -66,7 +66,7 @@ void Conversations::sentChannel(size_t channel, uint32_t id, const std::string& 
     if (channel < channels_.size()) write(channelPath(channels_[channel]), formatMessageLine(m));
 }
 
-void Conversations::sentDirect(const uint8_t peer[32], const std::string& name, uint32_t id, const std::string& text,
+void Conversations::sentDirect(const PublicKey& node, const std::string& name, uint32_t id, const std::string& text,
                                uint32_t utc) {
     ChannelMessage m;
     m.own = true;
@@ -74,8 +74,8 @@ void Conversations::sentDirect(const uint8_t peer[32], const std::string& name, 
     m.state = MessageState::Sending;  // queued: it goes at the node's next loop()
     m.senderTimestamp = m.heardUtc = utc;
     m.text = text;
-    direct_.add(peer, name, m, false);
-    write(directPath(peer), formatMessageLine(m));
+    direct_.add(node, name, m, false);
+    write(directPath(node), formatMessageLine(m));
 }
 
 bool Conversations::update(const SendUpdate& update, uint32_t utc) {
@@ -111,7 +111,7 @@ size_t Conversations::restore(std::vector<Restored>& messages) {
     });
     n += direct_.restore([&](auto put) {
         for (Restored& r : messages)
-            if (r.channel.empty()) put(r.peer, r.peerName, r.message);
+            if (r.channel.empty()) put(r.node, r.nodeName, r.message);
     });
     return n;
 }
@@ -123,13 +123,13 @@ bool Conversations::viewing(int channel) {
     return true;
 }
 
-bool Conversations::viewingDirect(const uint8_t* peer) {
-    viewingDirect_ = peer != nullptr;
-    if (!peer) return false;
-    std::memcpy(viewingPeer_, peer, 32);
-    const DirectHistory::Thread* t = direct_.find(peer);
+bool Conversations::viewingDirect(const PublicKey* node) {
+    viewingDirect_ = node != nullptr;
+    if (!node) return false;
+    viewingNode_ = *node;
+    const DirectHistory::Thread* t = direct_.find(*node);
     if (!t || !t->unread) return false;
-    direct_.markRead(peer);
+    direct_.markRead(*node);
     return true;
 }
 

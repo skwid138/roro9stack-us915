@@ -13,6 +13,7 @@
 
 #include "mesh_identity.h"
 #include "mesh_rooms.h"
+#include "mesh_view.h"
 #include "platform/console.h"
 #include "radio_plan.h"
 #include "platform/clock.h"
@@ -38,18 +39,6 @@ bool onMeshSettings(const lora::RxInfo& rx) {
     lora::RadioSettings m = lora::meshSettings();
     return rx.frequencyHz == m.frequencyHz && rx.bandwidthKHz == m.bwKHz && rx.spreadingFactor == m.sf &&
            rx.syncWord == m.syncWord;
-}
-
-std::string ago(uint32_t heardUtc, int64_t now) {
-    if (!heardUtc || now < 0) return "?";
-    int64_t s = now - heardUtc;
-    if (s < 0) s = 0;
-    char out[16];
-    if (s < 120) std::snprintf(out, sizeof out, "%llds", (long long)s);
-    else if (s < 7200) std::snprintf(out, sizeof out, "%lldm", (long long)(s / 60));
-    else if (s < 172800) std::snprintf(out, sizeof out, "%lldh", (long long)(s / 3600));
-    else std::snprintf(out, sizeof out, "%lldd", (long long)(s / 86400));
-    return out;
 }
 
 }  // namespace
@@ -266,7 +255,7 @@ void MeshService::loadNodes(Loaded& loaded, const std::vector<mesh::ChannelSpec>
     for (size_t i = MAX_CONTACTS; i < out.size(); ++i)
         if (out[i].syncSince) {
             KeptSince k;
-            std::memcpy(k.key, out[i].key, sizeof k.key);
+            k.key = out[i].key;
             k.since = out[i].syncSince;
             since.push_back(k);
         }
@@ -340,8 +329,8 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
         readTail(std::string(kFolder) + "/" + file.second, kTail, [&](const std::string& line) { reader.line(line); });
         for (mesh::ChannelMessage& m : reader.messages()) {
             Restored r;
-            std::memcpy(r.peer, node->key, 32);
-            r.peerName = node->name;
+            r.node = node->key;
+            r.nodeName = node->name;
             r.message = std::move(m);
             out.push_back(std::move(r));
         }
@@ -412,7 +401,7 @@ void MeshService::applyLoaded(Loaded& done) {
     restored_ = true;
 }
 
-bool MeshService::keepsPassword(const uint8_t key[32]) {
+bool MeshService::keepsPassword(const meshcore::PublicKey& key) {
     return mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).has(key);
 }
 
@@ -522,42 +511,47 @@ bool MeshService::saving() const {
 void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
     if (message.roomPost) {  // the room's "since" moved past it: kept with the node (Q342)
         mesh::NodeRecord room;
-        if (node_->node(message.peer, room)) storage_.appendLine(kNodesFile, mesh::formatNodeLine(room));
+        if (node_->node(message.node, room)) storage_.appendLine(kNodesFile, mesh::formatNodeLine(room));
     }
     std::string notice = conversations_.heard(message, message.roomPost ? authorName(message.author) : "");
     ++revision_;
     if (!notice.empty()) notify(notice);
     if (observer_) observer_->meshDirectMessage(message);
     if (echo_)
-        console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.peerName.c_str(), message.text.c_str(),
+        console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.nodeName.c_str(), message.text.c_str(),
                        message.rssi, message.hops);
 }
 
 std::string MeshService::authorName(const uint8_t prefix[4]) const {
     for (const mesh::NodeRecord& n : node_->nodes())
-        if (std::memcmp(n.key, prefix, 4) == 0) return n.name;
+        if (n.key.startsWith(prefix, 4)) return n.name;
     char hex[9];
     std::snprintf(hex, sizeof hex, "%02x%02x%02x%02x", prefix[0], prefix[1], prefix[2], prefix[3]);
     return hex;
 }
 
-MeshService::Room* MeshService::roomOf(const uint8_t key[32]) {
+std::string MeshService::nameOf(const meshcore::PublicKey& key) const {
+    mesh::NodeRecord n;
+    return node(key, n) ? n.name : "";
+}
+
+MeshService::Room* MeshService::roomOf(const meshcore::PublicKey& key) {
     for (Room& r : rooms_)
-        if (std::memcmp(r.key, key, 32) == 0) return &r;
+        if (r.key == key) return &r;
     return nullptr;
 }
 
-MeshService::RoomState MeshService::roomState(const uint8_t key[32]) const {
+MeshService::RoomState MeshService::roomState(const meshcore::PublicKey& key) const {
     for (const Room& r : rooms_)
-        if (std::memcmp(r.key, key, 32) == 0) return r.state;
+        if (r.key == key) return r.state;
     return RoomState::Out;
 }
 
-bool MeshService::roomPasswordKept(const uint8_t key[32]) const {
+bool MeshService::roomPasswordKept(const meshcore::PublicKey& key) const {
     return mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).has(key);
 }
 
-std::string MeshService::login(const uint8_t key[32], const std::string& password) {
+std::string MeshService::login(const meshcore::PublicKey& key, const std::string& password) {
     std::string why = sendable();
     if (!why.empty()) return why;
     std::string pw = password;
@@ -568,7 +562,7 @@ std::string MeshService::login(const uint8_t key[32], const std::string& passwor
     if (!r) {
         rooms_.push_back({});
         r = &rooms_.back();
-        std::memcpy(r->key, key, 32);
+        r->key = key;
     }
     r->state = RoomState::LoggingIn;
     r->password = pw;
@@ -576,13 +570,13 @@ std::string MeshService::login(const uint8_t key[32], const std::string& passwor
     return "";
 }
 
-void MeshService::logout(const uint8_t key[32]) {
+void MeshService::logout(const meshcore::PublicKey& key) {
     Room* r = roomOf(key);
     if (r) r->state = RoomState::Out;
     ++revision_;
 }
 
-void MeshService::forgetRoomPassword(const uint8_t key[32]) {
+void MeshService::forgetRoomPassword(const meshcore::PublicKey& key) {
     mesh::RoomPasswords p(settings_.getString(Setting::MeshRooms));
     p.forget(key);
     settings_.setString(Setting::MeshRooms, p.text());
@@ -590,9 +584,8 @@ void MeshService::forgetRoomPassword(const uint8_t key[32]) {
 
 void MeshService::onLogin(const mesh::LoginResult& result) {
     Room* r = roomOf(result.key);
-    std::string name = "the room";
-    for (const mesh::NodeRecord& n : node_->nodes())
-        if (std::memcmp(n.key, result.key, 32) == 0) name = n.name;
+    std::string name = nameOf(result.key);
+    if (name.empty()) name = "the room";
     if (r) {
         r->state = result.ok ? RoomState::In : RoomState::Refused;
         if (result.ok && !r->password.empty()) {  // the password that worked is kept (Q341)
@@ -618,26 +611,26 @@ void MeshService::onSendUpdate(const mesh::SendUpdate& update) {
                        s == mesh::MessageState::Sent && update.attempt ? (", attempt " + std::to_string(update.attempt + 1)).c_str() : "");
 }
 
-void MeshService::onPathUpdated(const uint8_t key[32]) {
+void MeshService::onPathUpdated(const meshcore::PublicKey& key) {
     if (observer_) observer_->meshPathUpdated(key);
 }
 
-bool MeshService::route(const uint8_t key[32], mesh::Route& out) const { return node_ && node_->route(key, out); }
+bool MeshService::route(const meshcore::PublicKey& key, mesh::Route& out) const { return node_ && node_->route(key, out); }
 
 bool MeshService::advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const {
     return node_ && node_->advertRoute(prefix, out);
 }
 
-bool MeshService::forget(const uint8_t key[32]) {
+bool MeshService::forget(const meshcore::PublicKey& key) {
     if (!node_ || !node_->forget(key)) return false;
     ++revision_;
     return true;
 }
 
-bool MeshService::forgetRoute(const uint8_t key[32]) { return node_ && node_->forgetRoute(key); }
+bool MeshService::forgetRoute(const meshcore::PublicKey& key) { return node_ && node_->forgetRoute(key); }
 
-void MeshService::viewingDirect(const uint8_t* peer) {
-    if (conversations_.viewingDirect(peer)) ++revision_;
+void MeshService::viewingDirect(const meshcore::PublicKey* node) {
+    if (conversations_.viewingDirect(node)) ++revision_;
 }
 
 std::string MeshService::sendable() const {
@@ -668,16 +661,13 @@ std::string MeshService::sendChannel(size_t channel, const std::string& text) {
     return "";
 }
 
-std::string MeshService::sendDirect(const uint8_t peer[32], const std::string& text, uint32_t* idOut) {
+std::string MeshService::sendDirect(const meshcore::PublicKey& node, const std::string& text, uint32_t* idOut) {
     std::string why = sendable();
     if (!why.empty()) return why;
-    uint32_t id = node_->sendDirect(peer, text, &why);  // queued: it goes at the next loop()
+    uint32_t id = node_->sendDirect(node, text, &why);  // queued: it goes at the next loop()
     if (!id) return why;
     if (idOut) *idOut = id;
-    std::string name;
-    for (const mesh::NodeRecord& n : node_->nodes())
-        if (std::memcmp(n.key, peer, 32) == 0) name = n.name;
-    conversations_.sentDirect(peer, name, id, text, utc());
+    conversations_.sentDirect(node, nameOf(node), id, text, utc());
     ++revision_;
     return "";
 }
@@ -751,7 +741,7 @@ void MeshService::printNodes(Out& out) const {
     int64_t now = clock_.utcNow();
     for (const mesh::NodeRecord& n : all) {
         out.printf("%s %-9s %5s ago %4d dBm %5.1f dB %2u hops", n.shortKey().c_str(), mesh::nodeTypeName(n.type),
-                   ago(n.heardUtc, now).c_str(), n.rssi, n.snr, n.hops);
+                   mesh::ago(n.heardUtc, now).c_str(), n.rssi, n.snr, n.hops);
         if (n.hasLocation) out.printf(" %.4f,%.4f", n.lat / 1e6, n.lon / 1e6);
         out.printf("  %s\n", n.name.c_str());
     }

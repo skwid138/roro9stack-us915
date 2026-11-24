@@ -39,14 +39,14 @@ class Host {
 
 // A private message to this device, from a node it knows (M5, Q310).
 struct DirectMessage {
-    uint8_t peer[32] = {};
-    std::string peerName;
+    PublicKey node;
+    std::string nodeName;
     uint32_t senderTimestamp = 0, heardUtc = 0;
     int16_t rssi = 0;
     float snr = 0;
     uint8_t hops = 0;
     bool direct = false;  // came along a route, not by flood (the companion app shows which, M6)
-    // A room's post (M6, Q339): `peer` is the room, `author` the first 4 bytes of who wrote it.
+    // A room's post (M6, Q339): `node` is the room, `author` the first 4 bytes of who wrote it.
     bool roomPost = false;
     uint8_t author[4] = {};
     std::string text;
@@ -54,7 +54,7 @@ struct DirectMessage {
 
 // The answer to a login (M6, Q339): a room server let this device in, or not.
 struct LoginResult {
-    uint8_t key[32] = {};
+    PublicKey key;
     bool ok = false;
     uint8_t permissions = 0;  // the server's: admin and the like
 };
@@ -77,11 +77,11 @@ class Listener {
     virtual void onChannelMessage(const ChannelMessage& message) = 0;
     virtual void onDirectMessage(const DirectMessage& message) { (void)message; }
     virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
-    virtual void onPathUpdated(const uint8_t key[32]) { (void)key; }  // a route to that node was learned (M6)
+    virtual void onPathUpdated(const PublicKey& key) { (void)key; }  // a route to that node was learned (M6)
     virtual void onLogin(const LoginResult& result) { (void)result; }  // M6, Q339
     // The device keeps a password for this room (M6): its "since", kept while it is off the table, is
     // the last to go when more rooms are off it than are kept (a login to it is likely).
-    virtual bool keepsPassword(const uint8_t key[32]) {
+    virtual bool keepsPassword(const PublicKey& key) {
         (void)key;
         return false;
     }
@@ -238,7 +238,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     static constexpr size_t kMaxText = MAX_TEXT_LEN;  // 160 bytes, upstream's limit
     static constexpr uint8_t kAttempts = 3;
     uint32_t sendChannel(uint8_t channel, const std::string& name, const std::string& text, std::string* why = nullptr);
-    uint32_t sendDirect(const uint8_t key[32], const std::string& text, std::string* why = nullptr);
+    uint32_t sendDirect(const PublicKey& key, const std::string& text, std::string* why = nullptr);
     size_t directQueued() const { return dms_.size(); }
     // The mesh is stopping (M5, Q311): each private message waiting or in flight is Failed, with an
     // update, so none stays "sending"; the node is destroyed next and the next one's ids start at 1.
@@ -253,12 +253,12 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // most RoomPasswords::kMaxRooms are kept, the first given: false when it isn't (full, or since 0).
     // One overwritten later pushes out the oldest kept without a password (Listener::keepsPassword); when
     // all 12 have one, the oldest goes for a room with a password, and one without isn't kept.
-    bool keepSince(const uint8_t key[32], uint32_t since);
-    bool route(const uint8_t key[32], Route& out);  // false: not a node in the list
+    bool keepSince(const PublicKey& key, uint32_t since);
+    bool route(const PublicKey& key, Route& out);  // false: not a node in the list
     // Logs in to a room server (M6, Q339): its posts newer than the last one received come after a yes
     // (onLogin). The password is sent, at most 15 bytes of it, never kept here. 0 on refusal, with `why`.
-    bool login(const uint8_t key[32], const std::string& password, std::string* why = nullptr);
-    bool node(const uint8_t key[32], NodeRecord& out) const;  // as nodes() gives it; false: not in the list
+    bool login(const PublicKey& key, const std::string& password, std::string* why = nullptr);
+    bool node(const PublicKey& key, NodeRecord& out) const;  // as nodes() gives it; false: not in the list
     // The node whose key starts with `len` bytes of `prefix` (upstream's match, the first found); false if none.
     bool nodeByPrefix(const uint8_t* prefix, size_t len, NodeRecord& out) const;
     // The list one place at a time, in upstream's table order, without copying it (the companion app's
@@ -269,10 +269,10 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // The last advert's path of the node whose key starts with these 7 bytes (upstream's match); false if no
     // advert of it was heard since the start.
     bool advertRoute(const uint8_t prefix[7], AdvertRoute& out);
-    bool forget(const uint8_t key[32]);  // off the list until its next advert (M6, Q326)
-    bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
+    bool forget(const PublicKey& key);  // off the list until its next advert (M6, Q326)
+    bool forgetRoute(const PublicKey& key);  // the next message to it floods
     // Kept on the list when it's full, or not (Q336): a node event follows, so it is saved. False: not a node.
-    bool setFavourite(const uint8_t key[32], bool on);
+    bool setFavourite(const PublicKey& key, bool on);
     std::vector<NodeRecord> nodes() const;  // most recently heard first
     Counters counters() const;
 
@@ -289,7 +289,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void onContactOverwrite(const uint8_t* pub_key) override;
     void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
     ContactInfo* processAck(const uint8_t* data) override;
-    void onContactPathUpdated(const ContactInfo& contact) override { listener_.onPathUpdated(contact.id.pub_key); }
+    void onContactPathUpdated(const ContactInfo& contact) override {
+        listener_.onPathUpdated(PublicKey::fromBytes(contact.id.pub_key));
+    }
     void onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) override;
     void onCommandDataRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*) override {}
     void onCLICommandRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*, char*) override {}
@@ -325,7 +327,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // loop() sends the next attempt or message afterwards.
     struct PendingDm {
         uint32_t id;
-        uint8_t key[32];
+        PublicKey key;
         std::string text;
         uint32_t timestamp;
         uint8_t attempt;

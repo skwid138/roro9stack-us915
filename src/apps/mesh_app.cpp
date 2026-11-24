@@ -31,7 +31,7 @@ void MeshApp::onExit() {
 void MeshApp::open(View v) {
     view_ = v;
     mesh_.viewing(v == View::Messages && !direct_ ? channel_ : -1);
-    mesh_.viewingDirect(v == View::Messages && direct_ ? peer_ : nullptr);
+    mesh_.viewingDirect(v == View::Messages && direct_ ? &nodeKey_ : nullptr);
     scroll_ = 0;
     nodeTop_ = 0;
     requestRedraw();
@@ -150,23 +150,23 @@ bool MeshApp::onChannelsKey(const KeyEvent& e) {
     return true;
 }
 
-void MeshApp::openDirect(const uint8_t peer[32]) {
-    std::memcpy(peer_, peer, 32);
+void MeshApp::openDirect(const meshcore::PublicKey& key) {
+    nodeKey_ = key;
     direct_ = true;
     compose_.setText("");
     open(View::Messages);
-    if (!isRoom(peer_)) return;
+    if (!isRoom(nodeKey_)) return;
     // A room: in with the password kept (Q341), or asked for one; once in, it stays so until the mesh stops.
-    MeshService::RoomState s = mesh_.roomState(peer_);
+    MeshService::RoomState s = mesh_.roomState(nodeKey_);
     if (s == MeshService::RoomState::In || s == MeshService::RoomState::LoggingIn) return;
-    if (!mesh_.roomPasswordKept(peer_)) return askPassword();
-    std::string why = mesh_.login(peer_);
+    if (!mesh_.roomPasswordKept(nodeKey_)) return askPassword();
+    std::string why = mesh_.login(nodeKey_);
     say(why.empty() ? "Logging in..." : why);
 }
 
-bool MeshApp::isRoom(const uint8_t key[32]) const {
+bool MeshApp::isRoom(const meshcore::PublicKey& key) const {
     for (const mesh::NodeRecord& n : mesh_.nodes())
-        if (std::equal(n.key, n.key + 32, key)) return n.type == 3;
+        if (n.key == key) return n.type == 3;
     return false;
 }
 
@@ -185,7 +185,7 @@ bool MeshApp::onPasswordKey(const KeyEvent& e) {
         case Key::Back: open(View::Messages); break;
         case Key::Select: {
             if (password_.text().empty()) break;
-            std::string why = mesh_.login(peer_, password_.text());
+            std::string why = mesh_.login(nodeKey_, password_.text());
             password_.setText("");  // not kept here: the Mesh Service keeps it if the room says yes
             open(View::Messages);
             say(why.empty() ? "Logging in..." : why);
@@ -208,15 +208,15 @@ bool MeshApp::onMessagesKey(const KeyEvent& e) {
         else scroll_ = std::max(0, scroll_ - 1);
         return true;
     }
-    if (e.key == Key::Char && e.ctrl && (e.ch == 'l' || e.ch == 'L') && direct_ && isRoom(peer_)) return askPassword(), true;
+    if (e.key == Key::Char && e.ctrl && (e.ch == 'l' || e.ch == 'L') && direct_ && isRoom(nodeKey_)) return askPassword(), true;
     if (e.key == Key::Char && e.ctrl && (e.ch == 'r' || e.ch == 'R')) {
-        const mesh::DirectHistory::Thread* t = direct_ ? mesh_.direct().find(peer_) : nullptr;
+        const mesh::DirectHistory::Thread* t = direct_ ? mesh_.direct().find(nodeKey_) : nullptr;
         const mesh::ChannelMessage* failed = nullptr;
         if (t)
             for (const auto& m : t->messages)
                 if (m.own && m.state == mesh::MessageState::Failed) failed = &m;
         if (!failed) return say("No failed private message here"), true;
-        std::string why = mesh_.sendDirect(peer_, failed->text);
+        std::string why = mesh_.sendDirect(nodeKey_, failed->text);
         say(why.empty() ? "Sent again" : why);
         return true;
     }
@@ -231,7 +231,7 @@ bool MeshApp::onMessagesKey(const KeyEvent& e) {
         case Key::Select: {
             std::string text = compose_.text();
             if (text.empty()) break;
-            std::string why = direct_ ? mesh_.sendDirect(peer_, text) : mesh_.sendChannel(channel_, text);
+            std::string why = direct_ ? mesh_.sendDirect(nodeKey_, text) : mesh_.sendChannel(channel_, text);
             if (!why.empty()) return say(why), true;
             compose_.setText("");
             scroll_ = 0;
@@ -284,7 +284,7 @@ void MeshApp::help(std::vector<KeyHelp>& out) const {
         case View::Channels: keys::add(out, keys::kMesh); break;
         case View::Password: keys::add(out, keys::kMeshPassword); break;
         case View::Messages:
-            if (direct_ && isRoom(peer_)) keys::add(out, keys::kMeshRoom);
+            if (direct_ && isRoom(nodeKey_)) keys::add(out, keys::kMeshRoom);
             else if (direct_) keys::add(out, keys::kMeshDirect);
             else keys::add(out, keys::kMeshChannel);
             break;
@@ -296,7 +296,7 @@ void MeshApp::help(std::vector<KeyHelp>& out) const {
 
 const char* MeshApp::helpTitle() const {
     switch (view_) {
-        case View::Messages: return !direct_ ? "Mesh: a channel" : isRoom(peer_) ? "Mesh: a room" : "Mesh: a private conversation";
+        case View::Messages: return !direct_ ? "Mesh: a channel" : isRoom(nodeKey_) ? "Mesh: a room" : "Mesh: a private conversation";
         case View::Password: return "Mesh: a room's password";
         case View::Nodes: return "Mesh: the nodes";
         case View::Node: return "Mesh: a node";
@@ -376,7 +376,7 @@ void MeshApp::draw(Canvas& c) {
 
 void MeshApp::drawChannels(Canvas& c) {
     const auto& area = theme::kContent;
-    drawHeader(c, "Channels  (Tab: nodes)");
+    drawHeader(c, "Channels");  // Tab, to the nodes: Fn+h lists it (U1, Q199)
     std::vector<mesh::ChannelSpec> list = mesh_.channels();
     const auto& threads = mesh_.direct().threads();
     int n = static_cast<int>(list.size()), total = listedCount();
@@ -401,21 +401,21 @@ void MeshApp::drawMessages(Canvas& c) {
     const std::deque<mesh::ChannelMessage>* messages = nullptr;
     std::string title;
     if (direct_) {
-        const mesh::DirectHistory::Thread* t = mesh_.direct().find(peer_);
+        const mesh::DirectHistory::Thread* t = mesh_.direct().find(nodeKey_);
         if (t) messages = &t->messages;
         title = "@ " + (t && !t->name.empty() ? t->name : std::string("a private conversation"));
         if (!t) {  // a node opened from its page: its name from the node list
             for (const mesh::NodeRecord& n : mesh_.nodes())
-                if (std::equal(n.key, n.key + 32, peer_)) title = "@ " + n.name;
+                if (n.key == nodeKey_) title = "@ " + n.name;
         }
     } else {
         std::vector<mesh::ChannelSpec> list = mesh_.channels();
         title = channel_ < static_cast<int>(list.size()) ? list[channel_].name : "?";
         if (channel_ < static_cast<int>(mesh_.history().channels())) messages = &mesh_.history().of(channel_);
     }
-    bool room = direct_ && isRoom(peer_);
+    bool room = direct_ && isRoom(nodeKey_);
     if (room) {  // whether it let us in (Q339)
-        switch (mesh_.roomState(peer_)) {
+        switch (mesh_.roomState(nodeKey_)) {
             case MeshService::RoomState::In: title += "  (in)"; break;
             case MeshService::RoomState::LoggingIn: title += "  (logging in)"; break;
             case MeshService::RoomState::Refused: title += "  (refused: ctrl+l)"; break;
@@ -454,7 +454,7 @@ void MeshApp::drawNodes(Canvas& c) {
     const auto& area = theme::kContent;
     nodeList_ = mesh_.nodes();
     char title[40];
-    std::snprintf(title, sizeof title, "%u nodes  (Tab: channels)", (unsigned)nodeList_.size());
+    std::snprintf(title, sizeof title, "%u nodes", (unsigned)nodeList_.size());
     drawHeader(c, title);
     nodes_.setCount(static_cast<int>(nodeList_.size()));
     if (nodeList_.empty()) {
@@ -478,7 +478,7 @@ void MeshApp::drawNode(Canvas& c) {
     const auto& area = theme::kContent;
     // The latest of it, if it was heard again while open.
     for (const mesh::NodeRecord& n : mesh_.nodes())
-        if (std::equal(n.key, n.key + 32, node_.key)) node_ = n;
+        if (n.key == node_.key) node_ = n;
     std::vector<std::string> lines =
         mesh::nodeDetails(node_, clock_.utcNow(), here(), settings_.getBool(Setting::CoordinatesDms));
     nodeTop_ = std::min(nodeTop_, std::max(0, static_cast<int>(lines.size()) - 8));

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <new>
-#include <cstdlib>
 #include <cstring>
 
 #include "mesh_channels.h"
@@ -20,11 +19,6 @@ namespace roro {
 using companion::Err;
 
 namespace {
-
-void fromHex(const std::string& hex, uint8_t* out, size_t len) {
-    std::memset(out, 0, len);
-    for (size_t i = 0; i < len && 2 * i + 1 < hex.size(); i++) out[i] = static_cast<uint8_t>(std::strtoul(hex.substr(2 * i, 2).c_str(), nullptr, 16));
-}
 
 std::string toHex(const uint8_t* data, size_t len) {
     static const char* digits = "0123456789abcdef";
@@ -154,7 +148,7 @@ void CompanionService::send(const uint8_t* frame, size_t len) {
 companion::Self CompanionService::self() {
     companion::Self s;
     s.name = settings_.getString(Setting::LongName);
-    fromHex(mesh_.publicKey(), s.key, sizeof s.key);
+    meshcore::PublicKey::fromHex(mesh_.publicKey(), s.key);  // zeros until the key is made (Mesh first Sending)
     double lat = 0, lon = 0;
     const gnss::GnssState& g = gnss_.state();
     bool known = gnss_.on() && g.positionValid && g.fix != gnss::FixType::None;
@@ -179,7 +173,7 @@ companion::About CompanionService::about() {
 // A node as the app's contact record.
 companion::Contact CompanionService::contactOf(const mesh::NodeRecord& n) const {
     companion::Contact c;
-    std::memcpy(c.key, n.key, 32);
+    c.key = n.key;
     c.name = n.name;
     c.type = n.type;
     c.advertTimestamp = n.advertTimestamp;
@@ -207,20 +201,20 @@ bool CompanionService::contactAt(size_t slot, companion::Contact& out) {
     return true;
 }
 
-bool CompanionService::contactByKey(const uint8_t key[32], companion::Contact& out) {
+bool CompanionService::contactByKey(const meshcore::PublicKey& key, companion::Contact& out) {
     mesh::NodeRecord n;
-    if (!mesh_.node(key, 32, n)) return false;
+    if (!mesh_.node(key, n)) return false;
     out = contactOf(n);
     return true;
 }
 
-Err CompanionService::setFavourite(const uint8_t key[32], bool on) {
+Err CompanionService::setFavourite(const meshcore::PublicKey& key, bool on) {
     return mesh_.setFavourite(key, on) ? Err::None : Err::NotFound;
 }
 
-Err CompanionService::removeContact(const uint8_t key[32]) { return mesh_.forget(key) ? Err::None : Err::NotFound; }
+Err CompanionService::removeContact(const meshcore::PublicKey& key) { return mesh_.forget(key) ? Err::None : Err::NotFound; }
 
-Err CompanionService::resetPath(const uint8_t key[32]) { return mesh_.forgetRoute(key) ? Err::None : Err::NotFound; }
+Err CompanionService::resetPath(const meshcore::PublicKey& key) { return mesh_.forgetRoute(key) ? Err::None : Err::NotFound; }
 
 bool CompanionService::advertPath(const uint8_t prefix[7], companion::AdvertPath& out) {
     mesh::AdvertRoute r;
@@ -357,9 +351,9 @@ void CompanionService::meshLogin(const mesh::LoginResult& result) {
 
 // Rooms (Q339): the app's password is tried, and kept if the room says yes (Q341). Logged in or not is
 // the Mesh Service's, since the mesh started; logging out only forgets that (the room keeps its list).
-Err CompanionService::login(const uint8_t key[32], const std::string& password, companion::Sending& out) {
+Err CompanionService::login(const meshcore::PublicKey& key, const std::string& password, companion::Sending& out) {
     mesh::NodeRecord room;
-    if (!mesh_.node(key, 32, room)) return Err::NotFound;
+    if (!mesh_.node(key, room)) return Err::NotFound;
     std::string why = mesh_.login(key, password);
     if (!why.empty()) {
         console.printf("bluetooth: the app's login not sent: %s\n", why.c_str());
@@ -371,13 +365,13 @@ Err CompanionService::login(const uint8_t key[32], const std::string& password, 
     return Err::None;
 }
 
-bool CompanionService::loggedIn(const uint8_t key[32]) { return mesh_.roomState(key) == MeshService::RoomState::In; }
+bool CompanionService::loggedIn(const meshcore::PublicKey& key) { return mesh_.roomState(key) == MeshService::RoomState::In; }
 
-void CompanionService::logout(const uint8_t key[32]) { mesh_.logout(key); }
+void CompanionService::logout(const meshcore::PublicKey& key) { mesh_.logout(key); }
 
 void CompanionService::meshDirectMessage(const mesh::DirectMessage& m) {
     companion::Received r;
-    std::memcpy(r.senderPrefix, m.peer, 6);
+    std::memcpy(r.senderPrefix, m.node.data(), sizeof r.senderPrefix);
     r.pathLen = m.direct ? companion::kPathUnknown : m.hops;
     r.timestamp = m.senderTimestamp;
     r.snr = m.snr;
@@ -389,7 +383,7 @@ void CompanionService::meshDirectMessage(const mesh::DirectMessage& m) {
 
 void CompanionService::meshNode(const mesh::NodeRecord& node) { session_->companion.advertHeard(node.key); }
 
-void CompanionService::meshPathUpdated(const uint8_t key[32]) { session_->companion.pathUpdated(key); }
+void CompanionService::meshPathUpdated(const meshcore::PublicKey& key) { session_->companion.pathUpdated(key); }
 
 void CompanionService::meshSendUpdate(const mesh::SendUpdate& update) {
     // Delivered, or failed (after 3 tries, or the mesh stopped): the id is let go either way, as the

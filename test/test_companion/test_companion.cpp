@@ -33,8 +33,8 @@ Bytes hex(const char* s) {
     return out;
 }
 
-void keyOf(uint8_t key[32], uint8_t seed) {
-    for (int i = 0; i < 32; ++i) key[i] = static_cast<uint8_t>(seed + i);
+void keyOf(PublicKey& key, uint8_t seed) {
+    for (int i = 0; i < 32; ++i) key.bytes[i] = static_cast<uint8_t>(seed + i);
 }
 
 struct FakeDevice : Device {
@@ -71,52 +71,52 @@ struct FakeDevice : Device {
         out = nodes[i];
         return true;
     }
-    bool contactByKey(const uint8_t key[32], Contact& out) override {
+    bool contactByKey(const PublicKey& key, Contact& out) override {
         for (auto& n : nodes)
-            if (memcmp(n.key, key, 32) == 0) return out = n, true;
+            if (n.key == key) return out = n, true;
         return false;
     }
-    Err setFavourite(const uint8_t key[32], bool on) override {
+    Err setFavourite(const PublicKey& key, bool on) override {
         for (auto& n : nodes)
-            if (memcmp(n.key, key, 32) == 0) return n.flags = on ? 1 : 0, Err::None;
+            if (n.key == key) return n.flags = on ? 1 : 0, Err::None;
         return Err::NotFound;
     }
     std::vector<std::string> logins;  // the passwords given
-    std::vector<std::vector<uint8_t>> in;  // rooms logged in to
-    Err login(const uint8_t key[32], const std::string& password, Sending& out) override {
+    std::vector<PublicKey> in;  // rooms logged in to
+    Err login(const PublicKey& key, const std::string& password, Sending& out) override {
         for (auto& n : nodes)
-            if (memcmp(n.key, key, 32) == 0) {
+            if (n.key == key) {
                 logins.push_back(password);
                 out.flood = true;
                 out.timeoutMs = 9000;
-                in.emplace_back(key, key + 32);
+                in.push_back(key);
                 return Err::None;
             }
         return Err::NotFound;
     }
-    bool loggedIn(const uint8_t key[32]) override {
+    bool loggedIn(const PublicKey& key) override {
         for (auto& k : in)
-            if (memcmp(k.data(), key, 32) == 0) return true;
+            if (k == key) return true;
         return false;
     }
-    void logout(const uint8_t key[32]) override {
+    void logout(const PublicKey& key) override {
         for (auto it = in.begin(); it != in.end(); ++it)
-            if (memcmp(it->data(), key, 32) == 0) return (void)in.erase(it);
+            if (*it == key) return (void)in.erase(it);
     }
     std::vector<std::pair<Contact, AdvertPath>> advertPaths;  // by the node's key
     bool advertPath(const uint8_t prefix[7], AdvertPath& out) override {
         for (auto& p : advertPaths)
-            if (memcmp(p.first.key, prefix, 7) == 0) return out = p.second, true;
+            if (p.first.key.startsWith(prefix, 7)) return out = p.second, true;
         return false;
     }
-    Err removeContact(const uint8_t key[32]) override {
+    Err removeContact(const PublicKey& key) override {
         for (auto it = nodes.begin(); it != nodes.end(); ++it)
-            if (memcmp(it->key, key, 32) == 0) return nodes.erase(it), Err::None;
+            if (it->key == key) return nodes.erase(it), Err::None;
         return Err::NotFound;
     }
-    Err resetPath(const uint8_t key[32]) override {
+    Err resetPath(const PublicKey& key) override {
         for (auto& n : nodes)
-            if (memcmp(n.key, key, 32) == 0) return n.pathLen = kPathUnknown, Err::None;
+            if (n.key == key) return n.pathLen = kPathUnknown, Err::None;
         return Err::NotFound;
     }
     ChannelSlot channel(size_t i) override { return slots[i]; }
@@ -128,7 +128,7 @@ struct FakeDevice : Device {
     Err sendDirect(const uint8_t prefix[6], uint32_t, const std::string& text, Sending& out) override {
         if (sendErr != Err::None) return sendErr;
         for (auto& n : nodes)
-            if (memcmp(n.key, prefix, 6) == 0) {
+            if (n.key.startsWith(prefix, 6)) {
                 directs.push_back(text);
                 out.id = nextId++;
                 out.flood = n.pathLen == kPathUnknown;
@@ -184,7 +184,7 @@ Contact alice() {
     // The reference's worked example: key abcdef0123456789 x4, chat, favourite, a 2-hop path 5a 7c.
     Contact c;
     Bytes k = hex("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789");
-    memcpy(c.key, k.data(), 32);
+    c.key = PublicKey::fromBytes(k.data());
     c.type = 1;
     c.flags = 1;
     c.pathLen = 2;
@@ -262,7 +262,7 @@ void test_app_start_answers_self_info() {
     TEST_ASSERT_EQUAL_HEX8(kSelfInfo, s[0]);
     TEST_ASSERT_EQUAL_UINT8(1, s[1]);
     TEST_ASSERT_EQUAL_UINT8(22, s[2]);
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(r.dev.me.key, &s[4], 32);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(r.dev.me.key.data(), &s[4], 32);
     assertFrame(hex("50 64 e9 02  50 24 dc ff"), Bytes(s.begin() + 36, s.begin() + 44));
     TEST_ASSERT_EQUAL_UINT8(1, s[45]);  // sharing its position
     TEST_ASSERT_EQUAL_UINT8(0, s[47]);  // every node heard is a contact (Q326)
@@ -309,11 +309,11 @@ void test_get_contact_by_key_answers_one_contact_record() {
     r.dev.nodes.push_back(alice());
     Contact a = alice();
     Bytes ask = {kGetContactByKey};
-    ask.insert(ask.end(), a.key, a.key + 32);
+    ask.insert(ask.end(), a.key.data(), a.key.data() + 32);
     Bytes got = r.ask(ask);
     TEST_ASSERT_EQUAL_UINT32(148, got.size());  // the same record GET_CONTACTS streams
     TEST_ASSERT_EQUAL_HEX8(kContact, got[0]);
-    TEST_ASSERT_EQUAL_MEMORY(a.key, got.data() + 1, 32);
+    TEST_ASSERT_EQUAL_MEMORY(a.key.data(), got.data() + 1, 32);
     TEST_ASSERT_EQUAL_STRING("Alice", reinterpret_cast<const char*>(got.data() + 100));
     TEST_ASSERT_FALSE(r.c.streaming());  // one reply, no list
     ask[5] ^= 1;
@@ -327,7 +327,7 @@ void test_add_update_contact_takes_only_the_favourite_flag() {  // Q336
     a.flags = 0;
     r.dev.nodes.push_back(a);
     Bytes rec = {kAddUpdateContact};  // the app sends the contact record back, the flag changed
-    rec.insert(rec.end(), a.key, a.key + 32);
+    rec.insert(rec.end(), a.key.data(), a.key.data() + 32);
     rec.push_back(a.type);
     rec.push_back(1);  // favourite
     rec.push_back(a.pathLen);
@@ -357,7 +357,7 @@ void test_get_advert_path_answers_when_and_the_path() {
     r.dev.advertPaths.push_back({alice(), p});
     Contact a = alice();
     Bytes ask = {kGetAdvertPath, 0};
-    ask.insert(ask.end(), a.key, a.key + 32);
+    ask.insert(ask.end(), a.key.data(), a.key.data() + 32);
     assertFrame(hex("16 24 3f 15 69 42 a1 a2 b1 b2"), r.ask(ask));
     ask[2 + 6] ^= 1;  // the 7th byte: another node
     assertFrame(hex("01 02"), r.ask(ask));
@@ -369,7 +369,7 @@ void test_contacts_since_sends_only_newer_ones_and_counts_all() {
     Rig r;
     Contact old = alice();
     old.lastmod = 100;
-    old.key[0] = 1;
+    old.key.bytes[0] = 1;
     r.dev.nodes.push_back(old);
     r.dev.nodes.push_back(alice());
     assertFrame(hex("02 02 00 00 00"), r.ask(hex("04 64 00 00 00")));  // since 100: strictly newer
@@ -398,7 +398,7 @@ void test_contacts_are_read_a_place_at_a_time() {
     TEST_ASSERT_TRUE(r.c.poll());
     TEST_ASSERT_EQUAL_HEX8(kContact, r.sink.last()[0]);
     Contact b = alice();
-    b.key[0] = 0x55;
+    b.key.bytes[0] = 0x55;
     b.lastmod = 300;
     r.dev.nodes.push_back(b);  // heard now, in a place not yet read
     TEST_ASSERT_TRUE(r.c.poll());
@@ -431,7 +431,7 @@ void test_remove_contact_and_reset_path() {
     Rig r;
     r.dev.nodes.push_back(alice());
     Contact a = alice();
-    Bytes key(a.key, a.key + 32);
+    Bytes key(a.key.data(), a.key.data() + 32);
     Bytes reset = hex("0d");
     reset.insert(reset.end(), key.begin(), key.end());
     assertFrame(hex("00"), r.ask(reset));
@@ -530,7 +530,7 @@ void test_a_failed_message_lets_its_id_go() {
 }
 
 void test_the_ack_code_is_upstreams() {
-    uint8_t key[32];
+    PublicKey key;
     keyOf(key, 0x40);
     const char* text = "hello mesh";
     uint8_t temp[5 + 16];
@@ -539,7 +539,7 @@ void test_the_ack_code_is_upstreams() {
     temp[4] = 2;
     memcpy(temp + 5, text, strlen(text));
     uint32_t expected;
-    mesh::Utils::sha256(reinterpret_cast<uint8_t*>(&expected), 4, temp, 5 + strlen(text), key, 32);
+    mesh::Utils::sha256(reinterpret_cast<uint8_t*>(&expected), 4, temp, 5 + strlen(text), key.data(), 32);
     TEST_ASSERT_EQUAL_HEX32(expected, Companion::ackCode(ts, 2, text, key));
     TEST_ASSERT_EQUAL_HEX32(Companion::ackCode(ts, 2, text, key), Companion::ackCode(ts, 6, text, key));  // attempt & 3
 }
@@ -611,26 +611,26 @@ void test_rooms_login_and_posts() {  // M6, Q339
     room.type = 3;
     r.dev.nodes.push_back(room);
     Bytes ask = {kSendLogin};
-    ask.insert(ask.end(), room.key, room.key + 32);
+    ask.insert(ask.end(), room.key.data(), room.key.data() + 32);
     for (char ch : std::string("hunter2")) ask.push_back(static_cast<uint8_t>(ch));
     assertFrame(hex("06 01 ab cd ef 01 28 23 00 00"), r.ask(ask));  // SENT, flood, the key's 4 bytes, 9 s
     TEST_ASSERT_EQUAL_STRING("hunter2", r.dev.logins[0].c_str());
     Bytes has = {kHasConnection};
-    has.insert(has.end(), room.key, room.key + 32);
+    has.insert(has.end(), room.key.data(), room.key.data() + 32);
     assertFrame(hex("00"), r.ask(has));
     r.c.loginResult(room.key, true, 1);
     assertFrame(hex("85 01 ab cd ef 01 23 45"), r.sink.last());
     r.c.loginResult(room.key, false, 1);
     assertFrame(hex("86 00 ab cd ef 01 23 45"), r.sink.last());
     Bytes out = {kLogout};
-    out.insert(out.end(), room.key, room.key + 32);
+    out.insert(out.end(), room.key.data(), room.key.data() + 32);
     assertFrame(hex("00"), r.ask(out));
     assertFrame(hex("01 02"), r.ask(has));  // not logged in any more
     assertFrame(hex("01 01"), r.ask(hex("1a 00")));  // too short for a key
 
     r.ask(hex("16 03"));
     Received post;
-    memcpy(post.senderPrefix, room.key, 6);
+    memcpy(post.senderPrefix, room.key.data(), 6);
     post.pathLen = 0xff;
     post.timestamp = 1763000200;
     post.roomPost = true;
@@ -697,7 +697,7 @@ void test_time_battery_and_adverts() {
 
 void test_pushes_go_only_to_a_connected_app() {
     Rig r;
-    uint8_t key[32];
+    PublicKey key;
     keyOf(key, 9);
     r.sink.out.clear();
     r.c.advertHeard(key);

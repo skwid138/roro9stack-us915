@@ -1,6 +1,5 @@
 #include "mesh_rooms.h"
 
-#include <cstdio>
 #include <vector>
 
 namespace roro::mesh {
@@ -34,13 +33,9 @@ RoomPasswords::RoomPasswords(const std::string& text) {
     text_ = join(kept);
 }
 
-std::string RoomPasswords::prefix(const uint8_t key[32]) {
-    char hex[17];
-    for (int i = 0; i < 8; i++) std::snprintf(hex + 2 * i, 3, "%02x", key[i]);
-    return std::string(hex, 16);
-}
+std::string RoomPasswords::prefix(const PublicKey& key) { return key.hex(8); }
 
-bool RoomPasswords::find(const uint8_t key[32], std::string& password) const {
+bool RoomPasswords::find(const PublicKey& key, std::string& password) const {
     std::string p = prefix(key);
     for (const std::string& l : lines(text_))
         if (l.compare(0, 16, p) == 0) {
@@ -50,12 +45,12 @@ bool RoomPasswords::find(const uint8_t key[32], std::string& password) const {
     return false;
 }
 
-bool RoomPasswords::has(const uint8_t key[32]) const {
+bool RoomPasswords::has(const PublicKey& key) const {
     std::string unused;
     return find(key, unused);
 }
 
-bool RoomPasswords::set(const uint8_t key[32], const std::string& password) {
+bool RoomPasswords::set(const PublicKey& key, const std::string& password) {
     if (password.empty() || password.size() > kMaxPassword || password.find('\n') != std::string::npos) return false;
     std::string p = prefix(key);
     std::vector<std::string> all;
@@ -67,7 +62,7 @@ bool RoomPasswords::set(const uint8_t key[32], const std::string& password) {
     return true;
 }
 
-void RoomPasswords::forget(const uint8_t key[32]) {
+void RoomPasswords::forget(const PublicKey& key) {
     std::string p = prefix(key);
     std::vector<std::string> all;
     for (const std::string& l : lines(text_))

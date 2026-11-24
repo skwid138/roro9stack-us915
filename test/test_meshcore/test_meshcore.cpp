@@ -6,6 +6,7 @@
 
 #include "aes128.h"
 #include "meshcore_channel.h"
+#include "meshcore_key.h"
 #include "meshcore_packet.h"
 #include "packet_view.h"
 #include "scan_presets.h"
@@ -282,6 +283,43 @@ void test_scan_presets() {
     TEST_ASSERT_FALSE(lora::findScanPreset("MeshCor", p));
 }
 
+// A Node's public key (the review of 2026-11-24, S7): the same 32 bytes in and out, compared whole, and
+// in hex as the card's files and the console write it.
+void test_public_key() {
+    uint8_t raw[32];
+    for (int i = 0; i < 32; ++i) raw[i] = static_cast<uint8_t>(0xa0 + i);
+    PublicKey k = PublicKey::fromBytes(raw);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(raw, k.data(), 32);
+    TEST_ASSERT_EQUAL_HEX8(0xa3, k[3]);
+    TEST_ASSERT_EQUAL_STRING("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf", k.hex().c_str());
+    TEST_ASSERT_EQUAL_STRING("a0a1a2a3", k.hex(4).c_str());
+    TEST_ASSERT_EQUAL_STRING(k.hex().c_str(), k.hex(40).c_str());  // never past its 32 bytes
+    TEST_ASSERT_EQUAL_STRING(std::string(64, '0').c_str(), PublicKey{}.hex().c_str());
+
+    PublicKey back;
+    TEST_ASSERT_TRUE(PublicKey::fromHex(k.hex(), back));
+    TEST_ASSERT_TRUE(back == k);
+    TEST_ASSERT_TRUE(PublicKey::fromHex("A0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF", back));
+    TEST_ASSERT_TRUE(back == k);
+    PublicKey kept = k;  // anything else: refused, and left as it was
+    TEST_ASSERT_FALSE(PublicKey::fromHex(k.hex(31), kept));
+    TEST_ASSERT_FALSE(PublicKey::fromHex(k.hex() + "00", kept));
+    std::string bad = "00" + k.hex(31);
+    bad[10] = 'g';
+    TEST_ASSERT_FALSE(PublicKey::fromHex(bad, kept));
+    TEST_ASSERT_TRUE(kept == k);
+
+    PublicKey other = k;
+    other.bytes[31] ^= 1;
+    TEST_ASSERT_FALSE(other == k);
+    TEST_ASSERT_TRUE(other != k);
+    TEST_ASSERT_TRUE(other.startsWith(raw, 31));
+    TEST_ASSERT_FALSE(other.startsWith(raw, 32));
+    TEST_ASSERT_TRUE(k.startsWith(raw, 32));
+    TEST_ASSERT_TRUE(k.startsWith(raw, 0));
+    TEST_ASSERT_FALSE(k.startsWith(raw, 33));  // longer than a key
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_header_route_type_and_path);
@@ -296,5 +334,6 @@ int main() {
     RUN_TEST(test_public_channel_message);
     RUN_TEST(test_public_channel_message_shown);
     RUN_TEST(test_scan_presets);
+    RUN_TEST(test_public_key);
     return UNITY_END();
 }

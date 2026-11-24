@@ -30,7 +30,7 @@ class MeshObserver {
     virtual void meshChannelMessage(const mesh::ChannelMessage& message) { (void)message; }
     virtual void meshDirectMessage(const mesh::DirectMessage& message) { (void)message; }
     virtual void meshNode(const mesh::NodeRecord& node) { (void)node; }
-    virtual void meshPathUpdated(const uint8_t key[32]) { (void)key; }
+    virtual void meshPathUpdated(const meshcore::PublicKey& key) { (void)key; }
     virtual void meshSendUpdate(const mesh::SendUpdate& update) { (void)update; }
     virtual void meshLogin(const mesh::LoginResult& result) { (void)result; }  // M6, Q339
 };
@@ -71,7 +71,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     const mesh::MessageHistory& history() const { return conversations_.history(); }
     std::vector<mesh::ChannelSpec> channels() const;
     std::vector<mesh::NodeRecord> nodes() const;  // most recently heard first: a copy, for the App and the console
-    // One node, without copying the list: by key prefix (`len` bytes), or by its place (MeshNode::nodeAt).
+    // One node, without copying the list: by its key, by key prefix (`len` bytes), or by its place (MeshNode::nodeAt).
+    bool node(const meshcore::PublicKey& key, mesh::NodeRecord& out) const { return node_ && node_->node(key, out); }
     bool node(const uint8_t* prefix, size_t len, mesh::NodeRecord& out) const {
         return node_ && node_->nodeByPrefix(prefix, len, out);
     }
@@ -85,29 +86,29 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     // messages raise no Notification.
     int unread(size_t channel) const { return conversations_.unread(channel); }
     const mesh::DirectHistory& direct() const { return conversations_.direct(); }
-    void viewingDirect(const uint8_t* peer);  // a conversation open in the App, or nullptr
+    void viewingDirect(const meshcore::PublicKey* node);  // a conversation open in the App, or nullptr
 
     // Sending (M5, Q310, Q311): "" when it is on its way, otherwise why not. Only while Mesh is
     // Sending and the time is known. Its state follows in the history.
     std::string sendChannel(size_t channel, const std::string& text);
     // `id`, when given, is the message's in the updates that follow (MeshObserver::meshSendUpdate).
-    std::string sendDirect(const uint8_t peer[32], const std::string& text, uint32_t* id = nullptr);
+    std::string sendDirect(const meshcore::PublicKey& node, const std::string& text, uint32_t* id = nullptr);
     // What the companion app may ask of the node list (M6, Q326).
-    bool route(const uint8_t key[32], mesh::Route& out) const;
+    bool route(const meshcore::PublicKey& key, mesh::Route& out) const;
     bool advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const;
-    bool setFavourite(const uint8_t key[32], bool on) { return node_ && node_->setFavourite(key, on); }
-    bool forget(const uint8_t key[32]);  // until its next advert
-    bool forgetRoute(const uint8_t key[32]);  // the next message to it floods
+    bool setFavourite(const meshcore::PublicKey& key, bool on) { return node_ && node_->setFavourite(key, on); }
+    bool forget(const meshcore::PublicKey& key);  // until its next advert
+    bool forgetRoute(const meshcore::PublicKey& key);  // the next message to it floods
 
     // Rooms, as a client (M6, Q339–Q342). A room's posts come as private messages from it, "author: text".
     enum class RoomState : uint8_t { Out, LoggingIn, In, Refused };
-    RoomState roomState(const uint8_t key[32]) const;  // since the mesh started
-    bool roomPasswordKept(const uint8_t key[32]) const;
+    RoomState roomState(const meshcore::PublicKey& key) const;  // since the mesh started
+    bool roomPasswordKept(const meshcore::PublicKey& key) const;
     // Logs in with `password`, or with the one kept for the room when it's empty: "" when it's on its way,
     // otherwise why not. A yes keeps the password (Q341).
-    std::string login(const uint8_t key[32], const std::string& password = "");
-    void forgetRoomPassword(const uint8_t key[32]);
-    void logout(const uint8_t key[32]);  // forgotten here as logged in; the room keeps its own list
+    std::string login(const meshcore::PublicKey& key, const std::string& password = "");
+    void forgetRoomPassword(const meshcore::PublicKey& key);
+    void logout(const meshcore::PublicKey& key);  // forgotten here as logged in; the room keeps its own list
     void setObserver(MeshObserver* observer) { observer_ = observer; }
     int totalUnread() const { return conversations_.totalUnread(); }
     void viewing(int channel);  // -1: none
@@ -135,11 +136,12 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     void onChannelMessage(const mesh::ChannelMessage& message) override;
     void onDirectMessage(const mesh::DirectMessage& message) override;
     void onSendUpdate(const mesh::SendUpdate& update) override;
-    void onPathUpdated(const uint8_t key[32]) override;
+    void onPathUpdated(const meshcore::PublicKey& key) override;
     void onLogin(const mesh::LoginResult& result) override;
-    bool keepsPassword(const uint8_t key[32]) override;
+    bool keepsPassword(const meshcore::PublicKey& key) override;
     // mesh::CardSink: a conversation's line, to the card
     void append(const std::string& path, const std::string& line) override { storage_.appendLine(path, line); }
+    std::string nameOf(const meshcore::PublicKey& key) const;  // the Node's name from the node list, "" when it isn't on it
     std::string authorName(const uint8_t prefix[4]) const;  // a room post's author: from the node list, or hex
     std::string sendable() const;  // "" when a message or an advert can go now, otherwise why not
     void notify(const std::string& text);
@@ -181,7 +183,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     uint32_t nodesSaved_ = 0;
     bool echo_ = false;
     struct KeptSince {  // a room on the card not among the nodes: its "since", for its next advert (Q342)
-        uint8_t key[32];
+        meshcore::PublicKey key;
         uint32_t since;
     };
     // What one start's read-back found. The storage task fills one of its own and hands it over whole by
@@ -207,12 +209,12 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     bool keyed_ = false;  // the node runs with the device's own key
     MeshObserver* observer_ = nullptr;
     struct Room {
-        uint8_t key[32];
+        meshcore::PublicKey key;
         RoomState state;
         std::string password;  // the one a login is trying, until it's answered
     };
     std::vector<Room> rooms_;  // those logged in to, or tried, since the mesh started
-    Room* roomOf(const uint8_t key[32]);
+    Room* roomOf(const meshcore::PublicKey& key);
 };
 
 }  // namespace roro
