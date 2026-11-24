@@ -14,3 +14,7 @@ dependencies:
   m5stack/m5unified:
     version: "0.3.0"
     override_path: "../third_party/m5stack__m5unified"
+  # The Player's decoders: MP3 (OpenCore's fixed-point decoder, about 23 KB) and FLAC (its block buffer
+  # 16-64 KB, from the file), both Apache-2.0, built from source.
+  esphome/micro-mp3: "0.4.0"
+  esphome/micro-flac: "0.3.2"
