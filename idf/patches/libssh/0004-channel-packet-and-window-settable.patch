@@ -1,0 +1,28 @@
+CHANNEL_MAX_PACKET and WINDOW_DEFAULT can be set by the build, as LibSSH-ESP32 allowed (4 KB and 8000 there):
+idf/components/libssh sets 4 KB packets and an 8 KB window. In 32 KB packets an SCP download ran out of memory
+and restarted the device (2026-11-23); with upstream's window, 64 packets (256 KB), a 200 KB download took the
+heap to 13 KB, its largest block to 7 KB (2026-11-24).
+
+diff --git a/src/channels.c b/src/channels.c
+index aca8b00..abeb3c4 100644
+--- a/src/channels.c
++++ b/src/channels.c
+@@ -57,14 +57,18 @@
+  * uncompressed payload length of 32768 bytes or less and a total packet
+  * size of 35000 bytes or less.
+  */
++#ifndef CHANNEL_MAX_PACKET  /* set by the build: 4 KB on a device with little memory */
+ #define CHANNEL_MAX_PACKET 32768
++#endif
+ 
+ /*
+  * WINDOW_DEFAULT matches the default OpenSSH session window size.
+  * This controls how much data the peer can send before needing to receive
+  * a round-trip SSH2_MSG_CHANNEL_WINDOW_ADJUST message that increases the window.
+  */
++#ifndef WINDOW_DEFAULT  /* set by the build: what may arrive before it is read, on a device with little memory */
+ #define WINDOW_DEFAULT (64*CHANNEL_MAX_PACKET)
++#endif
+ 
+ /**
+  * @defgroup libssh_channel The SSH channel functions

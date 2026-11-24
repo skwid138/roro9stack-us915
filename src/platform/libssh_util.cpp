@@ -1,7 +1,5 @@
 #include "platform/libssh_util.h"
 
-#include <libssh_esp32.h>
-
 namespace roro::sshutil {
 
 std::string fingerprintOf(ssh_session s) {
@@ -22,7 +20,7 @@ std::string fingerprintOf(ssh_session s) {
 
 void startLibrary() {
     static bool started = false;
-    if (!started) libssh_begin();
+    if (!started) ssh_init();  // libssh 0.12: no constructor in this build (idf/components/libssh)
     started = true;
 }
 
