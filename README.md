@@ -17,9 +17,10 @@ What it does today:
 - **Shell:** the firmware's commands on the device itself, with completion, including `ping`, `nslookup`, `port`, `traceroute`, `tls` and `ifconfig`.
 - **System:** load, tasks, memory, network, battery, live.
 - **SSH:** a terminal on another machine, with a password or the device's own key.
+- **Player:** WAV, MP3 and FLAC from the card, a folder at a time, with tags, shuffle and repeat; it plays on with the App left and the screen off.
 - **Games:** Pong, Snake, Tetris, Minesweeper, 2048 and Asteroids.
 - **VPN:** a WireGuard tunnel.
-- **Everywhere:** Fn+h lists the keys of the screen you are on; Fn+p takes a screenshot.
+- **Everywhere:** Fn+h lists the keys of the screen you are on; Fn+p takes a screenshot; Fn+- and Fn+= set the Volume; Fn+space pauses and plays the Player.
 - **Updates:** signed, from the project's server, the card or a PC, with a rollback if the new firmware fails.
 - **Debug Console:** the device's console over Wi-Fi, off until switched on.
 
@@ -177,6 +178,10 @@ Enter on a file opens it by type; Tab switches to the same file as a hex dump or
 
 At the top of the card the last row, **Maintenance** (also `m`), holds the card's usage, Storage Clean-up and "Erase SD card", behind a warning: those delete for good. It replaces Settings > Storage.
 
+## Player
+
+The Player App and the Player Service (PR #186) play **Sound Files** from the card: WAV (PCM, 8 or 16 bits), MP3 (micro-mp3) and FLAC up to 24 bits (micro-flac), mono or stereo, up to 48 kHz, mixed down to the one speaker. The App lists `/music` and its folders, with each file's title from its tags (ID3, Vorbis comments, WAV INFO) and its length, read on the storage task; Enter plays the file and the rest of the folder, shuffled or repeated if asked. Now Playing shows the title, artist, a progress bar and the place in the folder; `,` and `/` move 10 s, `;` and `.` go to the previous and the next file. Playing goes on when the App is left and with the screen off (`PLAY`/`PAUS` in the Status Bar), Fn+space pauses from anywhere, and the last file and place are kept across restarts. The Player runs in its own task and reads the card as storage jobs; a file is admitted only when its memory fits (about 42 KB for a WAV, 65 for an MP3, 87 to 99 for a FLAC), and refused with what to close otherwise. Paused for 10 minutes, it stops to give that memory back.
+
 ## Notes
 
 The Notes App (docs/milestones/F1.md) keeps plain text notes in `/notes` on the SD card. The list shows each note's first line and its date, newest first; `s` switches to by file name. `n` starts a note, Enter opens one, `r` renames its file, `d` deletes it after asking.
@@ -207,7 +212,7 @@ A WireGuard tunnel (docs/milestones/N1.md), over whatever Wi-Fi the device is on
 
 ## Shell
 
-The Shell App (docs/milestones/S1.md) runs the commands below on the device's own screen and keyboard: no PC, no cable, no Wi-Fi. **It shows the replies to its own commands and nothing else**: the console knows who each line is printed for, so a listing read by another task a moment later is still the Shell's, and what USB or the Debug Console asked for is not. Ctrl+b shows everything instead. Tab completes a command word by word (`lora st` gives `lora status`) and, past it, a path on the SD card (`ls /no` gives `ls /notes/`), Fn with up and down recalls earlier lines, Alt with up and down scrolls back. **An App's name with a capital opens it** (`Notes`, `Irc`, `Wifi`, `Gnss`, `Gemini`, `Lora`, `Mesh`, `Storage`, `Ssh`, `System`, `Settings`), from the consoles too. `rm` is Unix's, with a question: a folder needs `-r`; a file, or a folder with something in it, is asked about unless `-f` (`rm -rf`); an empty folder goes without a word. `*` and `?` in a name stand for several files (`rm /notes/*.txt` asks once, with the count; 64 at most). `clear` empties the screen and `quit` leaves. It is trusted like the USB port: `debug on` and `debug token` work from it. It uses about 7 KB of memory while it is open, and none otherwise. **For the network:** `ping`, `nslookup`, `port`, `traceroute`, `tls`, `ntp`, `ifconfig`, `arp` and `netstat` (issue #90).
+The Shell App (docs/milestones/S1.md) runs the commands below on the device's own screen and keyboard: no PC, no cable, no Wi-Fi. **It shows the replies to its own commands and nothing else**: the console knows who each line is printed for, so a listing read by another task a moment later is still the Shell's, and what USB or the Debug Console asked for is not. Ctrl+b shows everything instead. Tab completes a command word by word (`lora st` gives `lora status`) and, past it, a path on the SD card (`ls /no` gives `ls /notes/`), Fn with up and down recalls earlier lines, Alt with up and down scrolls back. **An App's name with a capital opens it** (`Notes`, `Irc`, `Wifi`, `Gnss`, `Gemini`, `Lora`, `Mesh`, `Storage`, `Player`, `Ssh`, `System`, `Settings`), from the consoles too. `rm` is Unix's, with a question: a folder needs `-r`; a file, or a folder with something in it, is asked about unless `-f` (`rm -rf`); an empty folder goes without a word. `*` and `?` in a name stand for several files (`rm /notes/*.txt` asks once, with the count; 64 at most). `clear` empties the screen and `quit` leaves. It is trusted like the USB port: `debug on` and `debug token` work from it. It uses about 7 KB of memory while it is open, and none otherwise. **For the network:** `ping`, `nslookup`, `port`, `traceroute`, `tls`, `ntp`, `ifconfig`, `arp` and `netstat` (issue #90).
 
 ## Development aids
 
@@ -219,8 +224,10 @@ The commands are one table, `lib/debug/src/command_table.cpp`: their names, what
 |---|---|
 | `burst` | Publishes 5 Notifications at once |
 | `led <r> <g> <b>` / `led off` | Lights the LED in a colour (0–255 each) until `led off`, the backlight held at 100% meanwhile (the LED is powered through the backlight's switch) |
-| `key up\|down\|left\|right\|select\|back\|home\|del\|tab\|space\|help\|shot`, or `key <char>` | Injects a key press (`help` is Fn+h: the keys of the screen that is showing; `shot` is Fn+p: a screenshot). `ctrl-`, `alt-` and `shift-` before it hold that key: `key ctrl-down`, `key alt-up`, `key ctrl-b` |
+| `key up\|down\|left\|right\|select\|back\|home\|del\|tab\|space\|help\|shot\|voldown\|volup\|playpause`, or `key <char>` | Injects a key press (`help` is Fn+h: the keys of the screen that is showing; `shot` is Fn+p: a screenshot; `voldown`, `volup` and `playpause` are Fn+-, Fn+= and Fn+space). `ctrl-`, `alt-` and `shift-` before it hold that key: `key ctrl-down`, `key alt-up`, `key ctrl-b` |
 | `sound on` / `sound off` | Toggles the Sound setting (beep + LED flash) |
+| `volume` / `volume <0-10>` | Says the Volume, or sets it |
+| `play <path>` / `play pause\|stop\|next\|prev\|resume\|status` / `play seek <±seconds>` | The Player: plays a Sound File and the rest of its folder, pauses and plays on, stops, skips, resumes the last file, moves forward or back by that many seconds, or says what is playing (format, place, memory held) |
 | `theme` / `theme <0-6> [light\|dark]` | Lists the colour themes, or picks one and its side |
 | `short` / `normal` | Screen timeouts 5 s / 10 s, or 30 s / 60 s |
 | `wifi add <ssid><TAB><password>` | Adds a Saved Network (so credentials stay out of the repo) |
@@ -239,7 +246,7 @@ The commands are one table, `lib/debug/src/command_table.cpp`: their names, what
 | `irc dump` | Prints IRC status, memory, and the last lines of each Buffer |
 | `wifi status` | Prints Wi-Fi state, network, signal, clock and free heap, then the address, gateway, DNS and NTP servers in use and where each came from |
 | `info` | Firmware, uptime, last start reason, memory, Wi-Fi, the SD card and its write faults since boot, **which App is in front**, and both app slots with their versions and OTA states |
-| `Notes`, `Irc`, `Wifi`, `Gnss`, `Gemini`, `Lora`, `Storage`, `Shell`, `System`, `Settings` | Opens that App: a capital letter is an App, not a command |
+| `Notes`, `Irc`, `Wifi`, `Gnss`, `Gemini`, `Lora`, `Storage`, `Player`, `Shell`, `System`, `Settings` | Opens that App: a capital letter is an App, not a command |
 | `tasks` | FreeRTOS tasks over the next second: state, priority, lowest free stack, share of a core, each core's load, and how many passes the main loop made |
 | `net` | Bytes each network service has read and written since boot |
 | `reboot` / `boot other` | Restart, or restart into the other app slot (a manual Rollback) |

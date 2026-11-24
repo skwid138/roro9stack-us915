@@ -12,6 +12,7 @@
 #include "ui/icons.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+#include "platform/audio.h"
 #include "platform/clock.h"
 
 namespace roro {
@@ -63,13 +64,13 @@ bool GamesApp::musicOn() {
     return music_ == 1;
 }
 
-// The tune sits under the beeps: its channel at 144 of 255, about 10 dB below them (both channel
-// and speaker volumes count squared). How loud both are is the Volume's, set for every sound.
-constexpr uint8_t kTuneVolume = 144;
+// The tune sits under the beeps: its channel at 82, about 10 dB below theirs (audio::kToneVolume; both
+// channel and speaker volumes count squared). How loud both are is the Volume's, set for every sound.
+constexpr uint8_t kTuneVolume = 82;
 
 void GamesApp::quiet() {
     M5.Speaker.stop(kTuneChannel);
-    M5.Speaker.setChannelVolume(kTuneChannel, 255);  // a tone on any free channel is at full again
+    M5.Speaker.setChannelVolume(kTuneChannel, audio::kToneVolume);  // a tone on any free channel is as the others
 }
 
 int GamesApp::best(Which w) {

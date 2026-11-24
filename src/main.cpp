@@ -29,6 +29,7 @@
 #include "apps/lora_scanner_app.h"
 #include "apps/notes_app.h"
 #include "apps/settings_app.h"
+#include "apps/player_app.h"
 #include "apps/storage_app.h"
 #include "apps/system_app.h"
 #include "apps/wifi_tools_app.h"
@@ -72,6 +73,7 @@
 #include "services/companion_service.h"
 #include "apps/mesh_app.h"
 #include "platform/sodium_random.h"
+#include "services/player_service.h"
 #include "services/storage_service.h"
 #include "services/update_service.h"
 #include "services/wifi_service.h"
@@ -123,6 +125,7 @@ static Question<> pinQuestion;  // the PIN, while a phone pairs (Q322)
 static uint32_t pinHidden = 0;  // the PIN whose dialog was put away
 static uint32_t pinShown = 0;   // the one the dialog shows
 static NoiseTest* noiseTest;
+static PlayerService* player;  // not in Safe Mode
 static GeminiService* geminiService;
 static GeminiApp* geminiApp;
 static SavedNetworks* savedNetworks;
@@ -185,6 +188,7 @@ static StatusInfo currentStatus() {
     s.capturing = loraCapture && loraCapture->capturing();
     s.meshUnread = meshService && meshService->totalUnread() > 0;
     s.muted = settings.getInt(Setting::Volume) == 0;
+    if (player && player->active()) s.player = player->playing() ? StatusInfo::Player::Playing : StatusInfo::Player::Paused;
     if (vpnService && vpnService->wanted())
         s.vpn = vpnService->state() == VpnService::State::Up ? StatusInfo::Vpn::Up : StatusInfo::Vpn::Trying;
     s.ssh = sshService && sshService->active();
@@ -224,6 +228,7 @@ static uint16_t memoryHolders() {
     if ((geminiService && geminiService->busy()) || (geminiApp && geminiApp->pageBytes() >= 4096)) h |= memory::Gemini;
     if (radioService && radioService->listening() && radioService->ringSize() == lora::kScannerRing) h |= memory::Scanner;
     if (meshService && meshService->running()) h |= memory::Mesh;
+    if (player && player->active()) h |= memory::Player;
     return h;
 }
 static void shellRun(const std::string& line);
@@ -245,7 +250,7 @@ void setup() {
     usb::begin(2 * FileReceiver::kChunk, 1024);
 
     settings.load();
-    audio::setVolume(settings.getInt(Setting::Volume));  // before any sound
+    audio::begin(settings.getInt(Setting::Volume));  // before any sound
     initSodium();  // before anything uses libsodium: it has no random source of its own here
     theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
@@ -288,6 +293,8 @@ void setup() {
     companionService = new CompanionService(*meshService, *clockService, *battery, *storageService, *gnssService, settings);
     services.add(*companionService);
     services.add(*storageService);
+    player = new PlayerService(*storageService, nvs, bus);
+    services.add(*player);
     services.add(*wifi);
     services.add(*irc);
     services.add(*update);
@@ -327,7 +334,15 @@ void setup() {
     apps->registerApp({"gemini", "Gemini", false, geminiApp, icons::gemini, "network"});
     apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools, "network"});
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes, "local"});
-    apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage, "local"});
+    auto* storageApp = new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi)));
+    apps->registerApp({"storage", "Storage", false, storageApp, icons::storage, "local"});
+    auto* playerApp = new PlayerApp(*player, *storageService);
+    apps->registerApp({"player", "Player", false, playerApp, icons::player, "local"});
+    storageApp->openSound = [playerApp](const std::string& path) {
+        std::string why = playerApp->openFile(path);
+        if (why.empty()) apps->open("player");
+        return why;
+    };
     apps->registerApp({"games", "Games", false, new GamesApp(keyMapper, settings, nvs), icons::games, "local"});
     apps->registerApp({"led", "LED", false, new LedApp(*statusLed, nvs, bus), icons::led, "local"});
     apps->registerApp({"settings", "Settings", false,
@@ -1015,10 +1030,11 @@ static void volumeKey(int direction) {
     autoRedraw = true;
 }
 
-static bool pocketKey(const KeyEvent& e) { return e.key == Key::VolumeDown || e.key == Key::VolumeUp; }
+static bool pocketKey(const KeyEvent& e) { return e.key == Key::VolumeDown || e.key == Key::VolumeUp || e.key == Key::PlayPause; }
 
 static void handleKey(const KeyEvent& e) {
     if (e.key == Key::Screenshot) return screenshotKey();
+    if (e.key == Key::PlayPause) return player ? player->togglePause() : void();
     if (pocketKey(e)) return volumeKey(e.key == Key::VolumeUp ? 1 : -1);
     if (pinQuestion.onKey(e)) return;
     if (autoQuestion.onKey(e)) return;  // the question takes every key until it is answered
@@ -1141,6 +1157,32 @@ static void startNoiseTest(const std::string& which) {
     }
 }
 
+// `play`: the Player Service from the console (play <path>, pause, stop, next, prev, resume, seek <+-s>, status).
+static void playCommand(const std::string& args) {
+    if (!player) return (void)console.println("play: error not in Safe Mode");
+    std::string why;
+    if (args == "pause") player->togglePause();
+    else if (args == "stop") player->stopPlaying();
+    else if (args == "next") player->next();
+    else if (args == "prev") player->previous();
+    else if (args == "resume") why = player->resume();
+    else if (args.rfind("seek ", 0) == 0) player->seekBy(std::atoi(args.c_str() + 5) * 1000);
+    else if (!args.empty() && args != "status") why = player->playFile(args[0] == '/' ? args : "/" + args);
+    if (!why.empty()) return (void)console.printf("play: error %s\n", why.c_str());
+    if (!args.empty() && args != "status") return (void)console.println("play: ok");
+    auto st = player->status();
+    const char* mode = st.mode == PlayerService::Mode::Playing ? "playing" : st.mode == PlayerService::Mode::Paused ? "paused" : "stopped";
+    if (st.mode == PlayerService::Mode::Stopped) {
+        console.printf("play: stopped%s%s\n", player->canResume() ? ", resume " : "", player->canResume() ? (player->resumePath() + " at " + sound::lengthText(player->resumeMs())).c_str() : "");
+        return;
+    }
+    console.printf("play: %s %s (%d/%d) %s / %s | %s %lu Hz %u ch %u bit %lu kbit/s | holds %u KB, stack left %u, underruns %lu%s%s\n", mode,
+                   st.path.c_str(), st.place, st.count, sound::lengthText(st.positionMs).c_str(), sound::lengthText(st.durationMs).c_str(),
+                   sound::formatName(st.format), (unsigned long)st.sampleRate, st.channels, st.bits, (unsigned long)(st.bitrate / 1000),
+                   (unsigned)(st.memory / 1024), (unsigned)st.stackLeft, (unsigned long)st.underruns, st.shuffle ? " | shuffle" : "", st.repeat ? " | repeat" : "");
+    if (!st.title.empty()) console.printf("play: %s%s%s\n", st.title.c_str(), st.artist.empty() ? "" : " - ", st.artist.c_str());
+}
+
 // `key <name|char>`: a key as if pressed (key up|down|left|right|select|back|home|del|tab|space|help|shot|voldown|volup).
 static void keyCommand(std::string k) {
     // ctrl- alt- shift- before the name, in any order: `key ctrl-down`, `key alt-up`, `key ctrl-b`.
@@ -1154,7 +1196,7 @@ static void keyCommand(std::string k) {
     Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
             : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
             : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot
-            : k == "voldown" ? Key::VolumeDown : k == "volup" ? Key::VolumeUp : Key::Select;
+            : k == "voldown" ? Key::VolumeDown : k == "volup" ? Key::VolumeUp : k == "playpause" ? Key::PlayPause : Key::Select;
     KeyEvent ev = k == "space"                       ? KeyEvent::character(' ')
                   : k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0])
                                                   : KeyEvent::of(key);
@@ -1647,6 +1689,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
                 console.printf("theme: %d %s%s\n", t, ui::themeName(t), t == settings.getInt(Setting::Theme) ? (settings.getBool(Setting::ThemeLight) ? " (light)" : " (dark)") : "");
             break;
         case Cmd::Sound: settings.setBool(Setting::Sound, on); break;
+        case Cmd::Play: playCommand(args); break;
         case Cmd::Volume:  // volume [0-10]
             if (!args.empty() && !settings.setInt(Setting::Volume, std::atoi(args.c_str())))
                 return (void)console.println("volume: error 0 to 10");

@@ -101,6 +101,20 @@ void test_the_dot_goes_with_the_radio() {
     for (const Mark& k : marks(s)) TEST_ASSERT_NOT_EQUAL((int)Shape::Dot, (int)k.shape);
 }
 
+// The Player: PLAY while it plays, kept long; PAUS while paused, given way sooner.
+void test_the_player_shows_play_or_paus() {
+    StatusInfo s;
+    s.player = StatusInfo::Player::Playing;
+    std::string seen;
+    for (const Mark& k : marks(s)) seen += k.text + " ";
+    TEST_ASSERT_NOT_EQUAL(std::string::npos, seen.find("PLAY"));
+    s.player = StatusInfo::Player::Paused;
+    seen.clear();
+    for (const Mark& k : marks(s)) seen += k.text + " ";
+    TEST_ASSERT_NOT_EQUAL(std::string::npos, seen.find("PAUS"));
+    TEST_ASSERT_EQUAL(std::string::npos, seen.find("PLAY"));
+}
+
 void test_muted_shows_when_nothing_else_is_on() {
     StatusInfo s;
     s.muted = true;
@@ -114,6 +128,7 @@ int main() {
     RUN_TEST(test_every_field_counts);
     RUN_TEST(test_the_numbers);
     RUN_TEST(test_muted_shows_when_nothing_else_is_on);
+    RUN_TEST(test_the_player_shows_play_or_paus);
     RUN_TEST(test_a_quiet_bar_keeps_everything);
     RUN_TEST(test_everything_on_fits_and_keeps_a_name);
     RUN_TEST(test_a_full_card_is_kept_longer);

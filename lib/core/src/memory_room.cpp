@@ -19,10 +19,11 @@ std::string advice(uint16_t holders, uint16_t except) {
     size_t n = 0;
     for (const Named& c : kClosable)
         if ((holders & c.holder) && n < 3) names[n++] = c.name;
-    if (n == 0) return "";
-    std::string out = "close " + names[0];
+    std::string out;
+    if (n > 0) out = "close " + names[0];
     if (n == 2) out += " or " + names[1];
     if (n == 3) out += ", " + names[1] + " or " + names[2];
+    if (holders & Player) out += out.empty() ? "stop the Player" : ", or stop the Player";  // stopped, not closed
     return out;
 }
 

@@ -5,7 +5,7 @@
 namespace roro::files {
 
 const char* const kFirmwareFolders[] = {"/irc", "/wifi", "/updates", "/gnss", "/gemini", "/captures", "/notes", "/screenshots",
-                                       "/mesh", "/system", "/ssh"};
+                                       "/mesh", "/system", "/ssh", "/music"};
 const size_t kFirmwareFolderCount = sizeof kFirmwareFolders / sizeof kFirmwareFolders[0];
 
 std::string parentOf(const std::string& path) {

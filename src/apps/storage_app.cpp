@@ -1,6 +1,7 @@
 #include "platform/memory_holders.h"
 #include "app_keys.h"
 #include "storage_app.h"
+#include "sound_info.h"
 
 
 #include <algorithm>
@@ -451,7 +452,10 @@ bool StorageApp::onBrowseKey(const KeyEvent& e) {
         case Key::Select:
             if (onMaintenanceRow()) askMaintenance();
             else if (item && item.folder) open(item.path);
-            else if (item) {
+            else if (item && openSound && sound::formatOf(item.path) != sound::Format::None) {
+                std::string why = openSound(item.path);
+                if (!why.empty()) say(why);
+            } else if (item) {
                 viewer_.open(item.path, list_.size(rows_.selected()));
                 view_ = View::Viewer;
             }

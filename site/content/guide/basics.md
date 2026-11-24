@@ -29,6 +29,8 @@ The Cardputer's keyboard has no arrow keys and no Escape, so the firmware gives 
 | <kbd>;</kbd> <kbd>.</kbd> <kbd>,</kbd> <kbd>/</kbd> alone | The same arrows, as long as you are **not** typing text |
 | <kbd>Fn</kbd> + <kbd>h</kbd>, or <kbd>?</kbd> when not typing | **Help:** the keys of the screen you are on |
 | <kbd>Fn</kbd> + <kbd>p</kbd> | **A screenshot:** the screen as it is, saved as a picture in `/screenshots` on the SD card |
+| <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> | **Volume** down and up, also with the screen off ([Volume](#volume)) |
+| <kbd>Fn</kbd> + <kbd>space</kbd> | **Pauses and plays the [Player](/guide/player/)**, also with the screen off |
 | <kbd>Tab</kbd> | Switches view in an App that has more than one |
 | <kbd>Del</kbd> | Deletes backwards when you type |
 | <kbd>opt</kbd> then an accent, then a letter | Types an accented letter: <kbd>opt</kbd> <kbd>'</kbd> <kbd>e</kbd> gives é |
@@ -71,6 +73,8 @@ A strip at the top of every screen: the name of the App on the left, and on the 
 | `DBG` | The Debug Console is switched on (Settings → System → Debug Console); brighter while a PC is connected to it |
 | `REC` | A GNSS Track is being recorded |
 | `CAP` | A LoRa capture is being recorded |
+| `PLAY` or `PAUS` | The [Player](/guide/player/) is playing, or paused |
+| `MUTE` | The Volume is at 0 |
 | `L` | The radio is listening, for the [mesh](/guide/mesh/) or the LoRa Scanner; it lights up for a moment on each packet. A dot after it: a mesh channel or conversation has new messages. `SW` while a Sweep runs |
 | `G` or `G12` | The GNSS receiver is searching (`G`, dim), has a 2D fix (`G`), or has a 3D fix with that many satellites (`G12`) |
 
@@ -94,7 +98,7 @@ The firmware keeps its own folders at the top of the card (`captures`, `gemini`,
 
 ## Volume
 
-**Volume** is how loud every sound of the device is, from 0 (Muted) to 10: Toasts, the games, every other. <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> turn it down and up on any screen, showing it for a moment with a click at the new level; with the screen off they work as well and leave it off. At 0 the status bar says **MUTE**. It is also in **Settings → This device**, beside **Sound & LED**, which still decides whether a Toast beeps at all.
+**Volume** is how loud every sound of the device is, from 0 (Muted) to 10: Toasts, the games, the [Player](/guide/player/), every other. <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> turn it down and up on any screen, showing it for a moment with a click at the new level; with the screen off they work as well and leave it off. At 0 the status bar says **MUTE**. It is also in **Settings → This device**, beside **Sound & LED**, which still decides whether a Toast beeps at all.
 
 ## The keys, as the device lists them
 

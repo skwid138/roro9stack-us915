@@ -29,6 +29,7 @@ inline constexpr KeyHelp kEverywhere[] = {
     {"Fn h  ?", "these keys (? not typing)"},
     {"Fn p", "a screenshot, on the card"},
     {"Fn - =", "the Volume, down, up"},
+    {"Fn space", "the Player, paused or on"},
 };
 
 // dialog: A question
@@ -286,7 +287,7 @@ inline constexpr KeyHelp kMeshAdd[] = {
 // storage: Storage, a folder
 inline constexpr KeyHelp kStorage[] = {
     {"; .", "up, down"},
-    {"Enter", "open the folder or the file"},
+    {"Enter", "open the folder or the file; a Sound File plays"},
     {", /", "a page up, down"},
     {"c  x", "copy, cut"},
     {"v", "paste here"},
@@ -635,6 +636,26 @@ inline constexpr KeyHelp kBluetooth[] = {
     {"; .", "up, down"},
     {"Enter", "switch, or forget the phone"},
     {", /", "switch Bluetooth on or off"},
+};
+
+// player: The Player, a folder of Sound Files
+inline constexpr KeyHelp kPlayerFolder[] = {
+    {"; .", "up, down"},
+    {", /", "a page up, down"},
+    {"Enter", "play from this file on, or open the folder"},
+    {"Tab", "Now Playing"},
+    {"`", "the folder above; at /music, leave"},
+};
+
+// player-now: The Player, Now Playing
+inline constexpr KeyHelp kPlayerNow[] = {
+    {"space", "pause, or play on"},
+    {", /", "10 s back, forward"},
+    {"; .", "the file before, the next"},
+    {"s", "shuffle, on or off"},
+    {"r", "repeat, on or off"},
+    {"` Tab", "the folder"},
+    {"Fn - =", "the Volume, down, up"},
 };
 
 // led: The LED App
