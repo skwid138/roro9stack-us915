@@ -157,6 +157,35 @@ void test_gemtext_handles_crlf_and_a_missing_last_newline() {
     TEST_ASSERT_EQUAL_STRING("two", lines[2].text.c_str());
 }
 
+// The spec's edges: "=>" with no URL is text, "*" without a space and "####" are not what they look like,
+// and a byte order mark at the start is not part of the first line.
+void test_gemtext_edges_of_the_spec() {
+    auto lines = parseGemtext("\xEF\xBB\xBF# Title\n=>\n=>   \n*not a list\n#### four\n>\n* \n```\nkept   \n```");
+    TEST_ASSERT_TRUE(lines[0].type == LineType::Heading1);
+    TEST_ASSERT_EQUAL_STRING("Title", lines[0].text.c_str());
+    TEST_ASSERT_TRUE(lines[1].type == LineType::Text);
+    TEST_ASSERT_EQUAL_STRING("=>", lines[1].text.c_str());
+    TEST_ASSERT_TRUE(lines[2].type == LineType::Text);
+    TEST_ASSERT_TRUE(lines[3].type == LineType::Text);
+    TEST_ASSERT_TRUE(lines[4].type == LineType::Heading3);  // "###" then "# four"
+    TEST_ASSERT_EQUAL_STRING("# four", lines[4].text.c_str());
+    TEST_ASSERT_TRUE(lines[5].type == LineType::Quote);  // an empty quote line
+    TEST_ASSERT_TRUE(lines[6].type == LineType::ListItem);
+    TEST_ASSERT_EQUAL_STRING("", lines[6].text.c_str());
+    TEST_ASSERT_TRUE(lines[8].type == LineType::Preformatted);
+    TEST_ASSERT_EQUAL_STRING("kept   ", lines[8].text.c_str());  // spaces and all
+}
+
+void test_a_link_from_a_card_file_to_another() {
+    TEST_ASSERT_EQUAL_STRING("/notes/ideas.gmi", cardLink("/notes/todo.gmi", "ideas.gmi").c_str());
+    TEST_ASSERT_EQUAL_STRING("/music/a b.txt", cardLink("/notes/todo.gmi", "../music/a%20b.txt").c_str());
+    TEST_ASSERT_EQUAL_STRING("/x.gmi", cardLink("/notes/todo.gmi", "/x.gmi").c_str());
+    TEST_ASSERT_EQUAL_STRING("/notes/sub/n.gmi", cardLink("/notes/todo.gmi", "./sub/n.gmi#part").c_str());
+    TEST_ASSERT_EQUAL_STRING("", cardLink("/notes/todo.gmi", "gemini://example.org/").c_str());
+    TEST_ASSERT_EQUAL_STRING("", cardLink("/notes/todo.gmi", "https://example.org/").c_str());
+    TEST_ASSERT_EQUAL_STRING("", cardLink("/notes/todo.gmi", "mailto:a@b.c").c_str());
+}
+
 void test_display_text_keeps_latin1_and_replaces_the_rest() {
     TEST_ASSERT_EQUAL_STRING("caf\xC3\xA9", displayText("caf\xC3\xA9").c_str());   // é stays
     TEST_ASSERT_EQUAL_STRING("? and ?", displayText("\xE2\x9C\x93 and \xF0\x9F\x99\x82").c_str());  // ✓ and 🙂
@@ -215,6 +244,8 @@ int main() {
     RUN_TEST(test_malformed_headers_are_refused);
     RUN_TEST(test_gemtext_line_types);
     RUN_TEST(test_gemtext_handles_crlf_and_a_missing_last_newline);
+    RUN_TEST(test_gemtext_edges_of_the_spec);
+    RUN_TEST(test_a_link_from_a_card_file_to_another);
     RUN_TEST(test_display_text_keeps_latin1_and_replaces_the_rest);
     RUN_TEST(test_saved_page_paths);
     RUN_TEST(test_text_buffer_keeps_lines_across_any_feed);

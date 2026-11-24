@@ -3,6 +3,7 @@
 
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cstdio>
 #include <ctime>
@@ -11,6 +12,7 @@
 #include "file_list.h"
 #include "file_names.h"
 #include "file_views.h"
+#include "gemini_url.h"
 #include "meshtastic_presets.h"
 #include "packet_view.h"
 #include "platform/ota_device.h"
@@ -171,8 +173,11 @@ void FileViewer::open(const std::string& path, uint32_t size) {
     }
     std::string notShown;
     if (picture != files::ImageKind::None) notShown = image_.open(path, size);
+    std::string ext = name.size() > 4 ? name.substr(name.rfind('.') == std::string::npos ? name.size() : name.rfind('.')) : "";
+    for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    bool gemtext = ext == ".gmi" || ext == ".gemini";
     switch (kind) {
-        case files::FileKind::Text: base_ = Mode::Text; break;
+        case files::FileKind::Text: base_ = gemtext ? Mode::Page : Mode::Text; break;
         case files::FileKind::Gpx: base_ = Mode::Gpx; break;
         case files::FileKind::Pcap: base_ = Mode::Pcap; break;
         case files::FileKind::Ota: base_ = Mode::Ota; break;
@@ -186,6 +191,65 @@ void FileViewer::open(const std::string& path, uint32_t size) {
     show(base_);
     if (!notShown.empty()) say(notShown);  // a picture that can't be shown: its bytes, and why
     if (base_ == Mode::Gpx || base_ == Mode::Pcap || base_ == Mode::Ota) startScan(base_);
+    if (base_ == Mode::Page) {
+        std::string why = page_.open(path, true);
+        if (!why.empty()) {  // no room for the page: its text, as it is
+            base_ = Mode::Text;
+            show(base_);
+            say(why);
+        }
+    }
+}
+
+uint32_t FileViewer::editAt() {
+    if (mode_ == Mode::Page && !page_.reading()) {
+        uint32_t at = page_.offsetOf(pageView_.topLine());
+        return at == UINT32_MAX ? 0 : at;
+    }
+    return mode_ == Mode::Text && pager_ ? pager_->top() : 0;
+}
+
+// A link on a page: gemini:// in the Gemini App, a file on the card here, anything else only shown.
+void FileViewer::follow(const std::string& link) {
+    if (link.rfind("gemini://", 0) == 0) {
+        if (openGemini) openGemini(link);
+        return;
+    }
+    std::string target = gemini::cardLink(path_, link);
+    if (target.empty()) return say("Nothing here opens " + link);
+    uint32_t size = 0;
+    bool found = false;
+    storage_.runAndWait([&]() {
+        File f = card::open(target.c_str(), "r");
+        if (f && !f.isDirectory()) {
+            found = true;
+            size = static_cast<uint32_t>(f.size());
+        }
+        if (f) f.close();
+    });
+    if (!found) return say("Not on the card: " + files::fitName(target, 30));
+    open(target, size);
+}
+
+bool FileViewer::onPageKey(const KeyEvent& e) {
+    GemtextView::Result r;
+    if (pageView_.onKey(e, r)) {
+        if (r.kind == GemtextView::Result::Kind::Follow) follow(r.url);
+        if (r.kind == GemtextView::Result::Kind::Window) page_.window(r.line);
+        return true;
+    }
+    uint32_t ch = e.key == Key::Char ? e.ch : 0;
+    if (ch == 't' || ch == 'T') {
+        GemtextView::Result top;
+        pageView_.toTop(top);
+        if (top.kind == GemtextView::Result::Kind::Window) page_.window(top.line);
+    }
+    else if (ch == 'b' || ch == 'B') {
+        GemtextView::Result end;
+        pageView_.toEnd(end);
+        if (end.kind == GemtextView::Result::Kind::Window) page_.window(end.line);
+    }
+    return true;
 }
 
 void FileViewer::startScan(Mode mode) {
@@ -210,6 +274,7 @@ void FileViewer::close() {
     }
     file_.reset();
     image_.close();
+    page_.close();
     pager_.reset();
     confirm_.close();
     notice_.clear();
@@ -283,6 +348,7 @@ void FileViewer::help(std::vector<KeyHelp>& out) const {
         case Mode::Gpx: keys::add(out, keys::kViewerGpx); break;
         case Mode::Ota: keys::add(out, keys::kViewerOta); break;
         case Mode::Image: image_.help(out); break;
+        case Mode::Page: keys::add(out, keys::kViewerPage); break;
     }
 }
 
@@ -300,6 +366,12 @@ bool FileViewer::onKey(const KeyEvent& e) {
         return true;
     }
     if (e.key == Key::Back) return false;
+    // A page (.gmi): v shows its source, then its bytes, then the page again. Tab is the page's links.
+    if (base_ == Mode::Page && e.key == Key::Char && (e.ch == 'v' || e.ch == 'V')) {
+        show(mode_ == Mode::Page ? Mode::Text : mode_ == Mode::Text ? Mode::Hex : Mode::Page);
+        return true;
+    }
+    if (mode_ == Mode::Page) return onPageKey(e);
     if (e.key == Key::Tab) {
         // The file's own view, or what it's made of: text for a Track, bytes for the others.
         if (mode_ != base_) show(base_);
@@ -342,6 +414,10 @@ bool FileViewer::onKey(const KeyEvent& e) {
 
 bool FileViewer::update(uint32_t nowMs) {
     if (mode_ == Mode::Image) return image_.update(nowMs);
+    if (page_.update(pageView_)) {
+        if (!page_.error().empty()) say(page_.error());
+        return true;
+    }
     if (notice_.expired(nowMs)) return true;
     if (!scan_) return false;
     if (scan_->done && !scanShown_) {
@@ -404,6 +480,16 @@ void FileViewer::draw(Canvas& c) {
     bool scanning = scan_ && !scan_->done;
 
     switch (mode_) {
+        case Mode::Page: {
+            theme::Rect pageArea{area.x, area.y + 10, area.w, area.h - 10};
+            if (page_.reading() && !pageView_.loadingWindow()) {
+                c.setFont(&fonts::body);
+                c.setTextColor(theme::kMuted);
+                c.drawString("Reading...", 4, pageArea.y + 4);
+            } else pageView_.draw(c, pageArea);
+            right = formatBytes(size_);
+            break;
+        }
         case Mode::Text:
         case Mode::Hex: {
             c.setFont(&fonts::body);

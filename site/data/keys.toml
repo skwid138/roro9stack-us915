@@ -178,7 +178,8 @@ rows = [
     ["Enter", "follow the link"],
     ["`  Del", "the page before"],
     ["; .", "scroll"],
-    ["Space", "a page down"],
+    ["Space  Aa Space", "a page down, up"],
+    ["Ctrl ; .", "the top, the end"],
     [", /", "sideways, in wide blocks"],
     ["g", "type an address"],
     ["b", "bookmark this page"],
@@ -195,7 +196,8 @@ rows = [
     ["Enter", "follow the link"],
     ["`  Del", "the page before"],
     ["; .", "scroll"],
-    ["Space", "a page down"],
+    ["Space  Aa Space", "a page down, up"],
+    ["Ctrl ; .", "the top, the end"],
     [", /", "sideways, in wide blocks"],
     ["g", "type an address"],
     ["b", "bookmark this page"],
@@ -400,6 +402,21 @@ rows = [
 ]
 
 [[scope]]
+id = "viewer-page"
+title = "A Gemtext file, as a page"
+rows = [
+    ["; .", "scroll"],
+    ["Space  Aa Space", "a page down, up"],
+    ["t  b", "the top, the end"],
+    ["Tab", "the next link"],
+    ["Aa Tab", "the link before"],
+    ["Enter", "follow the link"],
+    [", /", "sideways, in wide blocks"],
+    ["e", "edit it"],
+    ["v", "its source, its bytes, the page"],
+]
+
+[[scope]]
 id = "viewer-hex"
 title = "A file, as hex"
 rows = [
@@ -598,6 +615,21 @@ rows = [
     ["Ctrl a  e", "start, end of the line"],
     ["opt ' e", "an accent: é"],
     ["`", "done: it saves by itself"],
+]
+
+[[scope]]
+id = "notes-view"
+title = "Notes, a note"
+rows = [
+    ["; .", "scroll"],
+    ["Space  Aa Space", "a page down, up"],
+    ["t  b", "the top, the end"],
+    ["Tab", "the next link"],
+    ["Aa Tab", "the link before"],
+    ["Enter", "follow the link"],
+    [", /", "sideways, in wide blocks"],
+    ["e", "edit it"],
+    ["`", "the list, or the note before"],
 ]
 
 [[scope]]

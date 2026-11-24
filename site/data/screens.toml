@@ -27,9 +27,15 @@ alt = "The System App's overview: Core 0 at 9 percent, Core 1 at 22 percent, mem
 caption = "System"
 
 [[screen]]
+file = "notes-view.png"
+alt = "A Note in view mode, garden.gmi: the heading Garden plan in large letters, a paragraph about the plot behind the shed, the second-level heading Beds with a line under it, and a list of beds with bullets"
+caption = "Notes, a note as a page"
+
+[[screen]]
 file = "notes.png"
 alt = "The Notes editor on before-the-trip.txt, 113 bytes, saved: Before the trip, charge the Cardputer, the Heltec and its antenna, and a spare SD card, with the maps copied to it, a line that wraps on the screen"
-caption = "Notes"
+caption = "Notes, the editor"
+home = false
 
 [[screen]]
 file = "storage.png"

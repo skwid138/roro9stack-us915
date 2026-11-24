@@ -18,6 +18,7 @@
 #include "tls_blocklist.h"
 #include "platform/clock.h"
 #include "platform/card.h"
+#include "platform/card_reader.h"
 
 namespace roro {
 
@@ -700,41 +701,17 @@ void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std:
     page.lineIndex.clear();
     page.totalLines = 0;
     page.windowStart = 0;
-    bool loading = true;
+    gemini::LineIndex index;
     storage_.runAndWait([&]() {
         File f = card::open(path.c_str());
         if (!f) return;
-        std::string line;
-        uint32_t offset = 0, lineStart = 0;
-        bool pre = false;
-        auto endLine = [&]() {
-            if (page.totalLines % kIndexEvery == 0) page.lineIndex.push_back(lineStart | (pre ? 0x80000000u : 0));
-            if (line.compare(0, 3, "```") == 0) pre = !pre;
-            if (loading) {
-                if (gemini::pageCost(page.text.bytes(), page.text.lineCount()) + line.size() + 1 > budget) loading = false;
-                else {
-                    line += '\n';
-                    page.text.append(line.data(), line.size());
-                }
-            }
-            page.totalLines++;
-            line.clear();
-        };
-        char buf[512];
-        int n;
-        while ((n = f.read(reinterpret_cast<uint8_t*>(buf), sizeof buf)) > 0) {
-            for (int i = 0; i < n; i++, offset++) {
-                if (buf[i] == '\n') {
-                    endLine();
-                    lineStart = offset + 1;
-                } else if (line.size() < kMaxLineBytes) line += buf[i];
-            }
-        }
-        if (!line.empty()) endLine();
+        index = gemini::indexLines(card::readerOf(f), page.text,
+                                   [&](size_t bytes, size_t lines) { return gemini::pageCost(bytes, lines) <= budget; });
         f.close();
     });
-    page.text.finish();
-    page.windowed = !loading;
+    page.lineIndex = std::move(index.starts);
+    page.totalLines = index.totalLines;
+    page.windowed = index.windowed;
     if (page.windowed)
         console.printf("gemini: %s is windowed: %u of %u lines in memory\n", path.c_str(),
                        (unsigned)page.text.lineCount(), (unsigned)page.totalLines);
@@ -742,37 +719,16 @@ void GeminiService::loadFromCard(GeminiPage& page, size_t freeBefore, const std:
 
 // Lines from `firstLine` on, from the page's file, as many as `budget` allows.
 void GeminiService::readWindow(GeminiPage& page, size_t firstLine, size_t budget) {
-    size_t entry = firstLine / kIndexEvery;
-    if (entry >= page.lineIndex.size()) return;
+    gemini::LineIndex index;
+    index.starts = page.lineIndex;
+    index.totalLines = page.totalLines;
     storage_.runAndWait([&]() {
         File f = card::open(page.backing.c_str());
-        if (!f || !f.seek(page.lineIndex[entry] & 0x7FFFFFFFu)) return;
-        size_t lineNo = entry * kIndexEvery;
-        std::string line;
-        char buf[512];
-        int n;
-        bool done = false;
-        while (!done && (n = f.read(reinterpret_cast<uint8_t*>(buf), sizeof buf)) > 0) {
-            for (int i = 0; i < n && !done; i++) {
-                if (buf[i] != '\n') {
-                    if (line.size() < kMaxLineBytes) line += buf[i];
-                    continue;
-                }
-                if (lineNo >= firstLine) {
-                    if (gemini::pageCost(page.text.bytes(), page.text.lineCount()) + line.size() + 1 > budget) done = true;
-                    else {
-                        line += '\n';
-                        page.text.append(line.data(), line.size());
-                    }
-                }
-                lineNo++;
-                line.clear();
-            }
-        }
-        if (!done && !line.empty() && lineNo >= firstLine) page.text.append(line.data(), line.size());
+        if (!f) return;
+        gemini::readLines(card::readerOf(f), index, firstLine, page.text,
+                          [&](size_t bytes, size_t lines) { return gemini::pageCost(bytes, lines) <= budget; });
         f.close();
     });
-    page.text.finish();
 }
 
 void GeminiService::report(const GeminiPage& page, size_t heapBefore, size_t heapLowest) {

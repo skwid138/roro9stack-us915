@@ -44,6 +44,8 @@ class StorageApp : public App {
     void help(std::vector<KeyHelp>& out) const override;
     // A Sound File chosen: played by the Player (main.cpp sets it). "" or why not.
     std::function<std::string(const std::string& path)> openSound;
+    // A gemini:// link on a .gmi page: the Gemini App opens it (set in main).
+    void setOpenGemini(std::function<void(const std::string&)> f) { viewer_.openGemini = std::move(f); }
     const char* helpTitle() const override;
 
    private:

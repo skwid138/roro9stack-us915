@@ -24,7 +24,7 @@ screens = ["gemini-start.png", "gemini.png"]
 | <kbd>s</kbd> | Saves the page to the card |
 | <kbd>S</kbd> | Saves it with the pages it links to |
 
-Headings, lists, quotes and preformatted blocks are drawn as gemtext intends, wrapped to the screen. Links to other protocols show their address and are not followed. A page that asks for input (a search, say) shows a prompt, and a password prompt hides what you type. Characters outside the Latin fonts show as `?`. The history keeps the last 20 pages.
+Headings (on three levels: the first in a large font, the second with a line under it, the third in bold), lists, quotes and preformatted blocks are drawn as gemtext intends, wrapped to the screen. [Notes](/guide/notes/) and [Storage](/guide/storage/) draw `.gmi` files the same way. <kbd>Space</kbd> and <kbd>Aa</kbd> <kbd>Space</kbd> move a screen down and up, <kbd>Ctrl</kbd> with <kbd>;</kbd> and <kbd>.</kbd> go to the top and the end. Links to other protocols show their address and are not followed. A page that asks for input (a search, say) shows a prompt, and a password prompt hides what you type. Characters outside the Latin fonts show as `?`. The history keeps the last 20 pages.
 
 ## The start page
 

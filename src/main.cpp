@@ -339,11 +339,17 @@ void setup() {
     geminiApp = new GeminiApp(*geminiService);
     apps->registerApp({"gemini", "Gemini", false, geminiApp, icons::gemini, "network"});
     apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools, "network"});
-    apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes, "local"});
+    auto* notesApp = new NotesApp(*fileOps, *storageService, *clockService, *power);
+    notesApp->openGemini = [](const std::string& url) {
+        geminiApp->openUrl(url);
+        apps->open("gemini");
+    };
+    apps->registerApp({"notes", "Notes", false, notesApp, icons::notes, "local"});
     auto* storageApp = new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi)));
     apps->registerApp({"storage", "Storage", false, storageApp, icons::storage, "local"});
     auto* playerApp = new PlayerApp(*player, *storageService);
     apps->registerApp({"player", "Player", false, playerApp, icons::player, "local"});
+    storageApp->setOpenGemini(notesApp->openGemini);
     storageApp->openSound = [playerApp](const std::string& path) {
         std::string why = playerApp->openFile(path);
         if (why.empty()) apps->open("player");

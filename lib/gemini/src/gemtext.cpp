@@ -11,8 +11,10 @@ std::string trim(const std::string& s) {
 }
 }  // namespace
 
-GemLine parseGemLine(const std::string& line, bool& pre) {
+GemLine parseGemLine(const std::string& raw, bool& pre) {
     GemLine g;
+    // A byte order mark (a document saved by some editors starts with one): not part of the line.
+    const std::string& line = raw.compare(0, 3, "\xEF\xBB\xBF") == 0 ? raw.substr(3) : raw;
     if (line.compare(0, 3, "```") == 0) {
         g.type = LineType::PreToggle;
         g.text = trim(line.substr(3));
@@ -20,7 +22,7 @@ GemLine parseGemLine(const std::string& line, bool& pre) {
     } else if (pre) {
         g.type = LineType::Preformatted;
         g.text = line;
-    } else if (line.compare(0, 2, "=>") == 0) {
+    } else if (line.compare(0, 2, "=>") == 0 && !trim(line.substr(2)).empty()) {  // "=>" alone: text
         g.type = LineType::Link;
         std::string rest = trim(line.substr(2));
         size_t gap = rest.find_first_of(" \t");
