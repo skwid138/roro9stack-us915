@@ -3,7 +3,7 @@
 # `featured`. Each says what the firmware does today (docs/milestones/W1.md, Q185); what isn't
 # built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg (three
 # across: 0 planned, 1 LoRa, 2 GNSS, 3 Wi-Fi, 4 Gemini, 5 IRC, 6 Notes, 7 System, 8 Storage,
-# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player, 14 Notifications, 15 ToDo). `screen` is a file in static/screens/, a screenshot
+# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player, 14 Notifications, 15 ToDo, 16 Reminders). `screen` is a file in static/screens/, a screenshot
 # from the device at 2x, in the default theme (roro9stack, dark); an App without one has none.
 
 [[app]]
@@ -108,6 +108,17 @@ icon = 15
 guide = "/guide/todo/"
 screen = "todo.png"
 alt = "The ToDo App on the list Groceries, 3 of 6 checked: Milk and Bread ticked and struck through, Coffee beans chosen, then the heading Fruit with Apples, Pears ticked, and Lemons"
+
+[[app]]
+tag = "Reminders"
+group = "Local"
+title = "Don't forget"
+text = "A name, a time and a repeat, once, daily or weekly: a Notification when it comes, with the screen off too. Missed ones fire as soon as the clock is back."
+fact = "Kept in one readable file on the card"
+icon = 16
+guide = "/guide/reminders/"
+screen = "reminders.png"
+alt = "The Reminders App: Call the plumber in 1 h, Bins weekly in 3 h, chosen, and the past ones muted, Stretch and Tea is ready, on Tuesday; under the list, the chosen one's description, Out"
 
 [[app]]
 tag = "Storage"

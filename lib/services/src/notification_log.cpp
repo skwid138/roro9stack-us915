@@ -50,6 +50,7 @@ const char* notificationApp(NotificationSource source) {
         case NotificationSource::Settings: return "settings";
         case NotificationSource::System: return "system";
         case NotificationSource::Led: return "led";
+        case NotificationSource::Reminders: return "reminders";
         case NotificationSource::None: break;
     }
     return nullptr;

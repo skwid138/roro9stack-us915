@@ -642,6 +642,32 @@ rows = [
 ]
 
 [[scope]]
+id = "reminders"
+title = "Reminders, the list"
+rows = [
+    ["; .", "up, down"],
+    [", /", "a page up, down"],
+    ["Enter", "change it"],
+    ["n", "a new reminder"],
+    ["d  Del", "delete it"],
+    ["c", "clear the past ones"],
+]
+
+[[scope]]
+id = "reminder-form"
+title = "Reminders, a reminder"
+rows = [
+    ["Tab  Aa Tab", "the next field, the one before"],
+    ["Fn ; .", "the field before, the next"],
+    ["; .", "when: the value up, down"],
+    [", /", "when: the day, month, year, hour, minute"],
+    ["Aa ; .", "the minutes one at a time"],
+    ["; . , /", "repeat: once, daily, weekly"],
+    ["Enter", "keep it"],
+    ["`", "leave it as it was"],
+]
+
+[[scope]]
 id = "notes-view"
 title = "Notes, a note"
 rows = [

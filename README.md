@@ -14,6 +14,7 @@ What it does today:
 - **Wi-Fi Tools:** the networks around, sorted, filtered, logged.
 - **Notes:** Gemtext files of any size, read as pages that link to each other, edited as raw text, saved by themselves.
 - **ToDo:** Markdown task lists, checked with a key, edited as text.
+- **Reminders:** a name, a time and a repeat: a Notification when it comes.
 - **Storage:** the SD card: copy, move, rename, delete; viewers for text, hex, pictures (PNG, JPEG, BMP, GIF), tracks, captures and update files; **sharing with a phone's browser**.
 - **Shell:** the firmware's commands on the device itself, with completion, including `ping`, `nslookup`, `port`, `traceroute`, `tls` and `ifconfig`.
 - **System:** load, tasks, memory, network, battery, live.
@@ -155,6 +156,10 @@ The Mesh App (docs/milestones/M4.md, M5.md) is **MeshCore**. **Settings > GNSS a
 
 The ToDo App keeps lists in `/todo`, one Markdown task list each (`# Title`, then `- [ ] item` lines; `lib/todo`, host-tested). A list opens in check mode: Enter or Space checks an item and the file is rewritten at once, through a temporary file; `c` clears the checked items. `e` opens the Notes editor at the line chosen, with one rule added: Enter starts a new line with `- [ ] `, or takes the box off an item still empty. The console's `todo` lists the lists with their counts.
 
+## Reminders
+
+The Reminders App and the Reminder Service (`lib/reminders`, host-tested): a reminder has a name, a description, a local date and time and a repeat (once, daily, weekly), and is kept as a line of `/reminders/reminders.md`. The Service checks each second, once the clock is set: what is due raises a Notification (source Reminders, so Enter in the Notifications opens the App); a one-off is then done, a repeating one moves to its next time at the same local hour, whatever the clocks did. What came due while the clock wasn't set fires once, marked missed. The console's `reminders` lists them and `remind <minutes> <name>` adds one.
+
 ## Storage
 
 The Storage App (docs/milestones/F1.md) shows what's on the SD card: each folder's entries with their size and date, folders first. Enter opens a folder, Back goes up; `s` sorts by name, date or size. It works on one item at a time, with a clipboard:
@@ -235,6 +240,7 @@ The commands are one table, `lib/debug/src/command_table.cpp`: their names, what
 | `sound on` / `sound off` | Toggles the Sound setting (beep + LED flash) |
 | `volume` / `volume <0-10>` | Says the Volume, or sets it |
 | `todo` | The ToDo lists: file, checked of all, title |
+| `reminders` / `remind <minutes> <name>` | The Reminders, to come and done, with when; or a new one that many minutes from now |
 | `notifications` / `notifications clear` | This session's Notifications, newest first: when each came, its level, its text and the App Enter opens; or empties the list |
 | `play <path>` / `play pause\|stop\|next\|prev\|resume\|status` / `play seek <±seconds>` | The Player: plays a Sound File and the rest of its folder, pauses and plays on, stops, skips, resumes the last file, moves forward or back by that many seconds, or says what is playing (format, place, memory held) |
 | `theme` / `theme <0-6> [light\|dark]` | Lists the colour themes, or picks one and its side |

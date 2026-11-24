@@ -55,6 +55,7 @@ sd card | sd list | cat <path> | log <text> | burst | sound on|off | volume [0-1
 play <path> | play [status] | play pause | play stop | play next | play prev | play resume | play seek <+-seconds>   the Player
 notifications | notifications clear   this session's Notifications, newest first, or none
 todo   the ToDo lists, with how many items of each are checked
+reminders | remind <minutes> <name>   the Reminders, or a new one that many minutes from now
 Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command
 ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time
 tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one
@@ -94,6 +95,7 @@ The commands are one table, `lib/debug/src/command_table.cpp`: their names, what
 | `sound on` / `sound off` | Toggles the Sound setting (beep + LED flash) |
 | `volume` / `volume <0-10>` | Says the Volume, or sets it |
 | `todo` | The ToDo lists: file, checked of all, title |
+| `reminders` / `remind <minutes> <name>` | The Reminders, to come and done, with when; or a new one that many minutes from now |
 | `notifications` / `notifications clear` | This session's Notifications, newest first: when each came, its level, its text and the App Enter opens; or empties the list |
 | `play <path>` / `play pause\|stop\|next\|prev\|resume\|status` / `play seek <±seconds>` | The Player: plays a Sound File and the rest of its folder, pauses and plays on, stops, skips, resumes the last file, moves forward or back by that many seconds, or says what is playing (format, place, memory held) |
 | `theme` / `theme <0-6> [light\|dark]` | Lists the colour themes, or picks one and its side |

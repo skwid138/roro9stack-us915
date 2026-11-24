@@ -199,6 +199,14 @@ _Avoid_: checklist, task
 One line of a ToDo list that can be checked: `- [ ] milk`. Checked, it stays in its place until the checked Items are cleared.
 _Avoid_: task, entry
 
+**Reminder**:
+A name, an optional description, a date and time, and a repeat (once, daily, weekly), made in the Reminders App. When its time comes it raises a Notification; a one-off is then done, a repeating one moves to its next time. Kept on the card, in `/reminders/reminders.md`, its time in local time.
+_Avoid_: alarm, event, appointment
+
+**Reminder Service**:
+The Service that fires Reminders, whatever App is in front and with the screen off. Nothing fires before the clock is set; what came due meanwhile fires then, as missed.
+_Avoid_: scheduler
+
 **Gemtext**:
 The text format of Gemini pages, in `.gmi` files: one kind of line per line, text, a link, a heading of three levels, a list item, a quote, and blocks kept as they are. The Gemini App, Notes and Storage draw it the same way, as a page.
 _Avoid_: markdown, gemini file, `.gemtext`

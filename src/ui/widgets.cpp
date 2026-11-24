@@ -110,10 +110,10 @@ void textLines(Canvas& c, const std::vector<std::string>& lines, int firstLine, 
     }
 }
 
-void lineEditor(Canvas& c, const LineEditor& editor, Rect area) {
+void lineEditor(Canvas& c, const LineEditor& editor, Rect area, bool focused) {
     c.setFont(&fonts::body);
     c.setTextDatum(top_left);
-    c.drawRect(area.x, area.y, area.w, kLineHeight + 4, kAccent);
+    c.drawRect(area.x, area.y, area.w, kLineHeight + 4, focused ? kAccent : kMuted);
 
     const std::string& text = editor.text();
     int cursorX = c.textWidth(text.substr(0, editor.cursor()).c_str());
@@ -123,7 +123,7 @@ void lineEditor(Canvas& c, const LineEditor& editor, Rect area) {
     c.setClipRect(area.x + 2, area.y + 1, area.w - 4, kLineHeight + 2);
     c.setTextColor(kText);
     c.drawString(text.c_str(), area.x + 3 - scroll, area.y + 3);
-    c.fillRect(area.x + 3 + cursorX - scroll, area.y + 2, 1, kLineHeight, kAccent);
+    if (focused) c.fillRect(area.x + 3 + cursorX - scroll, area.y + 2, 1, kLineHeight, kAccent);
     c.clearClipRect();
 }
 

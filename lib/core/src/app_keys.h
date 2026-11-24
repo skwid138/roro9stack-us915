@@ -539,6 +539,28 @@ inline constexpr KeyHelp kTodoCheck[] = {
     {"`", "the lists"},
 };
 
+// reminders: Reminders, the list
+inline constexpr KeyHelp kReminders[] = {
+    {"; .", "up, down"},
+    {", /", "a page up, down"},
+    {"Enter", "change it"},
+    {"n", "a new reminder"},
+    {"d  Del", "delete it"},
+    {"c", "clear the past ones"},
+};
+
+// reminder-form: Reminders, a reminder
+inline constexpr KeyHelp kReminderForm[] = {
+    {"Tab  Aa Tab", "the next field, the one before"},
+    {"Fn ; .", "the field before, the next"},
+    {"; .", "when: the value up, down"},
+    {", /", "when: the day, month, year, hour, minute"},
+    {"Aa ; .", "the minutes one at a time"},
+    {"; . , /", "repeat: once, daily, weekly"},
+    {"Enter", "keep it"},
+    {"`", "leave it as it was"},
+};
+
 // notes-view: Notes, a note
 inline constexpr KeyHelp kNotesView[] = {
     {"; .", "scroll"},
