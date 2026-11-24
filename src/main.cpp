@@ -233,7 +233,7 @@ void setup() {
 
     auto cfg = M5.config();
     cardputer::begin(cfg);
-    M5.Display.setRotation(1);
+    M5.Display.setRotation(0);  // landscape, keyboard below: 0 since M5GFX 0.3.0 (it was 1)
     // Receive: sd put sends 1 chunk at a time. Send: the console skips the port when it's full, room for a
     // burst like `tasks`.
     usb::begin(2 * FileReceiver::kChunk, 1024);

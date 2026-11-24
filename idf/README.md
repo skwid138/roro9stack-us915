@@ -28,7 +28,7 @@ The image is `build/roro9stack.bin`, signed and pushed as any other (`scripts/ma
 | `partitions.csv` | Arduino-ESP32's `default_8MB.csv`: the app slots must stay where they are, or updates over the air break |
 | `CMakeLists.txt` | MeshCore's table sizes and WireGuard's, the variant's definitions; warnings not errors, but return-type; C++20; mbedTLS's dynamic buffers built from a patched copy (`patches/esp-idf`) |
 | `main/` | `src/`: the firmware's own code, found by a glob (a file added is built at the next build) |
-| `main/idf_component.yml` | Espressif's libsodium from the registry; M5GFX 0.2.33 and M5Unified 0.2.26 from `third_party/` (`override_path`: by git tag, M5Unified's own request brought M5GFX 0.3.0, which turns the screen) |
+| `main/idf_component.yml` | Espressif's libsodium from the registry; M5GFX and M5Unified 0.3.0 from `third_party/` (`override_path`: by git tag, M5Unified's own request would bring M5GFX from the registry) |
 | `components/roro_lib` | `lib/`, upstream MeshCore with it |
 | `components/RadioLib`, `libssh`, `wireguard` | Our build files, on sources `fetch_sources.sh` clones at the pinned tags into `third_party/`. libssh's `port/` (its `config.h` and what ESP-IDF lacks) comes from Espressif's port, github.com/david-cermak/libssh, changed as its `CMakeLists.txt` says |
 | `patches/<library>/*.patch` | Our fixes to a library, applied by `fetch_sources.sh` after the clone; a clone remembers which (`.roro-patches`), and a changed patch makes a fresh one. libssh: mbedTLS 4 support and ESP-IDF build fixes as Espressif's port carries them, then ours: a channel read without its buffer returns an error, the channel packet size settable, a `#warn` typo, the constant tables in flash |
