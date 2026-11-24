@@ -41,10 +41,12 @@ enum Holder : uint16_t {
     Gemini = 1 << 4,     // a page in memory, or a fetch under way
     Scanner = 1 << 5,    // the LoRa Scanner's packet list
     Mesh = 1 << 6,       // the node, its tables and its history (~12 KB)
+    Player = 1 << 8,     // a Sound File playing or paused, 38 to 90 KB by format: stopped, not closed
 };
 
 // What to do about `holders`, `except` the one asking (it can't close itself): "switch Bluetooth off (Settings >
-// Network; it takes a restart)", "close SSH or IRC", or "" when nothing open holds much.
+// Network; it takes a restart)", "close SSH or IRC", "close IRC, or stop the Player", or "" when nothing open holds
+// much.
 std::string advice(uint16_t holders, uint16_t except = 0);
 
 // "Not enough memory (`counts`): " and the advice; without advice, "Not enough memory (`counts`): try again in a
