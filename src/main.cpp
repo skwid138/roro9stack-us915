@@ -1141,7 +1141,7 @@ static void startNoiseTest(const std::string& which) {
     }
 }
 
-// `key <name|char>`: a key as if pressed (key up|down|left|right|select|back|home|del|tab|space|help|shot).
+// `key <name|char>`: a key as if pressed (key up|down|left|right|select|back|home|del|tab|space|help|shot|voldown|volup).
 static void keyCommand(std::string k) {
     // ctrl- alt- shift- before the name, in any order: `key ctrl-down`, `key alt-up`, `key ctrl-b`.
     bool ctrl = false, alt = false, shift = false;
@@ -1153,13 +1153,15 @@ static void keyCommand(std::string k) {
     }
     Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
             : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
-            : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot : Key::Select;
+            : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot
+            : k == "voldown" ? Key::VolumeDown : k == "volup" ? Key::VolumeUp : Key::Select;
     KeyEvent ev = k == "space"                       ? KeyEvent::character(' ')
                   : k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0])
                                                   : KeyEvent::of(key);
     ev.ctrl = ctrl;
     ev.alt = alt;
     ev.shift = shift;
+    if (pocketKey(ev) && power->screen() == ScreenState::Off) return handleKey(ev);  // as on the keyboard: it stays dark
     if (!power->onKey(nowMs())) handleKey(ev);
 }
 
