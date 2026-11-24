@@ -58,6 +58,7 @@ bool TlsClient::connect(const char* host, uint16_t port, uint32_t timeoutMs) {
     }
     if ((ret = mbedtls_ssl_set_hostname(&s.ssl, host))) return fail(ret), false;
     mbedtls_ssl_conf_rng(&s.config, mbedtls_ctr_drbg_random, &s.drbg);
+    if (smallRecords_ && (ret = mbedtls_ssl_conf_max_frag_len(&s.config, MBEDTLS_SSL_MAX_FRAG_LEN_4096))) return fail(ret), false;
     if ((ret = mbedtls_ssl_setup(&s.ssl, &s.config))) return fail(ret), false;
     mbedtls_ssl_set_bio(&s.ssl, &s.net, mbedtls_net_send, mbedtls_net_recv, nullptr);
 

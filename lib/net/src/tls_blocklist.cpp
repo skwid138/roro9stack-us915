@@ -24,7 +24,7 @@ bool tlsBlocked(const std::string& host) {
 }
 
 std::string tlsBlockedReason(const std::string& host) {
-    return host + " is blocked: its TLS handshake restarts this device";
+    return host + " is blocked: it sends its TLS handshake in pieces this device can't put together";
 }
 
 }  // namespace roro::net

@@ -536,6 +536,7 @@ void GeminiService::fetchOne(const std::string& url, GeminiPage& page, bool load
     size_t freeBefore = esp_get_free_heap_size();  // what's left once the connection closes again
     Counted<net::TlsClient> tls(net::User::Gemini);
     tls.setInsecure();  // trust on first use: the pinned fingerprint is what counts (Q71)
+    tls.askForSmallRecords();  // a large page beside Bluetooth: 12 KB less, if the server agrees (issue #176)
     if (!tls.connect(u.host.c_str(), u.portOrDefault())) {
         page.error = "Cannot connect to " + u.host;
         return;

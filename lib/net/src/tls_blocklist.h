@@ -2,10 +2,12 @@
 
 #include <string>
 
-// TLS servers this device must not connect to (ADR 0006, 2026-11-20). ESP-IDF 5.5's dynamic TLS
-// buffers overflow the heap when a server splits a handshake message over several records, and
-// these split theirs into 512-byte records: a handshake with one restarts the device. They were
-// found by a scan of 2,808 Gemini capsules (no IRC network or large website does it).
+// TLS servers this device can't connect to (ADR 0006, 2026-11-20): they send their handshake in
+// 512-byte records, a message split over several. ESP-IDF 5.5's dynamic TLS buffers overflowed the heap
+// on that, and restarted the device; with the fixes of idf/patches/esp-idf (2026-11-24) they refuse the
+// record instead, and the handshake fails all the same (ServerHello and Certificate share a record). So
+// they're refused by name, with words that say why. They were found by a scan of 2,808 Gemini capsules
+// (no IRC network or large website does it).
 namespace roro::net {
 
 // True for a listed host: any case, a trailing dot ignored, its subdomains not included.

@@ -29,7 +29,7 @@ void test_other_hosts_are_not() {
 }
 
 void test_the_reason_names_the_host() {
-    TEST_ASSERT_EQUAL_STRING("jeffrey.cam is blocked: its TLS handshake restarts this device", tlsBlockedReason("jeffrey.cam").c_str());
+    TEST_ASSERT_EQUAL_STRING("jeffrey.cam is blocked: it sends its TLS handshake in pieces this device can't put together", tlsBlockedReason("jeffrey.cam").c_str());
 }
 
 int main() {
