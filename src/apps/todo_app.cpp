@@ -107,7 +107,7 @@ void TodoApp::reload(const std::string& select) {
     auto pending = std::make_shared<Pending>();
     pending_ = pending;
     storage_.runJob([pending]() {
-        if (!card::exists(kFolder)) card::mkdir(kFolder);
+        card::ensureFolder(kFolder);
         std::vector<Summary> lists = readLists();
         std::lock_guard<std::mutex> g(pending->lock);
         pending->lists = std::move(lists);

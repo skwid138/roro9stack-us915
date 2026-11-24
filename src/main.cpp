@@ -876,7 +876,7 @@ static void saveScreenshot() {
         const uint8_t* pixels = static_cast<const uint8_t*>(frame.getBuffer());
         int w = frame.width(), h = frame.height();
         if (!pixels) return (void)console.println("screenshot: error no frame");
-        if (!card::exists("/screenshots")) card::mkdir("/screenshots");
+        card::ensureFolder("/screenshots");
         card::File f = card::open(path.c_str(), "w");
         if (!f) return (void)console.printf("screenshot: error the card refused to make %s\n", path.c_str());
         png::Rgb332Writer writer(w, h, [&f](const uint8_t* data, size_t len) { return f.write(data, len) == len; });

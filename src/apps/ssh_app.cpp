@@ -115,7 +115,7 @@ void SshApp::setFont(int index) {
 void SshApp::writePublicKey() {
     std::string line = ssh_.publicKey() + "\n";
     storage_.runJob([line]() {
-        if (!card::exists("/ssh")) card::mkdir("/ssh");
+        card::ensureFolder("/ssh");
         File f = card::open(kPublicKeyPath, "w");
         if (f) {
             f.write(reinterpret_cast<const uint8_t*>(line.data()), line.size());

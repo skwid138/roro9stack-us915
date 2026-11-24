@@ -60,9 +60,6 @@ class DebugConsole : public Service {
     bool authenticate(net::TcpClient& client);
     // Binary commands, answered on this task: true if `line` was one.
     bool binaryCommand(net::TcpClient& client, const std::string& line);
-    // Runs `job` on the storage task (where card access is safe) and waits for it. False if the
-    // card isn't mounted, in which case the storage task never runs it.
-    bool onStorage(std::function<void()> job);
     void get(net::TcpClient& client, const std::string& path);
     void put(net::TcpClient& client, const std::string& args);
     void screenshot(net::TcpClient& client);

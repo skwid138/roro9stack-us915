@@ -270,10 +270,8 @@ bool DebugConsole::binaryCommand(net::TcpClient& client, const std::string& line
     return true;
 }
 
-bool DebugConsole::onStorage(std::function<void()> job) { return storage_.runAndWait(std::move(job)); }
-
 void DebugConsole::get(net::TcpClient& client, const std::string& path) {
-    bool ran = onStorage([&]() {
+    bool ran = storage_.runAndWait([&]() {
         File f = card::open(path.c_str());
         if (!f || f.isDirectory()) return (void)client.printf("get: error cannot open %s\n", path.c_str());
         size_t size = f.size();
@@ -307,7 +305,7 @@ void DebugConsole::put(net::TcpClient& client, const std::string& args) {
     };
     std::unique_ptr<Incoming> in(new (std::nothrow) Incoming(r.path(), r.size()));
     if (!in) return (void)client.print("put: error not enough memory\n");
-    bool ran = onStorage([&]() {
+    bool ran = storage_.runAndWait([&]() {
         files::PartFile& part = in->part;
         uint8_t* buf = in->buf;
         constexpr size_t kBuf = sizeof Incoming::buf;
