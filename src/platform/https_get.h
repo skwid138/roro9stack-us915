@@ -18,9 +18,10 @@ namespace roro {
 class HttpsGet {
    public:
     // A download, for an install: with dynamic TLS buffers (ADR 0006) an install took 65 KB in its task at the
-    // lowest (2026-11-20, from 94.4 free: 22.5 KB left), the TLS connection, the install's buffers and full
-    // 16 KB records together. It starts with at least this much free; Q86's 20 KB to spare would want 85.
-    static constexpr size_t kNeedFree = 80 * 1024;
+    // lowest (memory::cost::kInstall), the TLS connection, the install's buffers and full 16 KB records together.
+    // It starts with at least this much free: 80 KB, kept (ADR 0006), 5 above that cost less the update task's
+    // 7 KB stack, and the margin; Q86's 20 KB to spare would want 85.
+    static constexpr size_t kNeedFree = memory::inTask(memory::cost::kInstall, 7168) + 5 * 1024;
     // A short answer (a check, a list, a probe): a check took 31.4 KB in its task (2026-11-20), 35.3 with its
     // stack measured from rest (2026-11-23): less the update task's 7 KB stack, and the margin (memory_room.h),
     // 38 KB in the task (it was 64).
@@ -28,8 +29,9 @@ class HttpsGet {
 
     // Carrying on a download (issue #54) happens in the middle of an install, whose own buffers
     // (about 8 KB, measured: 78 KB free between two connections) are already taken out of what is
-    // free, and with the screen taken over nothing else will ask for memory: the peak and 12 KB.
-    static constexpr size_t kNeedFreeToCarryOn = 64 * 1024;
+    // free, and with the screen taken over nothing else will ask for memory: a TLS connection's peak as it was
+    // before dynamic buffers (memory::cost::kTlsStatic, not measured again for this) and 12 KB, 64 KB.
+    static constexpr size_t kNeedFreeToCarryOn = memory::cost::kTlsStatic + 12 * 1024;
 
     explicit HttpsGet(net::User user) : tls_(user) {}
     ~HttpsGet() { close(); }

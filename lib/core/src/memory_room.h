@@ -15,18 +15,23 @@ namespace roro::memory {
 // Console session; v0.30.0-122, Bluetooth off and on): the most it took below what was free when it began. Free
 // was then 105 KB without Bluetooth, 54 KB with it (largest block 60 KB and 31.7 KB). A feature's floor is its
 // cost and kMargin (ADR 0006, ADR 0012); one checked inside its own task, once the task has its stack, is the
-// cost less that stack (inTask). Measure again with the same commands when one of them changes.
+// cost less that stack (inTask). Measure again with the same commands when one of them changes. Gemini keeps its
+// own 20 KB while receiving in the margin's place (fetch_rules.h: a full record can arrive on top); an install
+// and a download carried on keep the figures they had before (https_get.h), from the older costs below.
 constexpr size_t kMargin = 10 * 1024;  // what else moves meanwhile: up to 7 KB seen idle (mesh, Wi-Fi, the phone)
 namespace cost {
 constexpr size_t kTls = 37 * 1024;          // `tls`, with its 12 KB task: a handshake and a full record
 constexpr size_t kUpdateCheck = 35 * 1024;  // an update check, with its 7 KB task
-constexpr size_t kGemini = 25 * 1024;       // a small page with its 6 KB task (a 165 KB one, read in 11 KB: 43; a large page in 4 KB records, from a server that agrees to them, about 33: ADR 0006)
+constexpr size_t kGemini = 25 * 1024;       // a small page with its 6 KB task, 19 in it (a 165 KB one, read in 11 KB: 43; a large page in 4 KB records, from a server that agrees to them, about 33: ADR 0006)
 constexpr size_t kIrcConnect = 44 * 1024;   // connecting, with its 6 KB task; online it holds 28, and its lines up to 12
 constexpr size_t kSsh = 61 * 1024;         // opening a session (59, then 61 with 4 KB packets); open, it holds 49
 constexpr size_t kScp = 78 * 1024;         // a 200 KB download with 4 KB packets (an upload: 73); 83 with 32 KB ones
 constexpr size_t kMeshStart = 28 * 1024;   // the node made and the card read back; running, it holds 18
 constexpr size_t kBluetooth = 50 * 1024;   // held while it runs, the stack's; a phone connecting adds about 4
 constexpr size_t kFileApp = 6 * 1024;      // Storage or Notes opening (3), and their list as it grows
+// Older, not measured again with the commands above.
+constexpr size_t kInstall = 72 * 1024;     // an install, with its 7 KB task: 65 in it (2026-11-20, from 94.4 free: 22.5 left), the connection, the install's buffers (about 8) and full 16 KB records
+constexpr size_t kTlsStatic = 52 * 1024;   // a TLS connection before ADR 0006's dynamic buffers (ADR 0009): what carrying a download on is still counted from
 }  // namespace cost
 constexpr size_t floorFor(size_t featureCost) { return featureCost + kMargin; }
 // The same, checked by a task that already has its `stack` (FreeRTOS's control block, ~350 B, in the margin).

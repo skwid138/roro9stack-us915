@@ -5,6 +5,7 @@
 #include <string>
 
 #include "key_value_store.h"
+#include "memory_room.h"
 #include "text_buffer.h"
 
 // What a Gemini fetch decides, apart from the sockets and the card (architecture review, finding #5): the
@@ -14,12 +15,14 @@
 namespace roro::gemini {
 
 // Q86: no fetch below kStartFloor free; once the page is in, kSteadyFloor left; while the connection is
-// open, kTransientFloor. Measured 2026-11-23 (lib/core memory_room.h): the connection takes 19 KB in the fetch's
-// task, so a start leaves it kTransientFloor besides; the page's budget keeps the floors after that (a 165 KB page
-// beside Bluetooth went no lower than 11 KB). 30 KB left once a page is in lets one of about 20 KB stay beside
-// Bluetooth (54 KB free), the owner's choice. They were 55 and 40.
+// open, kTransientFloor. A start is the fetch's measured cost (memory::cost::kGemini) less its task's 6 KB stack,
+// already taken when it checks: 19 KB for the connection, so it leaves kTransientFloor besides, in kMargin's place
+// (a full 16 KB record can arrive on top: ADR 0006); the page's budget keeps the floors after that (a 165 KB page
+// beside Bluetooth went no lower than 11 KB). kTransientFloor and kSteadyFloor are decisions, not costs: 30 KB left
+// once a page is in lets one of about 20 KB stay beside Bluetooth (54 KB free), the owner's choice. They were 55
+// and 40.
 constexpr size_t kTransientFloor = 20 * 1024;
-constexpr size_t kStartFloor = 19 * 1024 + 1024 + kTransientFloor;  // 40 KB: the connection, its task's block, and 20
+constexpr size_t kStartFloor = memory::cost::kGemini - 6144 + 1024 + kTransientFloor;  // 40 KB: the connection, its task's block, and 20
 constexpr size_t kSteadyFloor = 30 * 1024;
 constexpr size_t kMaxBody = 64 * 1024;  // Q74: a page in RAM
 constexpr size_t kBytesPerLine = 16;    // a line's cost beside its text (index, references)

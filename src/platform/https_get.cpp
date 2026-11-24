@@ -13,6 +13,11 @@
 
 namespace roro {
 
+// The figures as they were before memory_room.h held them (review S10): built from it, they didn't change.
+static_assert(HttpsGet::kNeedFree == 80 * 1024);
+static_assert(HttpsGet::kNeedFreeToCarryOn == 64 * 1024);
+static_assert(HttpsGet::kNeedFreeForAnswer == 38 * 1024);
+
 namespace {
 constexpr time_t kClockSetAfter = 1700000000;  // 2023-11: anything earlier is the clock's default
 
