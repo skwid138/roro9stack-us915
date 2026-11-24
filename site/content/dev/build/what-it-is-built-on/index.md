@@ -34,14 +34,14 @@ ESP-IDF's settings tool drops a setting whose dependencies aren't met without a 
 
 | Library | Pinned at | What for | Built by |
 |---|---|---|---|
-| **M5Unified** | 0.2.26 | The board's start-up, the speaker, the IMU, the internal I2C bus (the keyboard, the radio cap's expander) | its own build file |
-| **M5GFX** | 0.2.33 | The screen's driver and drawing; our widget kit is on it ([ADR 0002](/dev/decisions/0002-own-widget-kit-on-m5gfx/)) | its own build file |
+| **M5Unified** | 0.3.0 | The board's start-up, the speaker, the IMU, the internal I2C bus (the keyboard, the radio cap's expander) | its own build file |
+| **M5GFX** | 0.3.0 | The screen's driver and drawing; our widget kit is on it ([ADR 0002](/dev/decisions/0002-own-widget-kit-on-m5gfx/)) | its own build file |
 | **RadioLib** | 7.8.1 | The SX1262 LoRa radio: the scanner and the mesh | ours, without its hardware layers: `src/platform/radio_hal` is the one used |
 | **WireGuard** (esphome) | 0.4.8 | The WireGuard VPN | ours, on Espressif's libsodium |
 | **libssh** | 0.12.2 | The SSH and SCP clients | ours, from Espressif's port ([ADR 0013](/dev/decisions/0013-esp-idf-without-arduino/), *Later*): its mbedTLS 4 support patched in, without its own copies of curve25519 and Ed25519, its constant tables in flash, 4 KB packets and an 8 KB window |
 | **libsodium** (Espressif) | 1.0.22~1 | Ed25519 and X25519 for SSH, WireGuard and MeshCore, and random numbers | ESP-IDF's component manager |
 
-M5Unified and M5GFX run without `ARDUINO` defined, a path their authors test less. Their pins hold back a known break: 0.3.0 of both draws the screen turned a quarter. They are used from their tags in place (`override_path`), since M5Unified's own request for M5GFX brought 0.3.0 from the registry whatever else was asked. The other three are built by our own files in `idf/components/`, on sources `idf/fetch_sources.sh` clones at their tags.
+M5Unified and M5GFX run without `ARDUINO` defined, a path their authors test less. 0.3.0 of both made rotation 0 the board's upright position, where it was 1 on the Cardputer (2026-11-24: `setRotation(0)` in `src/main.cpp`; 0.3.0 had drawn the screen turned a quarter on 2026-11-10, before that was known). They are used from their tags in place (`override_path`), since M5Unified's own request for M5GFX would bring one from the registry whatever else was asked. The other three are built by our own files in `idf/components/`, on sources `idf/fetch_sources.sh` clones at their tags.
 
 There is **one libsodium**, Espressif's: ESP-IDF refuses two components of that name, and libssh's own copies of the same functions are left out of its build.
 
@@ -63,6 +63,6 @@ The other folders of `lib/` are our own code (the Gemini client, IRC, the mesh, 
 
 1. **Our layer.** What Arduino did over years of other people's use, `src/platform/` has done since November 2026. Its first days by hand found the USB console's line endings wrong; a behaviour Arduino gave without our knowing may still be missing somewhere seldom used. A fault that looks like a library's may be ours.
 2. **ESP-IDF 5.5's dynamic TLS buffers.** A server that split one handshake message over several records overflowed the heap and restarted the device, and so could anyone between the device and a server, such as a hostile Wi-Fi network. ESP-IDF fixed it on its master branch; no release branch has it yet. Since 2026-11-24 the firmware carries that fix, and one of ours, as patches (`idf/patches/esp-idf`, applied to a copy in the build folder), so such a handshake now fails instead ([ADR 0006](/dev/decisions/0006-framework-rebuilt-for-smaller-tls-buffers/)). The three capsules that send their handshake in 512-byte records still can't be read, and are refused by name with words that say why (`lib/net/src/tls_blocklist.cpp`). When an ESP-IDF release brings the fix, the patches go.
-3. **The M5 libraries.** They move fast, and run here without Arduino: 0.3.0 broke the screen. Raise their pins on purpose, and look at the screen, the keys and the sound.
+3. **The M5 libraries.** They move fast, and run here without Arduino: 0.3.0 turned the screen a quarter, and changed how the board is recognised. Raise their pins on purpose, and look at the screen, the keys and the sound.
 4. **Settings that hold something up unseen.** PPP isn't used, yet WireGuard needs it on (see above). A setting that looks unused may still be one of these: take one out only with the VPN, Bluetooth, the card and an update tried on the device. Probation rolls a build that fails to start back by itself.
 5. **MeshCore.** It is copied unchanged, so updating it is a copy, not a merge: copy the files its README lists from the new commit, read upstream's changes, check that `port/` still covers what the files include, and run the host tests; `test_meshcore_upstream` holds the port to upstream's own results.
