@@ -13,6 +13,7 @@ What it does today:
 - **IRC:** over TLS, with logs on the card.
 - **Wi-Fi Tools:** the networks around, sorted, filtered, logged.
 - **Notes:** Gemtext files of any size, read as pages that link to each other, edited as raw text, saved by themselves.
+- **ToDo:** Markdown task lists, checked with a key, edited as text.
 - **Storage:** the SD card: copy, move, rename, delete; viewers for text, hex, pictures (PNG, JPEG, BMP, GIF), tracks, captures and update files; **sharing with a phone's browser**.
 - **Shell:** the firmware's commands on the device itself, with completion, including `ping`, `nslookup`, `port`, `traceroute`, `tls` and `ifconfig`.
 - **System:** load, tasks, memory, network, battery, live.
@@ -150,6 +151,10 @@ The LoRa Scanner (docs/milestones/M3.md) listens with the Cap's radio and **neve
 
 The Mesh App (docs/milestones/M4.md, M5.md) is **MeshCore**. **Settings > GNSS and radio > Mesh** is **Off**, **Listening** (the default: the Mesh Service hears the mesh in the background, on MeshCore's EU/UK Narrow setting, and transmits nothing) or **Sending** (with the Region confirmed; the first time, the device makes its own Ed25519 key and keeps it). **Channels:** Public, and the ones you follow: `a` adds one, as `#name` (a hashtag channel, whose key anyone can work out from its name) or as a name, a space and its secret in 32 hex digits (a private one); `d` stops following one. **Private conversations** are listed after them; `m` on a node's page starts one. A channel or a conversation has a line to write in: Enter sends (160 bytes). Your messages say `sending`, `sent`, `delivered` (a private one acknowledged), `failed` (no acknowledgement after 3 tries; ctrl+r sends it again) or `heard repeated` (a repeater passed a channel message on). New messages are counted, put a dot after the radio's `L`, and show as a Notification, silently unless **Mesh sound** is on. **Nodes** (Tab): every node whose advert was heard and whose signature checks out, with its kind, when, and how far when both it and the GNSS have a position; Enter shows its page. Sending, the device advertises itself zero-hop at each start; `a` on the node list sends a flood advert after asking; **Mesh position** says what adverts give of where you are (not sent, exact, or rounded to about 1 km). **It transmits at +22 dBm, at most 10% of any hour** (a constant no setting changes; when the hour is spent the App says how long to wait), never without the time, and never relays. The device's key is exported and imported over USB only (`mesh key export`, `mesh key import`). Nodes and messages are kept on the card in `/mesh/`, as plain text; without a card the App says "not saved".
 
+## ToDo
+
+The ToDo App keeps lists in `/todo`, one Markdown task list each (`# Title`, then `- [ ] item` lines; `lib/todo`, host-tested). A list opens in check mode: Enter or Space checks an item and the file is rewritten at once, through a temporary file; `c` clears the checked items. `e` opens the Notes editor at the line chosen, with one rule added: Enter starts a new line with `- [ ] `, or takes the box off an item still empty. The console's `todo` lists the lists with their counts.
+
 ## Storage
 
 The Storage App (docs/milestones/F1.md) shows what's on the SD card: each folder's entries with their size and date, folders first. Enter opens a folder, Back goes up; `s` sorts by name, date or size. It works on one item at a time, with a clipboard:
@@ -229,6 +234,7 @@ The commands are one table, `lib/debug/src/command_table.cpp`: their names, what
 | `key up\|down\|left\|right\|select\|back\|home\|del\|tab\|space\|help\|shot\|voldown\|volup\|playpause\|notifications`, or `key <char>` | Injects a key press (`help` is Fn+h: the keys of the screen that is showing; `shot` is Fn+p: a screenshot; `voldown`, `volup` and `playpause` are Fn+-, Fn+= and Fn+space; `notifications` is Fn+n). `ctrl-`, `alt-` and `shift-` before it hold that key: `key ctrl-down`, `key alt-up`, `key ctrl-b` |
 | `sound on` / `sound off` | Toggles the Sound setting (beep + LED flash) |
 | `volume` / `volume <0-10>` | Says the Volume, or sets it |
+| `todo` | The ToDo lists: file, checked of all, title |
 | `notifications` / `notifications clear` | This session's Notifications, newest first: when each came, its level, its text and the App Enter opens; or empties the list |
 | `play <path>` / `play pause\|stop\|next\|prev\|resume\|status` / `play seek <±seconds>` | The Player: plays a Sound File and the rest of its folder, pauses and plays on, stops, skips, resumes the last file, moves forward or back by that many seconds, or says what is playing (format, place, memory held) |
 | `theme` / `theme <0-6> [light\|dark]` | Lists the colour themes, or picks one and its side |

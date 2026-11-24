@@ -30,6 +30,7 @@
 #include "apps/notes_app.h"
 #include "apps/settings_app.h"
 #include "apps/notifications_app.h"
+#include "apps/todo_app.h"
 #include "apps/player_app.h"
 #include "apps/storage_app.h"
 #include "apps/system_app.h"
@@ -345,6 +346,7 @@ void setup() {
         apps->open("gemini");
     };
     apps->registerApp({"notes", "Notes", false, notesApp, icons::notes, "local"});
+    apps->registerApp({"todo", "ToDo", false, new TodoApp(*storageService, *clockService, *power), icons::todo, "local"});
     auto* storageApp = new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi)));
     apps->registerApp({"storage", "Storage", false, storageApp, icons::storage, "local"});
     auto* playerApp = new PlayerApp(*player, *storageService);
@@ -1706,6 +1708,13 @@ static void runCommand(std::string line, bool fromSerial = false) {
             break;
         case Cmd::Sound: settings.setBool(Setting::Sound, on); break;
         case Cmd::Play: playCommand(args); break;
+        case Cmd::Todo: {
+            std::vector<TodoApp::Summary> lists;
+            if (!storageService->runAndWait([&]() { lists = TodoApp::readLists(); })) return (void)console.println("todo: no SD card");
+            for (const auto& l : lists) console.printf("todo: %s | %d/%d | %s\n", l.name.c_str(), l.done, l.total, l.title.c_str());
+            console.printf("todo: %u lists\n", (unsigned)lists.size());
+            break;
+        }
         case Cmd::Notifications: {  // notifications [clear]
             if (args == "clear") {
                 notificationLog.clear();

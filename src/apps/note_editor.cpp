@@ -183,17 +183,22 @@ std::string NoteEditor::open(const std::string& path) {
     return "";
 }
 
-std::string NoteEditor::openNew(const std::string& folder) {
+std::string NoteEditor::openNew(const std::string& folder, const std::string& extension, const std::string& start) {
     close();
     if (sys::largestBlock() < kRoomWanted) return noRoom();
     card_ = std::make_shared<Card>(storage_);
     doc_.reset(new NoteDocument(*card_, kCols, kRows));
     path_.clear();
     folder_ = folder;
+    extension_ = extension;
     problem_.clear();
     notice_.clear();
     givenUp_ = false;
     lastKeyMs_ = nowMs();
+    if (!start.empty()) {
+        doc_->text().insertText(start);
+        doc_->markClean();
+    }
     return "";
 }
 
@@ -227,7 +232,7 @@ bool NoteEditor::save(bool whole) {
             std::snprintf(stamp, sizeof stamp, "%04d%02d%02d-%02d%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour,
                           local.tm_min);
         }
-        path = files::joinPath(folder_, notes::nameFromFirstLine(doc_->text().firstLine(), stamp) + ".gmi");  // Gemtext
+        path = files::joinPath(folder_, notes::nameFromFirstLine(doc_->text().firstLine(), stamp) + extension_);  // Gemtext, or the App's
     }
     bool rewrite = whole || fresh || doc_->wantsRewrite();
     int percent = 0;
@@ -348,9 +353,17 @@ bool NoteEditor::onKey(const KeyEvent& e) {
             if (!text_->insert(e.ch)) say("Can't type: " + problem_);
             break;
         }
-        case Key::Select:
-            if (!text_->insert('\n')) say("Can't type: " + problem_);
+        case Key::Select: {
+            EnterRule rule;
+            if (onEnter) {
+                size_t cur = text_->cursor(), start = text_->startOfLine(cur);
+                bool first = doc_->cursor() - (cur - start) == 0;  // the note's own first line
+                rule = onEnter(text_->text().substr(start, cur - start), first);
+            }
+            for (int i = 0; i < rule.erase; i++) text_->backspace();
+            if (!rule.insert.empty() && !text_->insertText(rule.insert)) say("Can't type: " + problem_);
             break;
+        }
         case Key::Tab:
             if (!text_->insertText("  ")) say("Can't type: " + problem_);
             break;
@@ -391,7 +404,7 @@ void NoteEditor::draw(Canvas& c) {
     // The name, and whether the card has what's on screen.
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
-    std::string name = path_.empty() ? "New note" : files::fitName(files::baseName(path_), 26);
+    std::string name = path_.empty() ? newName : files::fitName(files::baseName(path_), 26);
     c.drawString(name.c_str(), 4, area.y + 1);
     std::string state = formatBytes(doc_->size()) + (dirty() ? (problem_.empty() ? ", typing" : ", NOT SAVED") : ", saved");
     if (path_.empty() && !dirty()) state = "empty";

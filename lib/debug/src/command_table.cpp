@@ -112,6 +112,7 @@ const CommandSpec kCommands[] = {
     {"sound off", Cmd::Sound, Args::None, false},
     {"volume", Cmd::Volume, Args::Optional, false},
     {"notifications", Cmd::Notifications, Args::Optional, false},
+    {"todo", Cmd::Todo, Args::None, false},
     {"play", Cmd::Play, Args::Optional, false},
     {"short", Cmd::Short, Args::None, false},
     {"normal", Cmd::Normal, Args::None, false},
@@ -172,6 +173,7 @@ const char* const kCommandHelp =
     "sd card | sd list | cat <path> | log <text> | burst | sound on|off | volume [0-10] | theme [0-6] [light|dark] | short | normal\n"
     "play <path> | play [status] | play pause | play stop | play next | play prev | play resume | play seek <+-seconds>   the Player\n"
     "notifications | notifications clear   this session's Notifications, newest first, or none\n"
+    "todo   the ToDo lists, with how many items of each are checked\n"
     "Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command\n"
     "ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time\n"
     "tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one\n"

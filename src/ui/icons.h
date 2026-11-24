@@ -35,6 +35,7 @@ extern const uint8_t ssh[32];  // ssh.png
 extern const uint8_t storage[32];  // storage.png
 extern const uint8_t system[32];  // system.png
 extern const uint8_t tetris[32];  // tetris.png
+extern const uint8_t todo[32];  // todo.png
 extern const uint8_t twenty48[32];  // twenty48.png
 extern const uint8_t wifi_tools[32];  // wifi-tools.png
 

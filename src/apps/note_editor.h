@@ -34,7 +34,18 @@ class NoteEditor {
         : storage_(storage), clock_(clock), power_(power) {}
 
     std::string open(const std::string& path);  // "" or why it can't be edited
-    std::string openNew(const std::string& folder);  // the same; no file until there's something to save (Q142)
+    // The same; no file until there's something to save (Q142). `extension`: the new file's (".gmi", ToDo's
+    // ".md"); `start`: text already there, which counts as nothing typed (ToDo's "# ").
+    std::string openNew(const std::string& folder, const std::string& extension = ".gmi", const std::string& start = "");
+
+    // What Enter does, when set (ToDo's lists: a new item after each line): given the text before the
+    // cursor on its line and whether that's the first line, the characters to delete and the text to type.
+    struct EnterRule {
+        int erase = 0;
+        std::string insert = "\n";
+    };
+    std::function<EnterRule(const std::string& beforeCursor, bool firstLine)> onEnter;
+    std::string newName = "New note";  // on the top line until it has a file (ToDo: "New list")
     void close();                               // saves what isn't yet
     bool isOpen() const { return static_cast<bool>(doc_); }
     const std::string& path() const { return path_; }  // "" for a new note nothing was typed in
@@ -70,7 +81,7 @@ class NoteEditor {
     PowerService& power_;
     std::shared_ptr<Card> card_;
     std::unique_ptr<notes::NoteDocument> doc_;
-    std::string path_, folder_;
+    std::string path_, folder_, extension_ = ".gmi";
     files::InUse::Hold hold_;
     uint32_t lastKeyMs_ = 0, lastTryMs_ = 0;
     bool givenUp_ = false;  // "Leave" after a save that failed

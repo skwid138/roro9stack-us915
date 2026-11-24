@@ -3,7 +3,7 @@
 # `featured`. Each says what the firmware does today (docs/milestones/W1.md, Q185); what isn't
 # built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg (three
 # across: 0 planned, 1 LoRa, 2 GNSS, 3 Wi-Fi, 4 Gemini, 5 IRC, 6 Notes, 7 System, 8 Storage,
-# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player, 14 Notifications). `screen` is a file in static/screens/, a screenshot
+# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player, 14 Notifications, 15 ToDo). `screen` is a file in static/screens/, a screenshot
 # from the device at 2x, in the default theme (roro9stack, dark); an App without one has none.
 
 [[app]]
@@ -97,6 +97,17 @@ icon = 6
 guide = "/guide/notes/"
 screen = "notes-list.png"
 alt = "The Notes App listing the 3 notes in /notes, each under its first line, with its date: Before the trip, test the new theme and new card"
+
+[[app]]
+tag = "ToDo"
+group = "Local"
+title = "Check it off"
+text = "Lists as Markdown task lists on the SD card: check an item with a key, edit the list as text. Enter in the editor starts the next item for you."
+fact = "Plain .md files in /todo"
+icon = 15
+guide = "/guide/todo/"
+screen = "todo.png"
+alt = "The ToDo App on the list Groceries, 3 of 6 checked: Milk and Bread ticked and struck through, Coffee beans chosen, then the heading Fruit with Apples, Pears ticked, and Lemons"
 
 [[app]]
 tag = "Storage"
