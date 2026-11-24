@@ -63,9 +63,9 @@ bool GamesApp::musicOn() {
     return music_ == 1;
 }
 
-// The tune sits under the beeps: its channel at two fifths, about 8 dB below them (both channel
+// The tune sits under the beeps: its channel at 144 of 255, about 10 dB below them (both channel
 // and speaker volumes count squared). How loud both are is the Volume's, set for every sound.
-constexpr uint8_t kTuneVolume = 104;
+constexpr uint8_t kTuneVolume = 144;
 
 void GamesApp::quiet() {
     M5.Speaker.stop(kTuneChannel);
