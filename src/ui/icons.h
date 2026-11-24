@@ -28,6 +28,7 @@ extern const uint8_t notes[32];  // notes.png
 extern const uint8_t notifications[32];  // notifications.png
 extern const uint8_t player[32];  // player.png
 extern const uint8_t pong[32];  // pong.png
+extern const uint8_t reminders[32];  // reminders.png
 extern const uint8_t settings[32];  // settings.png
 extern const uint8_t shell[32];  // shell.png
 extern const uint8_t snake[32];  // snake.png

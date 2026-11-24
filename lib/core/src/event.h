@@ -9,7 +9,7 @@ namespace roro {
 enum class NotificationLevel : int32_t { Info, Warning, Message, Quiet };
 
 // Where a Notification comes from: the App that Enter opens in the Notifications App. None: nowhere to go.
-enum class NotificationSource : int32_t { None, Irc, Mesh, Gnss, Lora, Gemini, Storage, Player, Settings, System, Led };
+enum class NotificationSource : int32_t { None, Irc, Mesh, Gnss, Lora, Gemini, Storage, Player, Settings, System, Led, Reminders };
 
 // Everything Services announce to the UI. Add new kinds before Count.
 enum class EventType : uint8_t {

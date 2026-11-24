@@ -39,7 +39,7 @@ void list(Canvas& c, const ListModel& model, theme::Rect area, const std::functi
 void textLines(Canvas& c, const std::vector<std::string>& lines, int firstLine, theme::Rect area);
 
 // One line of editable text with a cursor; scrolls horizontally to keep the cursor visible.
-void lineEditor(Canvas& c, const LineEditor& editor, theme::Rect area);
+void lineEditor(Canvas& c, const LineEditor& editor, theme::Rect area, bool focused = true);  // unfocused: a muted frame, no cursor
 
 // `big`, if any, goes under a one-line message in a large font: what has to be read from across a desk.
 void dialog(Canvas& c, const std::string& title, const std::string& message, const DialogModel& model,

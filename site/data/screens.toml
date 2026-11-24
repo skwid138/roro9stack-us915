@@ -217,3 +217,14 @@ home = false
 file = "todo.png"
 alt = "The ToDo App on the list Groceries, 3 of 6 checked: Milk and Bread ticked and struck through, Coffee beans chosen, then the heading Fruit with Apples, Pears ticked, and Lemons"
 caption = "ToDo, a list"
+
+[[screen]]
+file = "reminders.png"
+alt = "The Reminders App: Call the plumber in 1 h, Bins weekly in 3 h, chosen, and the past ones muted, Stretch and Tea is ready, on Tuesday; under the list, the chosen one's description, Out"
+caption = "Reminders"
+
+[[screen]]
+file = "reminder.png"
+alt = "A reminder being made: the name Bins, the description Out, when Wed 25 Nov 2026 00:15, and the repeat weekly, chosen"
+caption = "Reminders, a reminder"
+home = false

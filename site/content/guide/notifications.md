@@ -16,7 +16,7 @@ A **Notification** shows for three seconds as a Toast, over whatever App is open
 
 The newest is at the top. Each shows its text, in the colour of its Toast (a warning in the warning colour, a message in the message colour), and on the right **when it came**: the time (`14:32`), with the date on another day (`11-23 23:05`). Before the clock is set (no Wi-Fi, GNSS fix or phone yet), it says how long ago (`12 min ago`); once the clock is set, those show their time too.
 
-- **Enter** opens the App it came from: an IRC mention opens IRC, a mesh message the Mesh App, an update or the VPN Settings, a card warning Storage.
+- **Enter** opens the App it came from: an IRC mention opens IRC, a mesh message the Mesh App, a reminder Reminders, an update or the VPN Settings, a card warning Storage.
 - **Del** removes one; **c** clears them all, after a question.
 
 It keeps the last 50, in memory: a restart empties it.

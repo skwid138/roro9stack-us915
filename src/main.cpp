@@ -31,6 +31,8 @@
 #include "apps/settings_app.h"
 #include "apps/notifications_app.h"
 #include "apps/todo_app.h"
+#include "apps/reminders_app.h"
+#include "services/reminder_service.h"
 #include "apps/player_app.h"
 #include "apps/storage_app.h"
 #include "apps/system_app.h"
@@ -142,6 +144,7 @@ static SshApp* sshApp;
 static ShellApp* shellApp;
 static ScpService* scpService;  // not in Safe Mode
 static Notifier* notifier;
+static ReminderService* reminderService;
 static NotificationLog notificationLog;  // this session's Notifications, for the Notifications App
 static StatusLed* statusLed;
 static LauncherApp launcher;
@@ -347,6 +350,9 @@ void setup() {
     };
     apps->registerApp({"notes", "Notes", false, notesApp, icons::notes, "local"});
     apps->registerApp({"todo", "ToDo", false, new TodoApp(*storageService, *clockService, *power), icons::todo, "local"});
+    reminderService = new ReminderService(*storageService, *clockService, bus);
+    services.add(*reminderService);
+    apps->registerApp({"reminders", "Reminders", false, new RemindersApp(*reminderService, *storageService), icons::reminders, "local"});
     auto* storageApp = new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi)));
     apps->registerApp({"storage", "Storage", false, storageApp, icons::storage, "local"});
     auto* playerApp = new PlayerApp(*player, *storageService);
@@ -1708,6 +1714,27 @@ static void runCommand(std::string line, bool fromSerial = false) {
             break;
         case Cmd::Sound: settings.setBool(Setting::Sound, on); break;
         case Cmd::Play: playCommand(args); break;
+        case Cmd::Reminders: {
+            int64_t now = reminderService->now();
+            for (const reminders::Reminder* r : reminderService->book().sorted())
+                console.printf("reminders: %s | %s | %s%s%s\n", r->done ? "done" : "to come", now >= 0 ? reminders::whenText(r->at, now).c_str() : "?",
+                               r->name.c_str(), r->repeat == reminders::Repeat::Once ? "" : " | ", r->repeat == reminders::Repeat::Once ? "" : reminders::repeatName(r->repeat));
+            console.printf("reminders: %u, %u to come%s\n", (unsigned)reminderService->book().all().size(), (unsigned)reminderService->book().pending(),
+                           reminderService->clockSet() ? "" : "; the clock isn't set");
+            break;
+        }
+        case Cmd::Remind: {  // remind <minutes> <name>
+            size_t space = args.find(' ');
+            int minutes = std::atoi(args.c_str());
+            std::string name = space == std::string::npos ? "" : args.substr(space + 1);
+            if (minutes <= 0 || name.empty()) return (void)console.println("remind: error remind <minutes> <name>");
+            if (!reminderService->clockSet()) return (void)console.println("remind: error the clock isn't set");
+            reminders::Reminder r;
+            r.name = name;
+            r.at = reminderService->now() + minutes * 60;
+            console.println(reminderService->add(r) ? "remind: ok" : "remind: error a hundred already");
+            break;
+        }
         case Cmd::Todo: {
             std::vector<TodoApp::Summary> lists;
             if (!storageService->runAndWait([&]() { lists = TodoApp::readLists(); })) return (void)console.println("todo: no SD card");
