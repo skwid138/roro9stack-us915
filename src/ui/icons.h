@@ -25,6 +25,7 @@ extern const uint8_t lora[32];  // lora.png
 extern const uint8_t mesh[32];  // mesh.png
 extern const uint8_t mines[32];  // mines.png
 extern const uint8_t notes[32];  // notes.png
+extern const uint8_t notifications[32];  // notifications.png
 extern const uint8_t player[32];  // player.png
 extern const uint8_t pong[32];  // pong.png
 extern const uint8_t settings[32];  // settings.png

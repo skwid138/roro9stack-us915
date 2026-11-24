@@ -310,6 +310,21 @@ void test_fn_space_is_play_pause_in_both_modes() {
     }
 }
 
+// Fn+n: the Notifications, everywhere; n alone types, or is the App's.
+void test_fn_n_is_the_notifications_in_both_modes() {
+    for (bool typing : {true, false}) {
+        KeyMapper m;
+        m.setTextEntry(typing);
+        auto ev = press(m, withFn({'n'}));
+        TEST_ASSERT_EQUAL(1, ev.size());
+        TEST_ASSERT_EQUAL(static_cast<int>(Key::Notifications), static_cast<int>(ev[0].key));
+        release(m);
+        ev = press(m, chars({'n'}));
+        TEST_ASSERT_EQUAL(1, ev.size());
+        TEST_ASSERT_EQUAL('n', ev[0].ch);
+    }
+}
+
 void test_plain_h_still_types() {
     for (bool typing : {true, false}) {
         KeyMapper m;
@@ -411,6 +426,7 @@ int main() {
     RUN_TEST(test_fn_p_is_a_screenshot_in_both_modes);
     RUN_TEST(test_fn_minus_equals_are_the_volume_in_both_modes);
     RUN_TEST(test_fn_space_is_play_pause_in_both_modes);
+    RUN_TEST(test_fn_n_is_the_notifications_in_both_modes);
     RUN_TEST(test_plain_h_still_types);
     RUN_TEST(test_question_mark_is_help_only_when_not_typing);
     RUN_TEST(test_held_keys_are_known_between_events);

@@ -77,6 +77,10 @@ Yes, over SSH: the [SSH App](/guide/ssh/) is a terminal on another machine, with
 
 In the Storage App, press <kbd>w</kbd>: the device serves a small web page to any browser on the same Wi-Fi. Scan the QR code it shows, type the code, and upload or download. Nothing to install. See [From a phone](/guide/storage/#from-a-phone).
 
+## I missed a Toast: what did it say?
+
+Press **<kbd>Fn</kbd> + <kbd>n</kbd>**: the [Notifications](/guide/notifications/) list every Notification since the device started, newest first, with when each came. Enter opens the App it came from. The status bar's `N3` counts the ones you haven't looked at.
+
 ## Can it play music?
 
 **Yes: WAV, MP3 and FLAC** from the SD card, through its small speaker. Put the files in `/music` and open the [Player](/guide/player/). It goes on playing when you leave the App and with the screen off, and <kbd>Fn</kbd> + <kbd>space</kbd> pauses it from anywhere. <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> set the Volume.

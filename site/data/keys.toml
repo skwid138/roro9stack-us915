@@ -12,6 +12,7 @@ rows = [
     ["Fn p", "a screenshot, on the card"],
     ["Fn - =", "the Volume, down, up"],
     ["Fn space", "the Player, paused or on"],
+    ["Fn n", "the Notifications, or back"],
 ]
 
 [[scope]]
@@ -801,6 +802,17 @@ rows = [
     ["; .", "up, down"],
     [", /", "change the value: less, more"],
     ["Enter", "switch, next colour, or try a Notification's flash"],
+]
+
+[[scope]]
+id = "notifications"
+title = "The Notifications"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "open the App it came from"],
+    ["Del", "remove it"],
+    ["c", "clear them all"],
+    ["` Fn n", "back where you were"],
 ]
 
 [[scope]]

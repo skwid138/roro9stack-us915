@@ -113,7 +113,7 @@ std::string GeminiService::now() const {
 }
 
 void GeminiService::notify(const std::string& text) {
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(NotificationLevel::Info)));
+    bus_.publish(Event::notification(text.c_str(), NotificationLevel::Info, NotificationSource::Gemini));
 }
 
 bool GeminiService::start(Job job) {

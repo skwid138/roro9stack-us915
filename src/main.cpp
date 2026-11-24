@@ -29,6 +29,7 @@
 #include "apps/lora_scanner_app.h"
 #include "apps/notes_app.h"
 #include "apps/settings_app.h"
+#include "apps/notifications_app.h"
 #include "apps/player_app.h"
 #include "apps/storage_app.h"
 #include "apps/system_app.h"
@@ -140,6 +141,7 @@ static SshApp* sshApp;
 static ShellApp* shellApp;
 static ScpService* scpService;  // not in Safe Mode
 static Notifier* notifier;
+static NotificationLog notificationLog;  // this session's Notifications, for the Notifications App
 static StatusLed* statusLed;
 static LauncherApp launcher;
 static AppManager* apps;
@@ -189,6 +191,7 @@ static StatusInfo currentStatus() {
     s.meshUnread = meshService && meshService->totalUnread() > 0;
     s.muted = settings.getInt(Setting::Volume) == 0;
     if (player && player->active()) s.player = player->playing() ? StatusInfo::Player::Playing : StatusInfo::Player::Paused;
+    s.notifications = notificationLog.unseen();
     if (vpnService && vpnService->wanted())
         s.vpn = vpnService->state() == VpnService::State::Up ? StatusInfo::Vpn::Up : StatusInfo::Vpn::Trying;
     s.ssh = sshService && sshService->active();
@@ -275,6 +278,9 @@ void setup() {
     files::inUse().addRule(ircLogsInUse);
     statusLed = new StatusLed(*power);
     notifier = new Notifier(bus, settings, *statusLed);
+    bus.subscribe(EventType::Notification, [](const Event& e) {
+        notificationLog.add(e.text, static_cast<NotificationLevel>(e.a), static_cast<NotificationSource>(e.b), nowMs());
+    });
     bus.subscribe(EventType::SettingChanged, [](const Event& e) {
         if (e.a == static_cast<int32_t>(Setting::Volume)) audio::setVolume(settings.getInt(Setting::Volume));
     });
@@ -350,6 +356,9 @@ void setup() {
     apps->registerApp({"system", "System", false,
                        new SystemApp(*wifi, *battery, *storageService, *radioService, *gnssService, nvs), icons::system, "system"});
     apps->registerApp({"shell", "Shell", false, shellApp, icons::shell, "system"});
+    auto* notificationsApp = new NotificationsApp(notificationLog, *clockService);
+    notificationsApp->openApp = [](const char* id) { apps->open(id); };
+    apps->registerApp({"notifications", "Notifications", false, notificationsApp, icons::notifications, "system"});
     apps->registerApp({"demo", "Widget demo", true, new DemoApp(bus)});
     apps->registerApp({"setup", "Setup", true, new SetupApp(settings, *apps)});
 
@@ -364,15 +373,14 @@ void setup() {
     // one that was set up before this firmware is told once, here.
     if (!settings.getBool(Setting::HelpTold)) {
         if (settings.getBool(Setting::SetupDone))
-            bus.publish(Event::withText(EventType::Notification, "Fn+h: the keys of any screen", static_cast<int32_t>(NotificationLevel::Info)));
+            bus.publish(Event::notification("Fn+h: the keys of any screen", NotificationLevel::Info, NotificationSource::None));
         settings.setBool(Setting::HelpTold, true);
     }
     console.printf("%s %s ready, free heap %u, last start: %s\n", kProductName, versionString(), sys::freeHeap(),
                    system_info::resetReason());
     if (system_info::resetWasCrash()) {
         crash_report::print(console, nvs);
-        bus.publish(Event::withText(EventType::Notification, crash_report::headline().c_str(),
-                                    static_cast<int32_t>(NotificationLevel::Warning)));
+        bus.publish(Event::notification(crash_report::headline().c_str(), NotificationLevel::Warning, NotificationSource::None));
     }
     // A main loop stuck for 5 s panics (and leaves a core dump) instead of hanging forever: the task
     // watchdog only watches the idle task on core 0 by itself, and the loop runs on core 1.
@@ -947,7 +955,7 @@ static void screenshotKey() {
     if (apps->foreground().showsSecret()) why = "No screenshot here: it shows the token";
     else if (!storageService || !storageService->state().present) why = "No SD card for the screenshot";
     if (why) {
-        bus.publish(Event::withText(EventType::Notification, why, static_cast<int32_t>(NotificationLevel::Warning)));
+        bus.publish(Event::notification(why, NotificationLevel::Warning, NotificationSource::None));
         return;
     }
     shotFrom = Console::Origin::System;
@@ -989,7 +997,7 @@ static void autoUpdateStep(uint32_t now) {
             autoRedraw = true;
             std::string why = update->requestInstall(autoUpdate.tag(), true);
             if (!why.empty())
-                bus.publish(Event::withText(EventType::Notification, ("Update not installed: " + why).c_str(), static_cast<int32_t>(NotificationLevel::Warning)));
+                bus.publish(Event::notification(("Update not installed: " + why).c_str(), NotificationLevel::Warning, NotificationSource::Settings));
             break;
         }
     }
@@ -1038,6 +1046,7 @@ static void handleKey(const KeyEvent& e) {
     if (pocketKey(e)) return volumeKey(e.key == Key::VolumeUp ? 1 : -1);
     if (pinQuestion.onKey(e)) return;
     if (autoQuestion.onKey(e)) return;  // the question takes every key until it is answered
+    if (e.key == Key::Notifications) return (void)apps->visit("notifications");  // or back where it was opened
     apps->handleKey(e);
 }
 
@@ -1047,7 +1056,7 @@ static void screenshotStep() {
         saveScreenshot();
     }
     if (shotSaved.exchange(false))
-        bus.publish(Event::withText(EventType::Notification, "Screenshot saved in /screenshots", static_cast<int32_t>(NotificationLevel::Info)));
+        bus.publish(Event::notification("Screenshot saved in /screenshots", NotificationLevel::Info, NotificationSource::Storage));
 }
 
 // Commands that only touch what Safe Mode starts.
@@ -1196,7 +1205,8 @@ static void keyCommand(std::string k) {
     Key key = k == "up" ? Key::Up : k == "down" ? Key::Down : k == "left" ? Key::Left
             : k == "right" ? Key::Right : k == "back" ? Key::Back : k == "home" ? Key::Home
             : k == "del" ? Key::Delete : k == "tab" ? Key::Tab : k == "help" ? Key::Help : k == "shot" ? Key::Screenshot
-            : k == "voldown" ? Key::VolumeDown : k == "volup" ? Key::VolumeUp : k == "playpause" ? Key::PlayPause : Key::Select;
+            : k == "voldown" ? Key::VolumeDown : k == "volup" ? Key::VolumeUp : k == "playpause" ? Key::PlayPause
+            : k == "notifications" ? Key::Notifications : Key::Select;
     KeyEvent ev = k == "space"                       ? KeyEvent::character(' ')
                   : k.length() == 1 && k[0] > ' ' ? KeyEvent::character((unsigned char)k[0])
                                                   : KeyEvent::of(key);
@@ -1204,7 +1214,7 @@ static void keyCommand(std::string k) {
     ev.alt = alt;
     ev.shift = shift;
     if (pocketKey(ev) && power->screen() == ScreenState::Off) return handleKey(ev);  // as on the keyboard: it stays dark
-    if (!power->onKey(nowMs())) handleKey(ev);
+    if (!power->onKey(nowMs()) || ev.key == Key::Notifications) handleKey(ev);  // Fn+n wakes the screen and opens
 }
 
 static void wifiStatusCommand() {
@@ -1678,7 +1688,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
         }
         case Cmd::Burst:
             for (int i = 1; i <= 5; i++)
-                bus.publish(Event::withText(EventType::Notification, ("Burst " + std::to_string(i)).c_str(), 0));
+                bus.publish(Event::notification(("Burst " + std::to_string(i)).c_str(), NotificationLevel::Info, NotificationSource::None));
             break;
         case Cmd::Key: keyCommand(args); break;
         case Cmd::Theme:  // theme [0-6] [light|dark]
@@ -1690,6 +1700,22 @@ static void runCommand(std::string line, bool fromSerial = false) {
             break;
         case Cmd::Sound: settings.setBool(Setting::Sound, on); break;
         case Cmd::Play: playCommand(args); break;
+        case Cmd::Notifications: {  // notifications [clear]
+            if (args == "clear") {
+                notificationLog.clear();
+                return (void)console.println("notifications: cleared");
+            }
+            if (notificationLog.entries().empty()) return (void)console.println("notifications: none");
+            uint32_t now = nowMs();
+            for (const auto& n : notificationLog.entries()) {
+                const char* app = notificationApp(n.source);
+                const char* level = n.level == NotificationLevel::Warning ? "warning" : n.level == NotificationLevel::Info ? "info" : "message";
+                console.printf("notifications: %s | %s | %s%s%s\n", notificationWhen(n.ms, now, clockService->utcNow()).c_str(), level, n.text.c_str(),
+                               app ? " | " : "", app ? app : "");
+            }
+            console.printf("notifications: %u, %d not seen\n", (unsigned)notificationLog.entries().size(), notificationLog.unseen());
+            break;
+        }
         case Cmd::Volume:  // volume [0-10]
             if (!args.empty() && !settings.setInt(Setting::Volume, std::atoi(args.c_str())))
                 return (void)console.println("volume: error 0 to 10");
@@ -1870,7 +1896,7 @@ static void remoteCommands() {
     }
     debugResumeStep();
     for (std::string alert; debugConsole->takeAlert(alert);)
-        bus.publish(Event::withText(EventType::Notification, alert.c_str(), static_cast<int32_t>(NotificationLevel::Warning)));
+        bus.publish(Event::notification(alert.c_str(), NotificationLevel::Warning, NotificationSource::Settings));
 }
 
 // After a minute up, the crash streak is over (SafeMode counts starts that crash in a row).
@@ -1983,7 +2009,9 @@ static void loopPass() {
         // pressed with it. Any other key only wakes the screen.
         bool pocket = power->screen() == ScreenState::Off &&
                       (events.empty() ? raw.fn : std::all_of(events.begin(), events.end(), pocketKey));
-        bool swallow = !pocket && cardputer::keyboard().isPressed() && power->onKey(now);  // only woke the screen
+        // Fn+n wakes the screen and opens the Notifications: what woke it is worth a look.
+        bool opens = !events.empty() && std::all_of(events.begin(), events.end(), [](const KeyEvent& e) { return e.key == Key::Notifications; });
+        bool swallow = !pocket && cardputer::keyboard().isPressed() && power->onKey(now) && !opens;  // only woke the screen
         if (!swallow)
             for (auto& e : events) handleKey(e);
     }

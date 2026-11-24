@@ -100,8 +100,12 @@ The strip shown on every screen with system state at a glance: battery, GNSS fix
 _Avoid_: header, top bar
 
 **Notification**:
-News from a Service that reaches the user while another App is in the foreground. It shows as a brief Toast and may beep or flash.
+News from a Service that reaches the user while another App is in the foreground. It shows as a brief Toast and may beep or flash, and stays in the Notifications until a restart.
 _Avoid_: alert, popup
+
+**Notifications**:
+The App that lists the Notifications of this session, newest first, each with when it came, and opens the App one came from. Fn+n opens it from any screen and goes back there.
+_Avoid_: inbox, history, notification centre
 
 **Sniffer**:
 The LoRa Scanner mode that passively listens. On the Mesh Service's own radio settings both hear the same packets; on any other settings the Sniffer has the radio and the mesh is paused, visibly, until it is done (M4, Q291).
@@ -233,7 +237,7 @@ _Avoid_: telnet, remote shell, Debug Build (there is one firmware)
 - The **Mesh Service** speaks one or more **Mesh Protocols** and tracks the known **Nodes**.
 - The **Wi-Fi Service** is either Connected or Monitoring, never both. Monitoring pauses the **IRC Service**, which reconnects and rejoins its **Buffers** afterwards.
 - The SSH App draws the one **Session**; the **Session** and the **IRC Service**'s connection don't fit in memory together, so each waits for the other.
-- **Services** raise **Notifications**; the **Status Bar** summarises **Service** state.
+- **Services** raise **Notifications**; the **Status Bar** summarises **Service** state, and counts the **Notifications** not seen yet.
 - The **Radio Service** owns the radio; the **Mesh Service** and the LoRa Scanner use it.
 - A **Sweep** pauses the **Mesh Service**; a **Sniffer** does not.
 - Every transmission is bounded by the **Region** and its **Duty Cycle Budget**.

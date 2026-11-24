@@ -496,7 +496,7 @@ void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
 
 void MeshService::notify(const std::string& text) {
     NotificationLevel level = settings_.getBool(Setting::MeshSound) ? NotificationLevel::Message : NotificationLevel::Quiet;
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(level)));
+    bus_.publish(Event::notification(text.c_str(), level, NotificationSource::Mesh));
 }
 
 void MeshService::onChannelMessage(const mesh::ChannelMessage& message) {

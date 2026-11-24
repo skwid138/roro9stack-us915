@@ -21,6 +21,7 @@ enum class Key : uint8_t {
     VolumeDown,  // Fn+- anywhere, the screen off too: the Volume a step quieter. Never reaches an App
     VolumeUp,    // Fn+= anywhere: a step louder
     PlayPause,   // Fn+space anywhere, the screen off too: the Player paused, or playing on. Never reaches an App
+    Notifications,  // Fn+n anywhere: the Notifications App, or back from it. Never reaches an App
 };
 
 struct KeyEvent {

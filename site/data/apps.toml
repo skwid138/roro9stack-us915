@@ -3,7 +3,7 @@
 # `featured`. Each says what the firmware does today (docs/milestones/W1.md, Q185); what isn't
 # built is marked planned, with its milestone. `icon` is a cell of static/img/icons-*.svg (three
 # across: 0 planned, 1 LoRa, 2 GNSS, 3 Wi-Fi, 4 Gemini, 5 IRC, 6 Notes, 7 System, 8 Storage,
-# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player). `screen` is a file in static/screens/, a screenshot
+# 9 Settings, 10 SSH, 11 Shell, 12 Games, 13 Player, 14 Notifications). `screen` is a file in static/screens/, a screenshot
 # from the device at 2x, in the default theme (roro9stack, dark); an App without one has none.
 
 [[app]]
@@ -165,3 +165,14 @@ icon = 11
 guide = "/guide/shell/"
 screen = "shell.png"
 alt = "The Shell after ls /mesh: the size, date and name of each file in the mesh's folder, nodes.log, a log per channel and one for a private conversation, then ls: end of /mesh and an empty line to type in"
+
+[[app]]
+tag = "Notifications"
+group = "System"
+title = "The Toast you missed"
+text = "Every Notification since the device started, newest first, with when it came. Fn+n opens the list from any screen and goes back; Enter opens the App it came from."
+fact = "N3 in the status bar: three not seen yet"
+icon = 14
+guide = "/guide/notifications/"
+screen = "notifications.png"
+alt = "The Notifications App: four Notifications, newest first, each with its time on the right: melody-vbs doesn't play: Not an MP3 this plays, in the warning colour, at 19:14; LoRa Capture stopped: 0 packets, chosen, at 19:14; Screenshot saved in /screenshots at 19:13; and LoRa Capture started at 19:13"

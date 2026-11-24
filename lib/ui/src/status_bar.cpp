@@ -16,6 +16,7 @@ std::vector<Mark> marks(const StatusInfo& s) {
     // first.
     text(s.clock, T::Text, 100);
     if (s.unread > 0) text("[" + std::to_string(s.unread) + "]", T::Message, 85);
+    if (s.notifications > 0) text("N" + std::to_string(s.notifications), T::Message, 78);  // needs a look, after REC
     if (s.batteryPercent >= 0) text(std::to_string(s.batteryPercent) + "%", s.batteryPercent <= 15 ? T::Warning : T::Text, 90);
     if (s.sdPresent) text("SD", s.sdLevel >= 80 ? T::Warning : T::Muted, s.sdLevel >= 80 ? 75 : 30);
     switch (s.wifi) {

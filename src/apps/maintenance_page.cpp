@@ -19,7 +19,7 @@ void MaintenancePage::enter() {
 }
 
 void MaintenancePage::warn(const char* text) {
-    bus_.publish(Event::withText(EventType::Notification, text, static_cast<int32_t>(NotificationLevel::Warning)));
+    bus_.publish(Event::notification(text, NotificationLevel::Warning, NotificationSource::Storage));
 }
 
 uint64_t MaintenancePage::categoryBytes(int category) const {

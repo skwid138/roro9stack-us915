@@ -21,7 +21,7 @@ enum class Cmd : uint8_t {
     MeshAdvert, MeshKey, MeshKeyExport, MeshKeyImport, MeshChannelAdd, MeshChannelRemove,
     GnssStatus, GnssRestart, GnssTrack, GnssNmea, GnssSend, GnssQuiet, Imu,
     Crash, CrashAbort, CrashWdt, CoredumpErase,
-    Led, Burst, Key, Theme, Sound, Volume, Play, Short, Normal,
+    Led, Burst, Key, Theme, Sound, Volume, Play, Notifications, Short, Normal,
     WifiStatus, WifiAdd, WifiIp, WifiServers, WifiDnsAlways,
     GeminiGet, GeminiTrust,
     IrcStart, IrcStop, IrcDump, IrcSay,

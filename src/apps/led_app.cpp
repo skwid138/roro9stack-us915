@@ -89,7 +89,7 @@ bool LedApp::onKey(const KeyEvent& e) {
         case Key::Right: adjust(1); return true;
         case Key::Select:
             if (rows_.selected() == Test)
-                bus_.publish(Event::withText(EventType::Notification, "A Notification's flash", static_cast<int32_t>(NotificationLevel::Info)));
+                bus_.publish(Event::notification("A Notification's flash", NotificationLevel::Info, NotificationSource::Led));
             else
                 adjust(1);
             return true;

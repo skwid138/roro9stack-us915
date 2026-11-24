@@ -214,7 +214,7 @@ PlayerService::Status PlayerService::status() const {
 // A Toast holds 48 bytes: the console has the whole of it.
 void PlayerService::notify(const std::string& text) {
     console.printf("player: %s\n", text.c_str());
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(NotificationLevel::Warning)));
+    bus_.publish(Event::notification(text.c_str(), NotificationLevel::Warning, NotificationSource::Player));
 }
 
 // Where it is, kept in flash: on the main loop (the store is not the task's).

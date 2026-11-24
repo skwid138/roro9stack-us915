@@ -140,6 +140,13 @@ void KeyMapper::onChar(char c, const RawKeys& keys, std::vector<KeyEvent>& out) 
                     return;
                 }
                 break;
+            case 'n':
+            case 'N':
+                if (keys.fn) {  // Fn+n: the Notifications, while typing too
+                    out.push_back(KeyEvent::of(Key::Notifications));
+                    return;
+                }
+                break;
             case '-':
             case '_':
             case '=':

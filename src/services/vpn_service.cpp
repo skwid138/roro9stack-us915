@@ -239,10 +239,10 @@ void VpnService::tick(uint32_t nowMs) {
     state_ = up ? State::Up : State::Trying;
     if (state_ == State::Up && !announced_) {
         announced_ = true;
-        bus_.publish(Event::withText(EventType::Notification, ("VPN up: " + config_.endpointHost).c_str(), static_cast<int32_t>(NotificationLevel::Info)));
+        bus_.publish(Event::notification(("VPN up: " + config_.endpointHost).c_str(), NotificationLevel::Info, NotificationSource::Settings));
     } else if (was == State::Up && state_ == State::Trying) {
         announced_ = false;
-        bus_.publish(Event::withText(EventType::Notification, "VPN: the server stopped answering", static_cast<int32_t>(NotificationLevel::Warning)));
+        bus_.publish(Event::notification("VPN: the server stopped answering", NotificationLevel::Warning, NotificationSource::Settings));
     }
 }
 

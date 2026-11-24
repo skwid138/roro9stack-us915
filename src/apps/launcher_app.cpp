@@ -127,13 +127,21 @@ void LauncherApp::drawGrid(Canvas& c) {
                 c.fillRect(ix + icons::kLarge - 6, iy - 1, 10, 10, i == selected ? kAccent : kBackground);
                 c.fillRect(ix + icons::kLarge - 4, iy + 1, 6, 6, kWarning);
             }
-            // The name beside the icon, on two lines at its first space when it is too wide for one.
+            // The name beside the icon, on two lines at its first space when it is too wide for one; one
+            // word too wide, with a hyphen where the most of it fits ("Notifica-", "tions").
             int tx = ix + icons::kLarge + 6, tw = x + kTileW - 4 - tx;
             std::string name = e.title(), second;
             size_t space = name.find(' ');
             if (c.textWidth(name.c_str()) > tw && space != std::string::npos) {
                 second = name.substr(space + 1);
                 name.resize(space);
+            } else if (c.textWidth(name.c_str()) > tw) {
+                size_t n = name.size() > 3 ? name.size() - 3 : 0;  // three letters at least go on the second line
+                while (n > 3 && c.textWidth((name.substr(0, n) + "-").c_str()) > tw) n--;
+                if (n > 3) {
+                    second = name.substr(n);
+                    name = name.substr(0, n) + "-";
+                }
             }
             c.setTextColor(i == selected ? kFaint : kText);
             c.setTextDatum(middle_left);

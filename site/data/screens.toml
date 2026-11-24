@@ -195,3 +195,14 @@ caption = "Settings, Bluetooth"
 file = "bluetooth-pin.png"
 alt = "A dialog over Settings, Bluetooth: Pair with the phone. Type this PIN on the phone: 269 800, in large figures, and an OK button"
 caption = "Bluetooth, pairing the phone"
+
+[[screen]]
+file = "notifications.png"
+alt = "The Notifications App: four Notifications, newest first, each with its time on the right: melody-vbs doesn't play: Not an MP3 this plays, in the warning colour, at 19:14; LoRa Capture stopped: 0 packets, chosen, at 19:14; Screenshot saved in /screenshots at 19:13; and LoRa Capture started at 19:13"
+caption = "Notifications"
+
+[[screen]]
+file = "launcher-system.png"
+alt = "The System folder of the Launcher: Settings, System, Shell, and Notifications, chosen, its bell with a dot; the Status Bar says N5, five Notifications not seen yet"
+caption = "The System folder, five not seen"
+home = false

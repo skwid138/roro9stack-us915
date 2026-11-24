@@ -62,7 +62,7 @@ void IrcApp::view(int buffer) {
 }
 
 void IrcApp::warn(const std::string& text) {
-    bus_.publish(Event::withText(EventType::Notification, text.c_str(), static_cast<int32_t>(NotificationLevel::Warning)));
+    bus_.publish(Event::notification(text.c_str(), NotificationLevel::Warning, NotificationSource::Irc));
 }
 
 void IrcApp::update(uint32_t) {

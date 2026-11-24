@@ -300,6 +300,63 @@ struct Folders {
     void key(Key k) { manager.handleKey(KeyEvent::of(k)); }
 };
 
+// A visit (the Notifications, Fn+n): Back returns to the screen it was made from.
+void test_back_from_a_visit_returns_to_the_app_it_was_made_from() {
+    Folders f;
+    f.manager.open("mesh");
+    TEST_ASSERT_TRUE(f.manager.visit("shell"));
+    TEST_ASSERT_EQUAL_PTR(&f.shell, &f.manager.foreground());
+    f.key(Key::Back);
+    TEST_ASSERT_EQUAL_PTR(&f.mesh, &f.manager.foreground());
+    f.key(Key::Back);  // and then as usual: Mesh's folder
+    TEST_ASSERT_EQUAL_PTR(&f.launcher, &f.manager.foreground());
+    TEST_ASSERT_EQUAL_STRING("Radio", f.manager.openFolder()->title);
+}
+
+void test_back_from_a_visit_returns_to_the_launcher_level_it_was_made_from() {
+    Folders f;
+    f.manager.enterFolder("radio");
+    f.manager.visit("shell");
+    f.key(Key::Back);
+    TEST_ASSERT_EQUAL_PTR(&f.launcher, &f.manager.foreground());
+    TEST_ASSERT_EQUAL_STRING("Radio", f.manager.openFolder()->title);  // not System, Shell's folder
+    TEST_ASSERT_NULL(f.manager.takeReturning());
+}
+
+void test_the_same_visit_again_returns_too() {
+    Folders f;
+    f.manager.open("games");
+    f.manager.visit("shell");
+    TEST_ASSERT_TRUE(f.manager.visit("shell"));
+    TEST_ASSERT_EQUAL_PTR(&f.games, &f.manager.foreground());
+}
+
+void test_opening_another_app_or_home_forgets_the_visit() {
+    Folders f;
+    f.manager.open("games");
+    f.manager.visit("shell");
+    f.manager.open("mesh");  // from the visited App (Enter on a Notification)
+    f.key(Key::Back);
+    TEST_ASSERT_EQUAL_PTR(&f.launcher, &f.manager.foreground());
+    TEST_ASSERT_EQUAL_STRING("Radio", f.manager.openFolder()->title);
+    f.manager.open("games");
+    f.manager.visit("shell");
+    f.key(Key::Home);
+    f.manager.open("shell");
+    f.key(Key::Back);  // an ordinary Back now: Shell's folder
+    TEST_ASSERT_EQUAL_STRING("System", f.manager.openFolder()->title);
+}
+
+void test_an_app_already_in_front_is_not_visited() {
+    Folders f;
+    f.manager.open("shell");
+    TEST_ASSERT_TRUE(f.manager.visit("shell"));  // already there: nothing changes
+    TEST_ASSERT_EQUAL_PTR(&f.shell, &f.manager.foreground());
+    f.key(Key::Back);
+    TEST_ASSERT_EQUAL_STRING("System", f.manager.openFolder()->title);
+    TEST_ASSERT_FALSE(f.manager.visit("nope"));
+}
+
 void test_the_top_level_lists_the_folders_then_the_apps_outside_any() {
     Folders f;
     TEST_ASSERT_EQUAL_STRING("Radio,System,Games", f.titles().c_str());  // no empty folder
@@ -400,6 +457,11 @@ int main() {
     RUN_TEST(test_help_works_in_a_modal_app_and_closes_when_the_app_changes);
     RUN_TEST(test_the_help_panel_scrolls_within_its_rows);
     RUN_TEST(test_an_app_command_is_its_id_with_a_capital);
+    RUN_TEST(test_back_from_a_visit_returns_to_the_app_it_was_made_from);
+    RUN_TEST(test_back_from_a_visit_returns_to_the_launcher_level_it_was_made_from);
+    RUN_TEST(test_the_same_visit_again_returns_too);
+    RUN_TEST(test_opening_another_app_or_home_forgets_the_visit);
+    RUN_TEST(test_an_app_already_in_front_is_not_visited);
     RUN_TEST(test_the_top_level_lists_the_folders_then_the_apps_outside_any);
     RUN_TEST(test_a_folder_lists_its_visible_apps_and_names_the_screen);
     RUN_TEST(test_a_folder_has_a_dot_when_any_of_its_apps_has_one);

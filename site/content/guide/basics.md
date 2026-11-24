@@ -31,6 +31,7 @@ The Cardputer's keyboard has no arrow keys and no Escape, so the firmware gives 
 | <kbd>Fn</kbd> + <kbd>p</kbd> | **A screenshot:** the screen as it is, saved as a picture in `/screenshots` on the SD card |
 | <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> | **Volume** down and up, also with the screen off ([Volume](#volume)) |
 | <kbd>Fn</kbd> + <kbd>space</kbd> | **Pauses and plays the [Player](/guide/player/)**, also with the screen off |
+| <kbd>Fn</kbd> + <kbd>n</kbd> | **The [Notifications](/guide/notifications/)** of this session, newest first; again to go back |
 | <kbd>Tab</kbd> | Switches view in an App that has more than one |
 | <kbd>Del</kbd> | Deletes backwards when you type |
 | <kbd>opt</kbd> then an accent, then a letter | Types an accented letter: <kbd>opt</kbd> <kbd>'</kbd> <kbd>e</kbd> gives é |
@@ -75,12 +76,13 @@ A strip at the top of every screen: the name of the App on the left, and on the 
 | `CAP` | A LoRa capture is being recorded |
 | `PLAY` or `PAUS` | The [Player](/guide/player/) is playing, or paused |
 | `MUTE` | The Volume is at 0 |
+| `N3` | Notifications that came since you last opened the [Notifications](/guide/notifications/) |
 | `L` | The radio is listening, for the [mesh](/guide/mesh/) or the LoRa Scanner; it lights up for a moment on each packet. A dot after it: a mesh channel or conversation has new messages. `SW` while a Sweep runs |
 | `G` or `G12` | The GNSS receiver is searching (`G`, dim), has a 2D fix (`G`), or has a 3D fix with that many satellites (`G12`) |
 
 ## Toasts
 
-News from a background service (an IRC mention, a Storage warning, an update that is out) shows as a short message over whatever App is open, and can beep and flash the LED; the screen is at full brightness for the flash, which the LED needs ([LED](/guide/led/)). **Sound & LED** in Settings turns that off.
+News from a background service (an IRC mention, a Storage warning, an update that is out) shows as a short message over whatever App is open, and can beep and flash the LED; the screen is at full brightness for the flash, which the LED needs ([LED](/guide/led/)). **Sound & LED** in Settings turns that off. A Toast lasts three seconds; the [Notifications](/guide/notifications/) (<kbd>Fn</kbd> + <kbd>n</kbd>) keep them all until a restart.
 
 ## The first start
 
