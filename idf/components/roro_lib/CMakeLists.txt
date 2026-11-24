@@ -18,7 +18,11 @@ foreach(dir ${libs})
     endif()
     file(GLOB_RECURSE found ${configure_depends} ${dir}/src/*.cpp ${dir}/src/*.c)
     list(APPEND srcs ${found})
-    list(APPEND incs ${dir}/src)
+    if(name STREQUAL "meshcore_upstream")
+        set(upstream_srcs ${found})
+    else()
+        list(APPEND incs ${dir}/src)
+    endif()
 endforeach()
 list(APPEND incs ${root}/lib/meshcore_upstream/port ${root}/lib/meshcore_upstream/arduino_shim)
 
@@ -32,3 +36,10 @@ endif()
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS ${incs}
                        REQUIRES espressif__libsodium mbedtls)
+
+# Our warnings are errors (idf/CMakeLists.txt, review W9); upstream MeshCore's aren't ours to fix, and its
+# code stays as upstream wrote it. So its headers are system headers, for us and for main, which includes
+# them too (their own warnings, such as -Wreorder in Mesh.h, don't show), and its sources are built
+# without warnings.
+target_include_directories(${COMPONENT_LIB} SYSTEM PUBLIC ${root}/lib/meshcore_upstream/src)
+set_source_files_properties(${upstream_srcs} PROPERTIES COMPILE_OPTIONS -w)

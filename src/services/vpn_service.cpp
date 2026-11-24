@@ -88,7 +88,7 @@ std::string VpnService::importFile(StorageService& storage, const std::string& p
         if (size > kMaxConf) why = "that file is too big to be a .conf";
         else {
             text.resize(size);
-            if (size && f.read(reinterpret_cast<uint8_t*>(&text[0]), size) != static_cast<int>(size)) why = "the card refused to read it";
+            if (size && f.read(reinterpret_cast<uint8_t*>(&text[0]), size) != size) why = "the card refused to read it";
         }
         f.close();
     });
