@@ -333,7 +333,7 @@ id = "storage"
 title = "Storage, a folder"
 rows = [
     ["; .", "up, down"],
-    ["Enter", "open the folder or the file"],
+    ["Enter", "open the folder or the file; a Sound File plays"],
     [", /", "a page up, down"],
     ["c  x", "copy, cut"],
     ["v", "paste here"],
@@ -768,6 +768,30 @@ rows = [
     ["; .", "up, down"],
     ["Enter", "switch, or forget the phone"],
     [", /", "switch Bluetooth on or off"],
+]
+
+[[scope]]
+id = "player"
+title = "The Player, a folder of Sound Files"
+rows = [
+    ["; .", "up, down"],
+    [", /", "a page up, down"],
+    ["Enter", "play from this file on, or open the folder"],
+    ["Tab", "Now Playing"],
+    ["`", "the folder above; at /music, leave"],
+]
+
+[[scope]]
+id = "player-now"
+title = "The Player, Now Playing"
+rows = [
+    ["space", "pause, or play on"],
+    [", /", "10 s back, forward"],
+    ["; .", "the file before, the next"],
+    ["s", "shuffle, on or off"],
+    ["r", "repeat, on or off"],
+    ["`", "the folder"],
+    ["Fn - =", "the Volume, down, up"],
 ]
 
 [[scope]]

@@ -94,6 +94,8 @@ class PlayerService : public Service {
         bool folder = false;
     };
     static bool listFolder(StorageService& storage, const std::string& folder, std::vector<Entry>& out);
+    // The same, on the storage task itself (in a job).
+    static bool readFolder(const std::string& folder, std::vector<Entry>& out);
 
     static constexpr const char* kMusicFolder = "/music";
     static constexpr uint32_t kPausedStopMs = 10 * 60 * 1000;  // paused this long, it stops (and can be resumed)

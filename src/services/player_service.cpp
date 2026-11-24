@@ -60,25 +60,27 @@ PlayerService::PlayerService(StorageService& storage, KeyValueStore& store, Even
 
 // ---- The main loop's side ----
 
-bool PlayerService::listFolder(StorageService& storage, const std::string& folder, std::vector<Entry>& out) {
+bool PlayerService::readFolder(const std::string& folder, std::vector<Entry>& out) {
     out.clear();
-    bool opened = false;
-    bool ran = storage.runAndWait([&] {
-        card::File dir = card::open(folder.c_str());
-        if (!dir || !dir.isDirectory()) return;
-        opened = true;
-        for (card::File f = dir.openNextFile(); f && out.size() < kMostEntries; f = dir.openNextFile()) {
-            std::string name = f.name();
-            if (name.empty() || name[0] == '.') continue;
-            if (f.isDirectory()) out.push_back({name, true});
-            else if (formatOf(name) != Format::None) out.push_back({name, false});
-        }
-    });
+    card::File dir = card::open(folder.c_str());
+    if (!dir || !dir.isDirectory()) return false;
+    for (card::File f = dir.openNextFile(); f && out.size() < kMostEntries; f = dir.openNextFile()) {
+        std::string name = f.name();
+        if (name.empty() || name[0] == '.') continue;
+        if (f.isDirectory()) out.push_back({name, true});
+        else if (formatOf(name) != Format::None) out.push_back({name, false});
+    }
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) {
         if (a.folder != b.folder) return a.folder;
         return lessNoCase(a.name, b.name);
     });
-    return ran && opened;
+    return true;
+}
+
+bool PlayerService::listFolder(StorageService& storage, const std::string& folder, std::vector<Entry>& out) {
+    bool ok = false;
+    bool ran = storage.runAndWait([&] { ok = readFolder(folder, out); });
+    return ran && ok;
 }
 
 bool PlayerService::startTask() {

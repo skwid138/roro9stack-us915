@@ -29,6 +29,7 @@
 #include "apps/lora_scanner_app.h"
 #include "apps/notes_app.h"
 #include "apps/settings_app.h"
+#include "apps/player_app.h"
 #include "apps/storage_app.h"
 #include "apps/system_app.h"
 #include "apps/wifi_tools_app.h"
@@ -333,7 +334,15 @@ void setup() {
     apps->registerApp({"gemini", "Gemini", false, geminiApp, icons::gemini, "network"});
     apps->registerApp({"wifi-tools", "Wi-Fi Tools", false, new WifiToolsApp(*wifi, *storageService, *clockService), icons::wifi_tools, "network"});
     apps->registerApp({"notes", "Notes", false, new NotesApp(*fileOps, *storageService, *clockService, *power), icons::notes, "local"});
-    apps->registerApp({"storage", "Storage", false, new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi))), icons::storage, "local"});
+    auto* storageApp = new StorageApp(*fileOps, *storageService, *clockService, *update, *power, bus, *(webShare = new WebShare(*storageService, *fileOps, *wifi)));
+    apps->registerApp({"storage", "Storage", false, storageApp, icons::storage, "local"});
+    auto* playerApp = new PlayerApp(*player, *storageService);
+    apps->registerApp({"player", "Player", false, playerApp, icons::player, "local"});
+    storageApp->openSound = [playerApp](const std::string& path) {
+        std::string why = playerApp->openFile(path);
+        if (why.empty()) apps->open("player");
+        return why;
+    };
     apps->registerApp({"games", "Games", false, new GamesApp(keyMapper, settings, nvs), icons::games, "local"});
     apps->registerApp({"led", "LED", false, new LedApp(*statusLed, nvs, bus), icons::led, "local"});
     apps->registerApp({"settings", "Settings", false,

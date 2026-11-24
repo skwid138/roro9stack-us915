@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,8 @@ class StorageApp : public App {
     bool retainsContent() const override { return view_ == View::Viewer && viewer_.retains(); }
     void contentLost() override { viewer_.lost(); }
     void help(std::vector<KeyHelp>& out) const override;
+    // A Sound File chosen: played by the Player (main.cpp sets it). "" or why not.
+    std::function<std::string(const std::string& path)> openSound;
     const char* helpTitle() const override;
 
    private:
