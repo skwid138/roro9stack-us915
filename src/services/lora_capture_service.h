@@ -22,7 +22,8 @@ class LoraCaptureService : public Service {
     uint32_t tickIntervalMs() const override { return 200; }
     void tick(uint32_t nowMs) override;
 
-    std::string start(uint32_t nowMs);  // why it can't, or ""
+    // Why it can't, or "". Not start(): that one is Service's, which the Services call at boot.
+    std::string begin(uint32_t nowMs);
     void stop();
     bool capturing() const { return !path_.empty(); }
     const std::string& path() const { return path_; }

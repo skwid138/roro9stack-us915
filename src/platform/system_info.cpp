@@ -61,7 +61,7 @@ void printSystem(Out& out) {
     out.printf("firmware: %s %s\n", kProductName, versionString());
     out.printf("uptime: %luh%02lum%02lus, last start: %s\n", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
                (unsigned long)(s % 60), resetReason());
-    out.printf("heap: %u free, %u lowest, %u largest block\n", sys::freeHeap(), sys::minFreeHeap(),
+    out.printf("heap: %u free, %u lowest, %u largest block\n", (unsigned)sys::freeHeap(), (unsigned)sys::minFreeHeap(),
                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     out.printf("chip: %s rev %d, %lu MHz, %.1f C\n", sys::chipModel(), sys::chipRevision(),
                (unsigned long)sys::cpuMhz(), sys::chipCelsius());

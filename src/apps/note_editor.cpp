@@ -208,7 +208,7 @@ bool NoteEditor::save(bool whole) {
     std::string path = path_, why;
     bool fresh = path_.empty();
     if (fresh) {
-        char stamp[20] = "new";
+        char stamp[64] = "new";  // what five %d can write as far as GCC knows: 11 characters each
         int64_t now = clock_.utcNow();
         if (now >= 0) {
             time_t t = static_cast<time_t>(now);

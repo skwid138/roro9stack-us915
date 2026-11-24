@@ -7,7 +7,7 @@
 
 namespace roro {
 
-std::string LoraCaptureService::start(uint32_t nowMs) {
+std::string LoraCaptureService::begin(uint32_t nowMs) {
     if (capturing()) return "";
     if (!radio_.present()) return "No LoRa radio";
     StorageState card = storage_.state();

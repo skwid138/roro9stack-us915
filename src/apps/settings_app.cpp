@@ -202,7 +202,8 @@ std::vector<std::string> SettingsApp::aboutLines() const {
     const auto& b = d_.battery.estimator();
     snprintf(buf, sizeof(buf), "Battery %d%% (%d mV)", b.percent(), b.millivolts());
     lines.push_back(buf);
-    snprintf(buf, sizeof(buf), "Memory %u KB free (min %u KB)", sys::freeHeap() / 1024, sys::minFreeHeap() / 1024);
+    snprintf(buf, sizeof(buf), "Memory %u KB free (min %u KB)", (unsigned)(sys::freeHeap() / 1024),
+             (unsigned)(sys::minFreeHeap() / 1024));
     lines.push_back(buf);
     uint32_t up = nowMs() / 1000;
     snprintf(buf, sizeof(buf), "Uptime %luh %02lum %02lus", (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60),

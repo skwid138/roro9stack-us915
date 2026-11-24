@@ -40,7 +40,7 @@ bool TrackRule::due(uint32_t nowMs, double lat, double lon) {
 
 std::string trackPath(int64_t utcSeconds) {
     struct tm t = utc(utcSeconds);
-    char buf[48];
+    char buf[96];  // what six %d can write as far as GCC knows: 11 characters each
     std::snprintf(buf, sizeof buf, "/gnss/tracks/%04d%02d%02d-%02d%02d%02d.gpx", t.tm_year + 1900, t.tm_mon + 1,
                   t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
     return buf;

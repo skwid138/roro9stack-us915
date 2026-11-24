@@ -490,6 +490,7 @@ void FileViewer::draw(Canvas& c) {
             right = formatBytes(size_);
             break;
         }
+        case Mode::Image: break;  // never here: the Image View drew it above, and returned
         case Mode::Text:
         case Mode::Hex: {
             c.setFont(&fonts::body);

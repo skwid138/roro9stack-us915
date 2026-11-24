@@ -16,9 +16,9 @@ randombytes_implementation esp32Random = {name, random32, nullptr, nullptr, fill
 
 }  // namespace
 
-void initSodium() {
+bool initSodium() {
     randombytes_set_implementation(&esp32Random);
-    sodium_init();
+    return sodium_init() >= 0;  // 1: started already, which is fine
 }
 
 }  // namespace roro
