@@ -77,6 +77,10 @@ Yes, over SSH: the [SSH App](/guide/ssh/) is a terminal on another machine, with
 
 In the Storage App, press <kbd>w</kbd>: the device serves a small web page to any browser on the same Wi-Fi. Scan the QR code it shows, type the code, and upload or download. Nothing to install. See [From a phone](/guide/storage/#from-a-phone).
 
+## Can it play music?
+
+**Yes: WAV, MP3 and FLAC** from the SD card, through its small speaker. Put the files in `/music` and open the [Player](/guide/player/). It goes on playing when you leave the App and with the screen off, and <kbd>Fn</kbd> + <kbd>space</kbd> pauses it from anywhere. <kbd>Fn</kbd> + <kbd>-</kbd> and <kbd>Fn</kbd> + <kbd>=</kbd> set the Volume.
+
 ## How do I take a screenshot?
 
 <kbd>Fn</kbd> + <kbd>p</kbd>, on any screen. The picture goes to `/screenshots` on the SD card. See [Take a screenshot](/howto/screenshot/).
