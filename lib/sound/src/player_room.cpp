@@ -14,7 +14,7 @@ size_t playerBytes(const SoundInfo& info) {
     switch (info.format) {
         case Format::Mp3: return common + kMp3State + kMp3Output;
         case Format::Flac: return common + flacSamples(info) + flacOutput(info) + 1024;  // its object and metadata
-        default: return common;
+        default: return common + kMp3Output;  // WAV: its samples made mono there, as MP3's frames are
     }
 }
 

@@ -22,10 +22,11 @@ void test_what_each_format_holds() {
     wav.format = Format::Wav;
     SoundInfo mp3;
     mp3.format = Format::Mp3;
-    TEST_ASSERT_EQUAL(16384 + 16384 + 6144, playerBytes(wav));
-    TEST_ASSERT_EQUAL(playerBytes(wav) + 23 * 1024 + 4608, playerBytes(mp3));
+    const size_t common = 16384 + 16384 + 6144;
+    TEST_ASSERT_EQUAL(common + 4608, playerBytes(wav));
+    TEST_ASSERT_EQUAL(common + 23 * 1024 + 4608, playerBytes(mp3));
     // 4096 stereo 16-bit: 32 KB of 32-bit samples and 16 KB of output
-    TEST_ASSERT_EQUAL(playerBytes(wav) + 32768 + 16384 + 1024, playerBytes(flac(4096, 2, 16)));
+    TEST_ASSERT_EQUAL(common + 32768 + 16384 + 1024, playerBytes(flac(4096, 2, 16)));
     TEST_ASSERT_EQUAL(32768, largestPiece(flac(4096, 2, 16)));
     TEST_ASSERT_EQUAL(23 * 1024, largestPiece(mp3));
 }

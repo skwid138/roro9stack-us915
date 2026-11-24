@@ -6,6 +6,7 @@ namespace roro::audio {
 // whose channel is turned down under its beeps, never lends one of them its volume.
 constexpr int kAlertChannel = 7;  // a Notification's tone
 constexpr int kClickChannel = 6;  // the Volume keys' click
+constexpr int kPlayerChannel = 2;  // the Player's Sound Files
 
 // The Volume (0 to 10) as the speaker's master volume: every channel, every sound, follows it.
 void setVolume(int level);

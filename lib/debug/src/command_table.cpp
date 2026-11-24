@@ -111,6 +111,7 @@ const CommandSpec kCommands[] = {
     {"sound on", Cmd::Sound, Args::None, false},
     {"sound off", Cmd::Sound, Args::None, false},
     {"volume", Cmd::Volume, Args::Optional, false},
+    {"play", Cmd::Play, Args::Optional, false},
     {"short", Cmd::Short, Args::None, false},
     {"normal", Cmd::Normal, Args::None, false},
     {"wifi status", Cmd::WifiStatus, Args::None, true},
@@ -157,7 +158,7 @@ const char* const kCommandHelp =
     "gnss status | gnss restart | gnss track start|stop | gnss nmea on|off | gnss send <sentence without $ and checksum>\n"
     "crash             the last crash: firmware, reason, task, backtrace\n"
     "coredump erase    forget the core dump in flash\n"
-    "key <name|char>   press a key: up down left right select back home del tab space help shot voldown volup, or one character; ctrl- alt- shift- before it (key ctrl-down)\n"
+    "key <name|char>   press a key: up down left right select back home del tab space help shot voldown volup playpause, or one character; ctrl- alt- shift- before it (key ctrl-down)\n"
     "wifi status | wifi add <ssid><TAB><password>\n"
     "wifi ip <ssid> dhcp | wifi ip <ssid> <address>/<prefix> [gateway]   a Saved Network's IP setting\n"
     "wifi dns <a> [b] | wifi dns always on|off | wifi ntp <a> [b]   DNS and NTP servers\n"
@@ -168,6 +169,7 @@ const char* const kCommandHelp =
     "update check | update list | update status | update install <tag>   the project's releases on Gitea\n"
     "sd put <card path> <size> <sha256>   (USB serial) a file onto the card, its bytes following: scripts/sd_put.sh speaks it\n"
     "sd card | sd list | cat <path> | log <text> | burst | sound on|off | volume [0-10] | theme [0-6] [light|dark] | short | normal\n"
+    "play <path> | play [status] | play pause | play stop | play next | play prev | play resume | play seek <+-seconds>   the Player\n"
     "Irc | Wifi | Gnss | Gemini | Lora | Storage | Notes | Shell | System | Settings   open that App: a capital letter is an App, not a command\n"
     "ping <host> [count] [size] | nslookup <name> [server] | port <host> <port> | traceroute <host> | cancel   is it there, does its name resolve, is its port open, which way; one at a time\n"
     "tls <host> [port] | ntp [server]   a TLS handshake: who the certificate is for, by whom, until when, and whether this device trusts it; a time server's clock against this one\n"

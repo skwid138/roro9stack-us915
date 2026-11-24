@@ -29,6 +29,7 @@ inline constexpr KeyHelp kEverywhere[] = {
     {"Fn h  ?", "these keys (? not typing)"},
     {"Fn p", "a screenshot, on the card"},
     {"Fn - =", "the Volume, down, up"},
+    {"Fn space", "the Player, paused or on"},
 };
 
 // dialog: A question

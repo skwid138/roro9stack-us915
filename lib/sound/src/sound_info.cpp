@@ -13,8 +13,9 @@ namespace roro::sound {
 namespace {
 
 constexpr size_t kHead = 4096;        // read at the start: a header, and the tags that come first
-constexpr size_t kTagMost = 16384;    // of an ID3v2 tag or a Vorbis comment block: titles come before pictures
-constexpr size_t kFindFrameIn = 65536;  // how far past the tags an MP3's first frame is looked for
+// Read in one piece, on a heap whose largest block may be 40 KB: 8 KB at most.
+constexpr size_t kTagMost = 8192;      // of an ID3v2 tag or a Vorbis comment block: titles come before pictures
+constexpr size_t kFindFrameIn = 8192;  // how far past the tags an MP3's first frame is looked for
 
 uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
 uint32_t be24(const uint8_t* p) { return uint32_t(p[0]) << 16 | uint32_t(p[1]) << 8 | p[2]; }
@@ -277,6 +278,7 @@ std::string readFlac(const ReadAt& read, uint64_t fileBytes, SoundInfo& out) {
     out.audioStart = pos;
     out.audioEnd = fileBytes;
     if (out.sampleRate == 0) return "Not a FLAC file";
+    if (out.totalSamples) out.bitrate = uint32_t((out.audioEnd - out.audioStart) * 8 * out.sampleRate / out.totalSamples);
     if (out.sampleRate > kHighestRate) return "Over 48 kHz: it doesn't play";
     if (out.channels > 2) return "Only mono or stereo plays";
     if (out.maxBlockSize < 16) return "Not a FLAC file";

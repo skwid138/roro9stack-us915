@@ -20,6 +20,7 @@ enum class Key : uint8_t {
     Screenshot,  // Fn+p anywhere: the screen as a PNG on the card (issue #83). Never reaches an App
     VolumeDown,  // Fn+- anywhere, the screen off too: the Volume a step quieter. Never reaches an App
     VolumeUp,    // Fn+= anywhere: a step louder
+    PlayPause,   // Fn+space anywhere, the screen off too: the Player paused, or playing on. Never reaches an App
 };
 
 struct KeyEvent {
