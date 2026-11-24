@@ -85,14 +85,22 @@ void RadioService::wake(Notify why) {
 
 bool RadioService::beginRadio(Out* report) {
     Config c = tuned();
-    float mhz = c.frequencyHz / 1e6f;
-    int16_t state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, kTxPowerDbm,
-                                  c.preamble, tcxo_, ldo_);
-    if (state != RADIOLIB_ERR_NONE && tcxo_ > 0) {  // Meshtastic's TCXO_OPTIONAL: fall back to the crystal
-        if (report) report->printf("lora probe: begin with TCXO %.1f V: error %d, trying the crystal\n", tcxo_, state);
-        tcxo_ = 0;
-        state = radio_->begin(mhz, c.bandwidthKHz, c.spreadingFactor, c.codingRate, c.syncWord, kTxPowerDbm,
-                              c.preamble, tcxo_, ldo_);
+    ConfigLoRa_t config;  // RadioLib 8: in Hz
+    config.frequency = c.frequencyHz;
+    config.bandwidth = lora::bandwidthHz(c.bandwidthKHz);
+    config.spreadingFactor = c.spreadingFactor;
+    config.codingRate = c.codingRate;
+    config.syncWord = c.syncWord;
+    config.power = kTxPowerDbm;
+    config.preambleLength = c.preamble;
+    radio_->tcxoVoltage = tcxo_ ? Voltage1V8 : VoltageNone;
+    radio_->useRegulatorLDO = ldo_;
+    int16_t state = radio_->begin(config);
+    if (state != RADIOLIB_ERR_NONE && tcxo_) {  // Meshtastic's TCXO_OPTIONAL: fall back to the crystal
+        if (report) report->printf("lora probe: begin with TCXO 1.8 V: error %d, trying the crystal\n", state);
+        tcxo_ = false;
+        radio_->tcxoVoltage = VoltageNone;
+        state = radio_->begin(config);
     }
     if (state != RADIOLIB_ERR_NONE) {
         if (report) report->printf("lora probe: error %d, no SX1262 found\n", state);
@@ -107,7 +115,7 @@ bool RadioService::beginRadio(Out* report) {
 void RadioService::run() {
     present_ = beginRadio(nullptr);
     if (present_) radio_->sleep();
-    console.printf("radio: %s\n", present_ ? (tcxo_ > 0 ? "SX1262 ready (TCXO), asleep" : "SX1262 ready (crystal), asleep")
+    console.printf("radio: %s\n", present_ ? (tcxo_ ? "SX1262 ready (TCXO), asleep" : "SX1262 ready (crystal), asleep")
                                            : "no radio found");
     for (;;) {
         uint32_t bits = 0;
@@ -202,7 +210,7 @@ void RadioService::startListening() {
         ++radioErrors_;
         return;
     }
-    radio_->setPacketReceivedAction(onDio1);
+    radio_->setIrqAction(onDio1);
     int16_t state = receive();
     if (state != RADIOLIB_ERR_NONE) {
         ++radioErrors_;
@@ -215,7 +223,7 @@ void RadioService::startListening() {
 }
 
 void RadioService::stopListening() {
-    radio_->clearPacketReceivedAction();
+    radio_->clearIrqAction();
     radio_->sleep();
     listening_ = false;
     noise_ = 0;
@@ -307,7 +315,7 @@ void RadioService::sendPending() {
         ++txErrors_;
         return;
     }
-    radio_->clearPacketReceivedAction();
+    radio_->clearIrqAction();
     // Started here and waited for here, not with RadioLib's transmit(): on a timeout that clears the
     // chip's flags before returning, and they are what says why.
     Config c = tuned();
@@ -332,7 +340,7 @@ void RadioService::sendPending() {
     }
     radio_->finishTransmit();
     lastTxMs_ = took;
-    radio_->setPacketReceivedAction(onDio1);
+    radio_->setIrqAction(onDio1);
     xTaskNotifyStateClear(nullptr);  // the end of the transmission raised DIO1: not a packet
     ulTaskNotifyValueClear(nullptr, UINT32_MAX);
     if (receive() != RADIOLIB_ERR_NONE) ++radioErrors_;
@@ -452,7 +460,7 @@ bool RadioService::sweepFrame(SweepFrame& out) const {
 void RadioService::sweepPass() {
     if (!sweeping_) {
         if (listening_) {
-            radio_->clearPacketReceivedAction();
+            radio_->clearIrqAction();
             listening_ = false;  // paused; startListening() resumes on the same ring
         }
         if (!beginRadio(nullptr)) {
@@ -460,7 +468,7 @@ void RadioService::sweepPass() {
             sweepers_ = 0;  // no radio to sweep with: every Sweep ends
             return;
         }
-        radio_->setBandwidth(125);
+        radio_->setBandwidth(lora::bandwidthHz(125));
         radio_->setSpreadingFactor(7);
         sweeping_ = true;
         console.println("radio: sweeping, the Sniffer is paused");
@@ -472,7 +480,7 @@ void RadioService::sweepPass() {
     for (uint16_t i = 0; i < steps && sweepers_; ++i) {
         radio_->standby();
         // Image calibration is per band and slow; one calibration covers EU868, so skip it per step.
-        radio_->setFrequency((from + i * step) / 1e6f, i != 0);
+        radio_->setFrequency(from + i * step, i != 0);  // Hz (RadioLib 8)
         radio_->startReceive();
         delayUs(1500);  // RSSI settles
         float best = -200;
@@ -603,7 +611,7 @@ void RadioService::printStatus(Out& out) const {
     Config c = tuned();
     Counters n = counters();
     out.printf("radio: %s, %s, antenna switch %s\n", present_ ? "SX1262" : "no radio",
-               tcxo_ > 0 ? "TCXO 1.8 V" : "crystal", expander_ ? "on (expander 0x43 P0)" : "expander missing");
+               tcxo_ ? "TCXO 1.8 V" : "crystal", expander_ ? "on (expander 0x43 P0)" : "expander missing");
     out.printf("radio: %s, %s %.3f MHz, BW %g kHz, SF %u, CR 4/%u, sync 0x%02X, preamble %u\n",
                sweeping_ ? "sweeping" : listening_ ? "listening" : "asleep", c.name, c.frequencyHz / 1e6, c.bandwidthKHz, c.spreadingFactor,
                c.codingRate, c.syncWord, c.preamble);
@@ -660,10 +668,10 @@ void RadioService::runProbe() {
     if (!beginRadio(&out)) return;
     char version[17] = {};
     module_->SPIreadRegisterBurst(RADIOLIB_SX126X_REG_VERSION_STRING, 16, reinterpret_cast<uint8_t*>(version));
-    out.printf("lora probe: %s, %s, ready in %u ms\n", version, tcxo_ > 0 ? "TCXO 1.8 V" : "crystal (no TCXO)",
+    out.printf("lora probe: %s, %s, ready in %u ms\n", version, tcxo_ ? "TCXO 1.8 V" : "crystal (no TCXO)",
                (unsigned)(nowMs() - t0));
     // DIO1 to the task, with no transmitter needed: a 100 ms receive timeout, routed to DIO1.
-    radio_->setPacketReceivedAction(onDio1);
+    radio_->setIrqAction(onDio1);
     uint32_t bits = 0;
     xTaskNotifyWait(0, UINT32_MAX, &bits, 0);  // drop anything pending
     uint32_t sent = nowMs();
@@ -678,7 +686,7 @@ void RadioService::runProbe() {
         out.printf("lora probe: DIO1 interrupt never came (IRQ status 0x%04X)\n", (unsigned)flags);
     radio_->standby();
     radio_->clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
-    if (!listening_) radio_->clearPacketReceivedAction();
+    if (!listening_) radio_->clearIrqAction();
     receive();
     delayMs(20);
     float sum = 0, low = 0, high = -200;
