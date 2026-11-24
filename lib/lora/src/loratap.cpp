@@ -22,7 +22,7 @@ std::string capturePath(int64_t utcSeconds) {
     time_t t = static_cast<time_t>(utcSeconds);
     struct tm u;
     gmtime_r(&t, &u);
-    char buf[48];
+    char buf[96];  // what six %d can write as far as GCC knows: 11 characters each
     std::snprintf(buf, sizeof buf, "/captures/lora/%04d%02d%02d-%02d%02d%02d.pcap", u.tm_year + 1900, u.tm_mon + 1,
                   u.tm_mday, u.tm_hour, u.tm_min, u.tm_sec);
     return buf;

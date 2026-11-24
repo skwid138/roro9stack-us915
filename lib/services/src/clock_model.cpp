@@ -38,7 +38,7 @@ std::string ClockModel::formatLocalDate(int64_t utcSeconds) {
     time_t t = static_cast<time_t>(utcSeconds);
     struct tm local;
     localtime_r(&t, &local);
-    char buf[12];
+    char buf[36];  // what three %d can write as far as GCC knows: 11 characters each
     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
     return buf;
 }

@@ -116,7 +116,7 @@ std::string formatStamp(uint32_t modified) {
     time_t t = static_cast<time_t>(modified);
     struct tm local;
     localtime_r(&t, &local);
-    char s[20];
+    char s[64];  // what five %d can write as far as GCC knows: 11 characters each, a tm's fields aren't bounded
     std::snprintf(s, sizeof s, "%04d-%02d-%02d %02d:%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour,
                   local.tm_min);
     return s;

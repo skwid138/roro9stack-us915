@@ -476,7 +476,7 @@ void test_buffer_keeps_only_recent_lines() {
     Fixture f;
     f.registerNow();
     f.recv(":roro!u@h JOIN #roro");
-    for (int i = 0; i < IrcSession::kLinesPerBuffer + 10; i++) f.recv(":a!u@h PRIVMSG #roro :x");
+    for (size_t i = 0; i < IrcSession::kLinesPerBuffer + 10; i++) f.recv(":a!u@h PRIVMSG #roro :x");
     TEST_ASSERT_EQUAL(IrcSession::kLinesPerBuffer, f.session->buffer(f.buffer("#roro")).lines.size());
 }
 

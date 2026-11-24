@@ -86,9 +86,10 @@ if(NOT swapped EQUAL 4)  # esp_mbedtls_dynamic_impl.c, esp_ssl_cli.c, esp_ssl_sr
 endif()
 set_property(TARGET mbedtls PROPERTY SOURCES "${sources}")
 
-# Our code and the libraries built from source: return-type is an error; C++20 (gnu++2a), where ESP-IDF
-# 5.5 takes gnu++2b.
+# Our code and the libraries built from source: return-type is an error; C++23 (gnu++23), the project's
+# standard. ESP-IDF 6.1.1 takes gnu++26, which waits for the host tests' GCC 14 to catch up: both builds
+# have to accept the same code.
 foreach(name main roro_lib RadioLib libssh wireguard m5stack__m5unified m5stack__m5gfx)
     idf_component_get_property(lib ${name} COMPONENT_LIB)
-    target_compile_options(${lib} PRIVATE -Werror=return-type $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++2a>)
+    target_compile_options(${lib} PRIVATE -Werror=return-type $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++23>)
 endforeach()

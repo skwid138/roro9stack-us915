@@ -111,7 +111,7 @@ bool LoraScannerApp::onKey(const KeyEvent& e) {
     if (e.key == Key::Char && (e.ch == 'c' || e.ch == 'C')) {
         if (capture_.capturing()) capture_.stop();
         else {
-            std::string why = capture_.start(nowMs());
+            std::string why = capture_.begin(nowMs());
             if (!why.empty()) say(why);
         }
         requestRedraw();
@@ -264,9 +264,11 @@ void LoraScannerApp::drawPresets(Canvas& c) {
         c, presets_, {area.x, area.y + 12, area.w, (kListRows + 1) * theme::kLineHeight},
         [](int i) { return std::string(lora::scanPreset(i).name); },
         [](int i) {
-            char v[24];
+            char v[40];
             lora::ScanPreset p = lora::scanPreset(i);
-            std::snprintf(v, sizeof v, "SF%u %gk %.3f", p.sf, p.bwKHz, p.frequencyHz / 1e6);
+            // MHz to the kHz in whole numbers: a %.3f of a double can be 314 characters as far as GCC knows.
+            unsigned kHz = (p.frequencyHz + 500) / 1000;
+            std::snprintf(v, sizeof v, "SF%u %gk %u.%03u", p.sf, p.bwKHz, kHz / 1000, kHz % 1000);
             return std::string(v);
         });
 }

@@ -7,6 +7,7 @@
 #include <deque>
 #include <atomic>
 #include <memory>
+#include <esp_system.h>
 
 #include "app_manager.h"
 #include "png_rgb332.h"
@@ -258,7 +259,10 @@ void setup() {
 
     settings.load();
     audio::begin(settings.getInt(Setting::Volume));  // before any sound
-    initSodium();  // before anything uses libsodium: it has no random source of its own here
+    // Before anything uses libsodium: it has no random source of its own here. One that failed to start
+    // would sign all the same, so it is a crash: the crash report says why, and three in a row bring
+    // Safe Mode, which doesn't use it.
+    if (!initSodium() && !safeMode) esp_system_abort("libsodium failed to start");
     theme::apply(ui::palette(settings.getInt(Setting::Theme), settings.getBool(Setting::ThemeLight)));
     if (safeMode) return setupSafeMode(crashes);
 
@@ -391,7 +395,7 @@ void setup() {
             bus.publish(Event::notification("Fn+h: the keys of any screen", NotificationLevel::Info, NotificationSource::None));
         settings.setBool(Setting::HelpTold, true);
     }
-    console.printf("%s %s ready, free heap %u, last start: %s\n", kProductName, versionString(), sys::freeHeap(),
+    console.printf("%s %s ready, free heap %u, last start: %s\n", kProductName, versionString(), (unsigned)sys::freeHeap(),
                    system_info::resetReason());
     if (system_info::resetWasCrash()) {
         crash_report::print(console, nvs);
@@ -859,7 +863,7 @@ static std::atomic<bool> shotSaved{false};
 
 static void saveScreenshot() {
     if (!storageService || !storageService->state().present) return (void)console.println("screenshot: error no SD card");
-    char name[40];
+    char name[96];  // what six %d can write as far as GCC knows: 11 characters each
     int64_t now = clockService ? clockService->utcNow() : -1;
     if (now >= 0) {
         time_t t = static_cast<time_t>(now);
@@ -1235,7 +1239,7 @@ static void keyCommand(std::string k) {
 static void wifiStatusCommand() {
     console.printf("wifi: state %d ssid '%s' rssi %d ip %s clock %s heap %u min %u | fw %s%s\n",
                    (int)wifi->state(), wifi->ssid().c_str(), wifi->rssi(), wifi->ip().c_str(),
-                   clockService->displayTime().c_str(), sys::freeHeap(), sys::minFreeHeap(), versionString(),
+                   clockService->displayTime().c_str(), (unsigned)sys::freeHeap(), (unsigned)sys::minFreeHeap(), versionString(),
                    update->onProbation() ? " (on probation)" : "");
     WifiService::Connection c = wifi->connection();  // S1, Q115: what's in use and where it came from
     if (c.connected) {
@@ -1521,7 +1525,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
         case Cmd::LoraCapture:
             if (!on) loraCapture->stop();
             else {
-                std::string why = loraCapture->start(nowMs());
+                std::string why = loraCapture->begin(nowMs());
                 console.printf("lora capture: %s\n", why.empty() ? loraCapture->path().c_str() : why.c_str());
             }
             break;
@@ -1832,7 +1836,7 @@ static void runCommand(std::string line, bool fromSerial = false) {
         }
         case Cmd::IrcDump:
             console.printf("irc: status %d, unread %d, heap %u min %u\n", (int)irc->status(), irc->totalUnread(),
-                           sys::freeHeap(), sys::minFreeHeap());
+                           (unsigned)sys::freeHeap(), (unsigned)sys::minFreeHeap());
             {
                 IrcConfig c = irc->draftConfig();  // which login is configured, never the secrets
                 console.printf("irc: nick %s, sasl %s, nickserv %s, autojoin %u channels\n", c.nick.c_str(),
@@ -2091,7 +2095,7 @@ static void loopPass() {
 
     if (now - lastLog > 10000) {
         lastLog = now;
-        console.printf("status: heap %u min %u\n", sys::freeHeap(), sys::minFreeHeap());
+        console.printf("status: heap %u min %u\n", (unsigned)sys::freeHeap(), (unsigned)sys::minFreeHeap());
     }
 
     // Firmware Update: its progress takes over the screen, then the device restarts when it's safe.
