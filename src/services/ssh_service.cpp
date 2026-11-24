@@ -328,7 +328,7 @@ std::string SshService::makeKey() {
         sshutil::startLibrary();
         ssh_key key = nullptr, pub = nullptr;
         char *b64 = nullptr, *pub64 = nullptr;
-        if (ssh_pki_generate(SSH_KEYTYPE_ED25519, 0, &key) != SSH_OK) m->why = "The key couldn't be made";
+        if (ssh_pki_generate_key(SSH_KEYTYPE_ED25519, nullptr, &key) != SSH_OK) m->why = "The key couldn't be made";
         else if (ssh_pki_export_privkey_base64(key, nullptr, nullptr, nullptr, &b64) != SSH_OK || ssh_pki_export_privkey_to_pubkey(key, &pub) != SSH_OK ||
                  ssh_pki_export_pubkey_base64(pub, &pub64) != SSH_OK)
             m->why = "The key couldn't be written out";

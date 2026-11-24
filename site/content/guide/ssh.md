@@ -85,14 +85,14 @@ A terminal is usually 80 columns wide, and this screen isn't: long lines wrap, a
 
 A session takes about **50 KB** of the device's 100 KB while it is open, and gives it back when it ends. That is too much to share with a secure connection:
 
-- **It doesn't start with less than 71 KB free, or 88 KB while IRC is connected:** a session peaks at about 61 KB, and IRC must still have room for the next message its server sends. Short of that, it says how much is free and what to close: "close IRC first" when IRC is all that is in the way, otherwise what is open and holds the memory, Bluetooth first. `scp` needs more: 88 KB, 105 while IRC is connected, since a download takes 78.
+- **It doesn't start with less than 71 KB free, or 88 KB while IRC is connected:** a session peaks at about 61 KB, and IRC must still have room for the next message its server sends. Short of that, it says how much is free and what to close: "close IRC first" when IRC is all that is in the way, otherwise what is open and holds the memory, Bluetooth first. `scp` needs more: 99 KB, 116 while IRC is connected, since a copy takes 89.
 - **While a session is open, IRC doesn't connect:** it says so in its buffer and tries again later.
 
 See [When a connection says "not enough memory"](/howto/not-enough-memory/).
 
 ## Copying a file: scp
 
-From the [Shell](/guide/shell/), `scp` copies **one file** between the SD card and a server, over the same SSH:
+From the [Shell](/guide/shell/), `scp` copies **one file** between the SD card and a server, over the same SSH. The file goes over the server's SFTP, as with OpenSSH's own `scp` since 9.0:
 
 ```
 scp /notes/a.txt user@host:docs/a.txt     the card to the server
@@ -104,9 +104,11 @@ scp -f user@host:x.txt /notes/x.txt       replace a file that is on the card alr
 Paths on the card start with a slash. A path on the server is the server's own, and starts in the user's home folder when it has no slash. Only a file: no folders, no `*`.
 
 - **The server has to be one you have already trusted** in this App (the fingerprint question above). `scp` can't ask that question, and refuses a server it doesn't know, or one whose key changed.
+- **The server needs SFTP.** OpenSSH has it unless its `Subsystem sftp` line was removed; a server without it gets "this server has no SFTP".
+- **A path on the server that is a folder** gets the file under its own name. A file already on the server is replaced.
 - **It logs in with the device's key, and asks for the password** if the server doesn't accept the key: the Shell shows the question and what you type is masked (<kbd>Back</kbd> cancels). The password is asked only in the Shell, not from a PC on the USB port or the Debug Console.
 - **A download arrives under a temporary name** and takes its real one when it is all there (the card's copy is measured first), so a cut connection never leaves half a file. If the card refuses the new name, the file stays under the temporary one, and `scp` says where. A file already there is not replaced without `-f`.
-- It prints how long it took. `cancel` stops it. It needs 88 KB free (105 KB while IRC is connected), more than a session, and **not while a session is open**.
+- It prints how long it took. `cancel` stops it. It needs 99 KB free (116 KB while IRC is connected), more than a session, and **not while a session is open**.
 
 See [Copy a file to or from a server](/howto/scp/).
 
