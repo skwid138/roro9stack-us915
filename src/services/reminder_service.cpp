@@ -43,7 +43,7 @@ void ReminderService::save() {
     if (book_.isLoading()) return;
     std::string text = book_.toText();
     storage_.runJob([text]() {
-        if (!card::exists("/reminders")) card::mkdir("/reminders");
+        card::ensureFolder("/reminders");
         if (!card::writeText(kPath, text)) console.println("reminders: not saved, the card refused");
     });
 }

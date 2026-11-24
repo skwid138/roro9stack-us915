@@ -208,7 +208,7 @@ void GnssApp::loadPlaces() {
 void GnssApp::savePlaces() {
     std::string text = book_.gpx();
     storage_.runJob([text]() {
-        if (!card::exists("/gnss")) card::mkdir("/gnss");
+        card::ensureFolder("/gnss");
         std::string tmp = std::string(kPlacesPath) + ".tmp";
         File f = card::open(tmp.c_str(), "w");
         if (!f) return;
@@ -497,8 +497,8 @@ void GnssApp::drawCompass(Canvas& c) {
     c.setTextColor(theme::kMuted);
     if (!known) {
         c.drawString("North is not known:", x, area.y + 22);
-        c.drawString("walk, or aim at the", x, area.y + 31);
-        c.drawString("sun and press s", x, area.y + 40);
+        c.drawString("walk, or aim at", x, area.y + 31);
+        c.drawString("the sun", x, area.y + 40);
     } else {
         const char* from = heading_.source() == HeadingFilter::Source::Sun ? "the sun" : "the course";
         int held = static_cast<int>(heading_.heldSeconds());
@@ -584,7 +584,8 @@ void GnssApp::drawPlaces(Canvas& c) {
         });
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
-    c.drawString(book_.places().empty() ? "No place yet: m in the compass marks one" : "Enter: go there   d: remove it", 4, area.y + area.h - 9);
+    // No keys named (U1, Q199): Fn+h lists Enter and d here, and m in the compass.
+    if (book_.places().empty()) c.drawString("No place yet: mark one from the compass", 4, area.y + area.h - 9);
     if (remove_.open() && list_.selected() > 0) widgets::dialog(c, "Remove this place?", book_.places()[static_cast<size_t>(list_.selected() - 1)].name, remove_.dialog());
 }
 

@@ -92,6 +92,8 @@ bool rename(const char* from, const char* to);
 inline bool exists(const std::string& p) { return exists(p.c_str()); }
 inline bool remove(const std::string& p) { return remove(p.c_str()); }
 inline bool mkdir(const std::string& p) { return mkdir(p.c_str()); }
+// The folder, made if it's missing (one level): true if it's there after.
+inline bool ensureFolder(const std::string& p) { return exists(p) || mkdir(p); }
 inline bool rmdir(const std::string& p) { return rmdir(p.c_str()); }
 inline bool rename(const std::string& a, const std::string& b) { return rename(a.c_str(), b.c_str()); }
 

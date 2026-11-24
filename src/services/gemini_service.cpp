@@ -39,20 +39,11 @@ std::string hex(const uint8_t* data, size_t len) {
     return out;
 }
 
-// Folders for a file path, one at a time (SD.mkdir makes one level).
-void makeParents(const std::string& path) {
-    for (size_t slash = path.find('/', 1); slash != std::string::npos; slash = path.find('/', slash + 1)) {
-        std::string dir = path.substr(0, slash);
-        if (!card::exists(dir.c_str())) card::mkdir(dir.c_str());
-    }
-}
-
 // Copies `from` to `to`, optionally after a first line. On the storage task.
 bool copyFile(const char* from, const std::string& to, const std::string& firstLine) {
     File in = card::open(from);
     if (!in) return false;
-    makeParents(to);
-    File out = card::open(to.c_str(), "w");
+    File out = card::open(to.c_str(), "w", true);
     if (!out) return false;
     bool ok = firstLine.empty() || out.print((firstLine + "\n").c_str()) > 0;
     uint8_t buf[512];
@@ -324,8 +315,7 @@ void GeminiService::run() {
                 }
                 if (f) f.close();
                 if (!already.empty()) return;
-                makeParents(kBookmarks);
-                File out = card::open(kBookmarks, "a");
+                File out = card::open(kBookmarks, "a", true);
                 if (out) {
                     out.print((line + "\n").c_str());
                     out.close();

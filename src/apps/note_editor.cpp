@@ -15,6 +15,7 @@
 #include "platform/clock.h"
 #include "platform/sys.h"
 #include "platform/card.h"
+#include "platform/card_text.h"
 
 namespace roro {
 
@@ -112,22 +113,6 @@ std::string noRoom() {
     std::string why = memory::advice(memory::holders());
     return "Not enough memory to edit" + (why.empty() ? std::string(": try again in a moment") : ": " + why);
 }
-
-// On the storage task. Reads a file of up to `limit` bytes into a string; false if it can't be
-// read whole.
-bool readWhole(const std::string& path, std::string& into, size_t limit) {
-    File f = card::open(path.c_str(), "r");
-    if (!f) return false;
-    size_t size = f.size();
-    if (size > limit) {
-        f.close();
-        return false;
-    }
-    into.resize(size);
-    size_t got = size ? f.read(reinterpret_cast<uint8_t*>(&into[0]), size) : 0;
-    f.close();
-    return got == size;
-}
 }  // namespace
 
 void NoteEditor::say(const std::string& text) {
@@ -153,7 +138,7 @@ std::string NoteEditor::open(const std::string& path) {
         bool hasSide = card::exists((path + ".edit").c_str());
         if (hasTmp && !hasSide && tmpSize > 0 && tmpSize <= NoteText::kMaxBytes && sys::largestBlock() >= kRoomWanted + tmpSize) {
             left.reserve(tmpSize);
-            if (!readWhole(tmp, left, NoteText::kMaxBytes)) std::string().swap(left);
+            if (!card::readText(tmp, left, NoteText::kMaxBytes)) std::string().swap(left);
         }
         why = doc_->open(path, &told);
         if (!why.empty()) return;
@@ -241,7 +226,7 @@ bool NoteEditor::save(bool whole) {
             doc_->journal(why);
             return;
         }
-        if (!card::exists(folder_.c_str()) && !card::mkdir(folder_.c_str())) {
+        if (!card::ensureFolder(folder_)) {
             why = "the card refused to make " + folder_;
             return;
         }

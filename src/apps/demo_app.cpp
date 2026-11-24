@@ -13,7 +13,7 @@ const char* const kText =
     "Bienvenue sur roro9stack ! Ce texte teste le retour \xC3\xA0 la ligne automatique et les "
     "accents : \xC3\xA9t\xC3\xA9, \xC3\xA0 bient\xC3\xB4t, gar\xC3\xA7on, No\xC3\xABl, "
     "ma\xC3\xAEtre, o\xC3\xB9.\n\n"
-    "Use ; and . to scroll, ` to go back. Fn+` always returns to the Launcher.\n\n"
+    "This text is longer than the screen, so it scrolls, and its lines break between words.\n\n"
     "Unbreakablewordthatislongerthanawholelineofthescreen to test hard breaks.";
 }  // namespace
 
@@ -107,7 +107,7 @@ void DemoApp::draw(Canvas& c) {
             break;
     }
     if (dialog_.open())
-        widgets::dialog(c, "Dialog", "Left/Right or Tab to choose, Enter to confirm, ` to cancel.", dialog_.dialog());
+        widgets::dialog(c, "Dialog", "Three answers to choose from, or none.", dialog_.dialog());
 }
 
 }  // namespace roro

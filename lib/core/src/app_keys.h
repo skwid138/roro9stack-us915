@@ -146,7 +146,7 @@ inline constexpr KeyHelp kGnssCompass[] = {
     {"Tab", "position, sky, compass"},
     {"m", "mark this place"},
     {"t", "the target: a place"},
-    {"s", "aimed at the sun: north"},
+    {"s", "north from the sun: aim the top at it"},
     {"r", "record a Track, or stop it"},
 };
 
