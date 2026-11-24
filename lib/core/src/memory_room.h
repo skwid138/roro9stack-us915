@@ -20,7 +20,7 @@ constexpr size_t kMargin = 10 * 1024;  // what else moves meanwhile: up to 7 KB 
 namespace cost {
 constexpr size_t kTls = 37 * 1024;          // `tls`, with its 12 KB task: a handshake and a full record
 constexpr size_t kUpdateCheck = 35 * 1024;  // an update check, with its 7 KB task
-constexpr size_t kGemini = 25 * 1024;       // a small page with its 6 KB task (a 165 KB one, read in 11 KB: 43)
+constexpr size_t kGemini = 25 * 1024;       // a small page with its 6 KB task (a 165 KB one, read in 11 KB: 43; a large page in 4 KB records, from a server that agrees to them, about 33: ADR 0006)
 constexpr size_t kIrcConnect = 44 * 1024;   // connecting, with its 6 KB task; online it holds 28, and its lines up to 12
 constexpr size_t kSsh = 61 * 1024;         // opening a session (59, then 61 with 4 KB packets); open, it holds 49
 constexpr size_t kScp = 78 * 1024;         // a 200 KB download with 4 KB packets (an upload: 73); 83 with 32 KB ones

@@ -1,0 +1,29 @@
+From: roro9stack
+Subject: [PATCH] fix(mbedtls): size the TLS 1.2 Finished by its record
+
+Ours, on top of ESP-IDF master's three fixes (0001-0003). 0001 sizes the receive buffer of any encrypted
+handshake record before the handshake is over for the largest record (16.7 KB), as its plaintext can't be
+read. In TLS 1.2 that record is the server's Finished, 40 bytes or so: every handshake then wanted a
+16.7 KB block at its end, even with 4 KB records negotiated (max fragment length), and beside Bluetooth
+one to Libera failed for want of it (2026-11-24). It is sized by its record again, as before 0001; 0002's
+bounds check refuses a message split over encrypted records, where 0001 would have taken it.
+
+--- a/components/mbedtls/port/dynamic/esp_mbedtls_dynamic_impl.c	2026-11-24 08:42:47.816894882 +0100
++++ b/components/mbedtls/port/dynamic/esp_mbedtls_dynamic_impl.c	2026-11-24 08:42:47.827040308 +0100
+@@ -413,6 +413,16 @@
+      *     (larger) record.
+      * Ordinary handshake messages are sized exactly above, so per-message
+      * dynamic sizing is preserved for them. */
++    /* In TLS 1.2 the one encrypted handshake message a client receives before
++     * the handshake is over is the server's Finished (renegotiation, which the
++     * client refuses by default, aside): sized by its record, not the maximum,
++     * or every handshake would want a 16.7 KB block at its end, whatever
++     * record size was negotiated. A message split over encrypted records is
++     * refused by the bounds check instead. */
++    if (encrypted && in_msgtype == MBEDTLS_SSL_MSG_HANDSHAKE &&
++        ssl->MBEDTLS_PRIVATE(tls_version) == MBEDTLS_SSL_VERSION_TLS1_2) {
++        return 0;
++    }
+     if (encrypted && (in_msgtype == MBEDTLS_SSL_MSG_HANDSHAKE ||
+                       in_msgtype == MBEDTLS_SSL_MSG_APPLICATION_DATA)) {
+         *content_len = MBEDTLS_SSL_IN_CONTENT_LEN;

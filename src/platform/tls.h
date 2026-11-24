@@ -28,6 +28,11 @@ class TlsClient : public TcpClient {
     void setCaCert(const char* pem) { caPem_ = pem, bundle_ = false, insecure_ = false; }
     void useCaBundle() { caPem_ = nullptr, bundle_ = true, insecure_ = false; }
     void setInsecure() { caPem_ = nullptr, bundle_ = false, insecure_ = true; }
+    // Asks the server for records of 4 KB at most (TLS's maximum fragment length, RFC 6066), before
+    // connect(). One that agrees costs a 4 KB receive buffer, not 16.7 KB; one that doesn't sends full
+    // records all the same (about 3 in 4 Gemini servers, issue #176). It splits its handshake into 4 KB
+    // records too: ESP-IDF's buffers take that only with the fixes of idf/patches/esp-idf.
+    void askForSmallRecords() { smallRecords_ = true; }
 
     bool connect(const char* host, uint16_t port, uint32_t timeoutMs = kDefaultTimeoutMs) override;
     size_t available() override;
@@ -58,6 +63,7 @@ class TlsClient : public TcpClient {
     bool bundle_ = false;
     bool insecure_ = false;
     int lastError_ = 0;
+    bool smallRecords_ = false;
 };
 
 }  // namespace roro::net

@@ -26,12 +26,13 @@ The image is `build/roro9stack.bin`, signed and pushed as any other (`scripts/ma
 | `sdkconfig.defaults` | ESP-IDF's settings, each with its reason (Arduino-ESP32's that nothing here needed are gone, 2026-11-23). Read by ESP-IDF only to make a build folder's `sdkconfig`: `build.sh` makes it again whenever this file changes |
 | `check_sdkconfig.py` | Fails the build when a setting asked for doesn't hold in the resolved `sdkconfig` (Kconfig drops one whose dependencies are unmet, silently) |
 | `partitions.csv` | Arduino-ESP32's `default_8MB.csv`: the app slots must stay where they are, or updates over the air break |
-| `CMakeLists.txt` | MeshCore's table sizes and WireGuard's, the variant's definitions; warnings not errors, but return-type; C++20 |
+| `CMakeLists.txt` | MeshCore's table sizes and WireGuard's, the variant's definitions; warnings not errors, but return-type; C++20; mbedTLS's dynamic buffers built from a patched copy (`patches/esp-idf`) |
 | `main/` | `src/`: the firmware's own code, found by a glob (a file added is built at the next build) |
 | `main/idf_component.yml` | Espressif's libsodium from the registry; M5GFX 0.2.33 and M5Unified 0.2.26 from `third_party/` (`override_path`: by git tag, M5Unified's own request brought M5GFX 0.3.0, which turns the screen) |
 | `components/roro_lib` | `lib/`, upstream MeshCore with it |
 | `components/RadioLib`, `LibSSH-ESP32`, `wireguard` | Our build files, on sources `fetch_sources.sh` clones at the pinned tags into `third_party/` |
 | `patches/<library>/*.patch` | Our fixes to a library, applied by `fetch_sources.sh` after the clone; a clone remembers which (`.roro-patches`), and a changed patch makes a fresh one. LibSSH-ESP32: a channel read without its buffer returns an error |
+| `patches/esp-idf/*.patch` | Fixes to ESP-IDF's dynamic TLS buffers (ADR 0006): three from its master branch, one of ours. `CMakeLists.txt` copies `components/mbedtls/port/dynamic` into the build folder, patches it there and builds mbedTLS from it; ESP-IDF's tree isn't touched. A patch that no longer applies stops the build: delete it once ESP-IDF has it |
 
 Git ignores `build*/`, `managed_components/`, `third_party/`, `elves/` and `dependencies.lock` (the versions are pinned exactly in `main/idf_component.yml`, and the lock records the M5 libraries by their absolute path in the container).
 

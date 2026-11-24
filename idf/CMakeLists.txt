@@ -44,6 +44,48 @@ if(NOT sdkconfig_check EQUAL 0)
     message(FATAL_ERROR "sdkconfig.defaults: a setting doesn't hold (above)")
 endif()
 
+# ESP-IDF's dynamic TLS buffers (ADR 0006) with the fixes its master branch has and 5.5 hasn't
+# (patches/esp-idf): a handshake message split over records no longer overflows the heap. Their folder is
+# copied into the build folder at each configure, patched there, and mbedTLS is built from the copy.
+# ESP-IDF's own tree isn't touched (in CI it would be root's; here, the image's). A patch that no longer
+# applies stops the build: ESP-IDF has it by then, and it can be deleted.
+set(dynamic_dir "$ENV{IDF_PATH}/components/mbedtls/port/dynamic")
+set(patched_idf "${CMAKE_BINARY_DIR}/esp-idf-patched")
+set(patched_dynamic "${patched_idf}/components/mbedtls/port/dynamic")
+file(GLOB idf_patches CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/patches/esp-idf/*.patch")
+list(SORT idf_patches)
+set(staging "${CMAKE_BINARY_DIR}/esp-idf-patching")
+file(REMOVE_RECURSE "${staging}")
+file(COPY "${dynamic_dir}/" DESTINATION "${staging}/components/mbedtls/port/dynamic")
+foreach(patch_file ${idf_patches})
+    execute_process(COMMAND patch -p1 -s -N --no-backup-if-mismatch -d "${staging}" -i "${patch_file}" RESULT_VARIABLE patched)
+    if(NOT patched EQUAL 0)
+        message(FATAL_ERROR "${patch_file} doesn't apply to this ESP-IDF: if it has the fix, delete the patch")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${patch_file}")
+endforeach()
+file(MAKE_DIRECTORY "${patched_dynamic}")
+file(GLOB patched_files RELATIVE "${staging}/components/mbedtls/port/dynamic" "${staging}/components/mbedtls/port/dynamic/*")
+foreach(name ${patched_files})  # rewritten only when changed: a configure then recompiles nothing
+    file(COPY_FILE "${staging}/components/mbedtls/port/dynamic/${name}" "${patched_dynamic}/${name}" ONLY_IF_DIFFERENT)
+endforeach()
+file(REMOVE_RECURSE "${staging}")
+get_target_property(mbedtls_sources mbedtls SOURCES)
+set(swapped 0)
+set(sources "")
+foreach(source ${mbedtls_sources})
+    string(FIND "${source}" "${dynamic_dir}/" at)
+    if(at EQUAL 0)
+        string(REPLACE "${dynamic_dir}/" "${patched_dynamic}/" source "${source}")
+        math(EXPR swapped "${swapped} + 1")
+    endif()
+    list(APPEND sources "${source}")
+endforeach()
+if(NOT swapped EQUAL 4)  # esp_mbedtls_dynamic_impl.c, esp_ssl_cli.c, esp_ssl_srv.c, esp_ssl_tls.c
+    message(FATAL_ERROR "mbedTLS's dynamic buffer sources: ${swapped} found, 4 expected; ESP-IDF changed")
+endif()
+set_property(TARGET mbedtls PROPERTY SOURCES "${sources}")
+
 # Our code and the libraries built from source: return-type is an error; C++20 (gnu++2a), where ESP-IDF
 # 5.5 takes gnu++2b.
 foreach(name main roro_lib RadioLib LibSSH-ESP32 wireguard m5stack__m5unified m5stack__m5gfx)
