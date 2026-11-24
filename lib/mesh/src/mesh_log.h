@@ -146,7 +146,7 @@ class MessageHistory {
 class DirectHistory {
    public:
     struct Thread {
-        PublicKey peer;  // the Node (src/main.cpp's `mesh dms` reads it by this name)
+        PublicKey node;
         std::string name;
         std::deque<ChannelMessage> messages;
         int unread = 0;

@@ -91,7 +91,7 @@ bool Conversations::update(const SendUpdate& update, uint32_t utc) {
         return true;
     }
     if (direct_.update(update.id, s, &m, &thread)) {
-        write(directPath(thread->peer), formatStatusLine(*m, utc));
+        write(directPath(thread->node), formatStatusLine(*m, utc));
         return true;
     }
     return false;
