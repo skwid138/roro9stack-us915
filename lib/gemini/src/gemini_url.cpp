@@ -212,4 +212,29 @@ std::string savedPath(const std::string& url) {
     return out;
 }
 
+std::string cardLink(const std::string& fromPath, const std::string& link) {
+    // A scheme: letters, digits, + - . before a colon, the first character a letter (RFC 3986).
+    size_t colon = link.find(':');
+    if (colon != std::string::npos && colon > 0 && std::isalpha(static_cast<unsigned char>(link[0]))) {
+        bool scheme = true;
+        for (size_t i = 0; i < colon; i++)
+            if (!std::isalnum(static_cast<unsigned char>(link[i])) && link[i] != '+' && link[i] != '-' && link[i] != '.') scheme = false;
+        if (scheme) return "";
+    }
+    std::string url = resolve("file://" + fromPath, link);
+    if (url.rfind("file://", 0) != 0) return "";
+    std::string path = url.substr(7), out;
+    size_t cut = path.find_first_of("?#");
+    if (cut != std::string::npos) path.resize(cut);
+    for (size_t i = 0; i < path.size(); i++) {
+        auto hex = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : std::tolower(static_cast<unsigned char>(c)) - 'a' + 10; };
+        if (path[i] == '%' && i + 2 < path.size() && std::isxdigit(static_cast<unsigned char>(path[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(path[i + 2]))) {
+            out += static_cast<char>(hex(path[i + 1]) * 16 + hex(path[i + 2]));
+            i += 2;
+        } else out += path[i];
+    }
+    return out;
+}
+
 }  // namespace roro::gemini

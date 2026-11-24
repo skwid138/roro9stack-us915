@@ -38,6 +38,10 @@ class NoteEditor {
     void close();                               // saves what isn't yet
     bool isOpen() const { return static_cast<bool>(doc_); }
     const std::string& path() const { return path_; }  // "" for a new note nothing was typed in
+    // Where the cursor is, in bytes into the note; and putting it there (a Note's view mode opens the
+    // editor where the page was, and goes back to the page where the cursor is).
+    uint32_t cursor() const;
+    void moveTo(uint32_t offset);
 
     // A long rewrite shows how far it is: the editor is waiting for the card meanwhile, so the
     // screen is drawn from here (set once, in main).

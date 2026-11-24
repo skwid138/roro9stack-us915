@@ -22,6 +22,9 @@ std::string resolve(const std::string& base, const std::string& ref);
 std::string requestUrl(const std::string& url);
 // For input prompts: everything but unreserved characters percent-encoded (UTF-8 bytes).
 std::string encodeQuery(const std::string& text);
+// A link in a file on the card (a Note, a .gmi in Storage) to another file: its path on the card, the
+// link resolved against `fromPath` and its %XX decoded; "" when the link names a scheme (gemini://, https:).
+std::string cardLink(const std::string& fromPath, const std::string& link);
 // Where a Saved Page lives (Q82): /gemini/saved/<host>[_<port>]/<path>[~<query>].gmi
 std::string savedPath(const std::string& url);
 

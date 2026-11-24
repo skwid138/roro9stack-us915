@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -7,23 +8,26 @@
 #include "memory_room.h"
 #include "app.h"
 #include "apps/note_editor.h"
+#include "apps/page_file.h"
 #include "question.h"
 #include "file_list.h"
 #include "line_editor.h"
 #include "list_model.h"
 #include "notice.h"
 #include "services/file_ops.h"
+#include "ui/gemtext_view.h"
 #include "ui/theme.h"
 
 namespace roro {
 
-// Notes (docs/milestones/F1.md, Q141-Q150): plain text files in /notes, listed by their first line,
-// newest first. n starts one, Enter opens it in the editor, which saves by itself; r renames the
-// file, d deletes it after asking, s sorts by name or by date.
+// Notes (docs/milestones/F1.md, Q141-Q150): Gemtext (.gmi) and plain text (.txt) files in /notes,
+// listed by their first line, newest first. Enter opens one in view mode, drawn as a page (CONTEXT.md:
+// Gemtext), e edits it as raw text in the editor, which saves by itself, and Back from it returns to
+// the page. n starts one (a .gmi); r renames the file, d deletes it after asking, s sorts.
 class NotesApp : public App {
    public:
     NotesApp(FileOps& ops, StorageService& storage, ClockService& clock, PowerService& power)
-        : ops_(ops), storage_(storage), editor_(storage, clock, power) {}
+        : ops_(ops), storage_(storage), editor_(storage, clock, power), page_(storage) {}
     void onEnter() override;
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
@@ -33,8 +37,11 @@ class NotesApp : public App {
     void help(std::vector<KeyHelp>& out) const override;
     const char* helpTitle() const override;
 
+    // A gemini:// link followed in a Note: the Gemini App opens it (set in main).
+    std::function<void(const std::string& url)> openGemini;
+
    private:
-    enum class View { List, Edit, Name, NoMemory };
+    enum class View { List, Read, Edit, Name, NoMemory };
     enum class Wait { None, List, Work };
     static constexpr int kRows = 8;
     static constexpr size_t kStartFloor = memory::floorFor(memory::cost::kFileApp);  // 16 KB (memory_room.h; was 55, Q144)
@@ -45,6 +52,10 @@ class NotesApp : public App {
     bool onListKey(const KeyEvent& e);
     bool onNameKey(const KeyEvent& e);
     void leaveEditor();
+    void openRead(const std::string& path, uint32_t at = UINT32_MAX);
+    bool onReadKey(const KeyEvent& e);
+    void follow(const std::string& link);
+    void edit(std::string path, uint32_t at);  // a copy: closing the page empties its path
     std::string selectedPath() const;  // "" in an empty list
     std::string titleOf(int row);
     void readTitles();
@@ -53,6 +64,9 @@ class NotesApp : public App {
     FileOps& ops_;
     StorageService& storage_;
     NoteEditor editor_;
+    PageFile page_;          // the Note in view mode
+    GemtextView view_page_;
+    std::vector<std::string> trail_;  // Notes followed to from links: Back goes to the one before
 
     View view_ = View::List;
     files::FileList list_;

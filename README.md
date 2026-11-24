@@ -12,7 +12,7 @@ What it does today:
 - **Gemini:** a browser, with bookmarks and pages saved for offline.
 - **IRC:** over TLS, with logs on the card.
 - **Wi-Fi Tools:** the networks around, sorted, filtered, logged.
-- **Notes:** plain text files of any size, saved by themselves.
+- **Notes:** Gemtext files of any size, read as pages that link to each other, edited as raw text, saved by themselves.
 - **Storage:** the SD card: copy, move, rename, delete; viewers for text, hex, pictures (PNG, JPEG, BMP, GIF), tracks, captures and update files; **sharing with a phone's browser**.
 - **Shell:** the firmware's commands on the device itself, with completion, including `ping`, `nslookup`, `port`, `traceroute`, `tls` and `ifconfig`.
 - **System:** load, tasks, memory, network, battery, live.
@@ -184,7 +184,9 @@ The Player App and the Player Service (PR #186) play **Sound Files** from the ca
 
 ## Notes
 
-The Notes App (docs/milestones/F1.md) keeps plain text notes in `/notes` on the SD card. The list shows each note's first line and its date, newest first; `s` switches to by file name. `n` starts a note, Enter opens one, `r` renames its file, `d` deletes it after asking.
+The Notes App (docs/milestones/F1.md) keeps notes in `/notes` on the SD card: Gemtext (`.gmi`, what a new note is) or plain text (`.txt`). The list shows each note's first line and its date, newest first; `s` switches to by file name. `n` starts a note, Enter opens one, `r` renames its file, `d` deletes it after asking.
+
+A note opens in **view mode**, drawn as a page by the same code as the Gemini App's pages and Storage's `.gmi` files (`src/ui/gemtext_view`, the layout in `lib/gemini/src/gemtext_layout`, host-tested): headings on three levels, lists, quotes, links, preformatted blocks moved sideways. A big note is read a window of lines at a time (`lib/gemini/src/line_file`, the Gemini Service's paging made shared and host-tested). Tab and Enter follow a link: a file on the card opens as a note (Back returns), `gemini://` opens in the Gemini App. `e` opens the **editor** at the same place, and Back from it saves and returns to the page at the cursor.
 
 In the editor, type. Enter starts a line, Del deletes backwards, Fn with the arrows moves the cursor through the wrapped text, Ctrl+A and Ctrl+E go to the start and the end of the line, Ctrl with Fn+Up and Fn+Down to the start and the end of the note, Tab types two spaces, and the Compose Key gives accents as everywhere. **There's no save key:** the note is written five seconds after the last key, on Back, on leaving the App, when the screen turns off and before the device powers off. The top line says "typing" or "saved". Each save writes a temporary file and then puts it in the note's place, so a power cut costs a few seconds of typing and never the note; if a save was cut short, opening the note offers its copy back.
 

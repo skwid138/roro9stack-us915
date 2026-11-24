@@ -188,8 +188,12 @@ The Notification raised once per boot when the SD card passes 80% full. It point
 The screen where the user deletes old Logs and Captures by category and age, with a preview of the space freed. Notes are never offered for deletion. It lives in the Storage App, under Maintenance.
 
 **Note**:
-A plain text file in `/notes`, written on the device in the Notes App. Listed by its first line. Saved without being asked; never offered by Storage Clean-up.
+A text file in `/notes`, written on the device in the Notes App: Gemtext (`.gmi`), or plain text (`.txt`). Listed by its first line. Opened in **view mode**, drawn as a page (Gemtext) or as it is (plain text), and changed in **edit mode**, as raw text. Saved without being asked; never offered by Storage Clean-up.
 _Avoid_: memo, document
+
+**Gemtext**:
+The text format of Gemini pages, in `.gmi` files: one kind of line per line, text, a link, a heading of three levels, a list item, a quote, and blocks kept as they are. The Gemini App, Notes and Storage draw it the same way, as a page.
+_Avoid_: markdown, gemini file, `.gemtext`
 
 **Storage App**:
 The App that browses the SD card: folders and files, a clipboard for one item at a time (copy, cut, paste), rename, delete, new folder, and a viewer for each kind of file the firmware writes. The top-level folders, `/gemini/cache` and files being written are read-only.

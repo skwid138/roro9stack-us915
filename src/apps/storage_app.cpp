@@ -371,8 +371,10 @@ bool StorageApp::onViewerKey(const KeyEvent& e) {
         // Edit it (Q146), if the rules and its size allow.
         std::string path = viewer_.path(), why = ops_.whyReadOnly(path, false);
         if (why.empty()) {
+            uint32_t at = viewer_.editAt();  // the editor opens where the screen was
             viewer_.close();
             why = noteEditor_.open(path);
+            if (why.empty()) noteEditor_.moveTo(at);
             if (why.empty()) view_ = View::Editor;
             else {
                 view_ = View::Browse;

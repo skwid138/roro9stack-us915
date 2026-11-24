@@ -11,12 +11,12 @@
 #include "line_editor.h"
 #include "services/gemini_service.h"
 #include "ui/canvas.h"
+#include "ui/gemtext_view.h"
 
 namespace roro {
 
 // Geminispace on the Cardputer (docs/milestones/G1.md). Pages come from the GeminiService as
-// lines; the App wraps them once (keeping only each line's first row), then wraps just the lines
-// on screen when it draws, so a long page costs 4 bytes a line on top of its text.
+// lines, drawn by the GemtextView that Notes and Storage use too.
 class GeminiApp : public App {
    public:
     explicit GeminiApp(GeminiService& gemini) : gemini_(gemini) {}
@@ -29,10 +29,12 @@ class GeminiApp : public App {
     const char* helpTitle() const override;
 
     size_t pageBytes() const { return page_.text.bytes(); }  // what the page shown holds (memory::Gemini)
+    // A gemini:// link from another App (a Note, a .gmi in Storage): opened as if followed here.
+    void openUrl(const std::string& url) { navigate(url); }
    private:
     struct Visit {
         std::string url;
-        int topRow;
+        int scroll;  // pixels
     };
 
     void navigate(const std::string& url, bool remember = true, bool preferSaved = false);
@@ -41,32 +43,16 @@ class GeminiApp : public App {
     bool isSaved() const { return !page_.savedFrom.empty(); }
     std::string savedPathOf() const { return page_.url.substr(7); }  // file://…
     void show(GeminiPage&& page);
-    void analyse();  // types and links of the lines in memory
+    void showWindow();  // the lines in memory, to the view
     void applyWindow(GeminiPage&& window);
     void requestWindow(size_t firstLine);
-    size_t topLine() const;  // the source line (in the whole page) at the top of the screen
-    bool moreBelow() const { return page_.windowed && page_.windowStart + page_.text.lineCount() < page_.totalLines; }
-    bool moreAbove() const { return page_.windowed && page_.windowStart > 0; }
     void showMessage(const std::string& url, const std::string& gemtext);
-    void layout(Canvas& c);
-    void drawLine(Canvas& c, size_t index, int firstRow, int y, int rows);
-    std::vector<std::string> rowsOf(Canvas& c, size_t index) const;
-    gemini::GemLine lineAt(size_t index) const;
-    int rowsOnScreen() const;
-    void selectLink(int direction);
-    void scrollTo(int row);
 
     GeminiService& gemini_;
     GeminiPage page_;
-    std::vector<uint8_t> types_;      // per source line: gemini::LineType
-    std::vector<uint32_t> firstRow_;  // per source line, plus the total at the end
-    std::vector<uint32_t> links_;     // source lines that are links
-    bool layoutDirty_ = true;
-    int topRow_ = 0, hscroll_ = 0;
-    int selected_ = -1;  // into links_
-    int restoreRow_ = -1;  // going back: where that page was scrolled to, applied after layout
+    int restoreScroll_ = -1;  // going back: where that page was scrolled to, applied when it is shown
+    GemtextView view_;
     bool windowLoading_ = false;
-    long keepLine_ = -1;   // a new window: the source line to keep at the top, applied after layout
     std::vector<Visit> history_;
     bool loading_ = false;
     std::string loadingUrl_;

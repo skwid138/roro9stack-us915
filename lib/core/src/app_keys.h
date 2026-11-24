@@ -164,7 +164,8 @@ inline constexpr KeyHelp kGemini[] = {
     {"Enter", "follow the link"},
     {"`  Del", "the page before"},
     {"; .", "scroll"},
-    {"Space", "a page down"},
+    {"Space  Aa Space", "a page down, up"},
+    {"Ctrl ; .", "the top, the end"},
     {", /", "sideways, in wide blocks"},
     {"g", "type an address"},
     {"b", "bookmark this page"},
@@ -179,7 +180,8 @@ inline constexpr KeyHelp kGeminiSaved[] = {
     {"Enter", "follow the link"},
     {"`  Del", "the page before"},
     {"; .", "scroll"},
-    {"Space", "a page down"},
+    {"Space  Aa Space", "a page down, up"},
+    {"Ctrl ; .", "the top, the end"},
     {", /", "sideways, in wide blocks"},
     {"g", "type an address"},
     {"b", "bookmark this page"},
@@ -339,6 +341,19 @@ inline constexpr KeyHelp kViewerText[] = {
     {"t  b", "the top, the end"},
     {"e", "edit it"},
     {"Tab", "the file as hex, or back"},
+};
+
+// viewer-page: A Gemtext file, as a page
+inline constexpr KeyHelp kViewerPage[] = {
+    {"; .", "scroll"},
+    {"Space  Aa Space", "a page down, up"},
+    {"t  b", "the top, the end"},
+    {"Tab", "the next link"},
+    {"Aa Tab", "the link before"},
+    {"Enter", "follow the link"},
+    {", /", "sideways, in wide blocks"},
+    {"e", "edit it"},
+    {"v", "its source, its bytes, the page"},
 };
 
 // viewer-hex: A file, as hex
@@ -502,6 +517,19 @@ inline constexpr KeyHelp kNotesEditor[] = {
     {"Ctrl a  e", "start, end of the line"},
     {"opt ' e", "an accent: \xC3\xA9"},
     {"`", "done: it saves by itself"},
+};
+
+// notes-view: Notes, a note
+inline constexpr KeyHelp kNotesView[] = {
+    {"; .", "scroll"},
+    {"Space  Aa Space", "a page down, up"},
+    {"t  b", "the top, the end"},
+    {"Tab", "the next link"},
+    {"Aa Tab", "the link before"},
+    {"Enter", "follow the link"},
+    {", /", "sideways, in wide blocks"},
+    {"e", "edit it"},
+    {"`", "the list, or the note before"},
 };
 
 // notes-name: Notes, a file name

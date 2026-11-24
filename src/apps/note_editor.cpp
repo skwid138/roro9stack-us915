@@ -227,7 +227,7 @@ bool NoteEditor::save(bool whole) {
             std::snprintf(stamp, sizeof stamp, "%04d%02d%02d-%02d%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour,
                           local.tm_min);
         }
-        path = files::joinPath(folder_, notes::nameFromFirstLine(doc_->text().firstLine(), stamp) + ".txt");
+        path = files::joinPath(folder_, notes::nameFromFirstLine(doc_->text().firstLine(), stamp) + ".gmi");  // Gemtext
     }
     bool rewrite = whole || fresh || doc_->wantsRewrite();
     int percent = 0;
@@ -278,6 +278,16 @@ void NoteEditor::settle() {
     if (!ran) why = "no SD card";
     if (!why.empty() && problem_ != why) say("The card: " + why);
     if (!why.empty()) problem_ = why;
+}
+
+uint32_t NoteEditor::cursor() const { return doc_ ? doc_->cursor() : 0; }
+
+void NoteEditor::moveTo(uint32_t offset) {
+    if (!doc_ || offset == 0) return;
+    std::string why;
+    uint32_t to = std::min<uint32_t>(offset, static_cast<uint32_t>(doc_->size()));
+    if (!storage_.runAndWait([&]() { doc_->jump(to, why); })) why = "no SD card";
+    if (!why.empty()) say("The card: " + why);
 }
 
 bool NoteEditor::jump(bool toEnd) {
