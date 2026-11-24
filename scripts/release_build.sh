@@ -36,7 +36,8 @@ cp "$BUILD/roro9stack.factory.bin" "$OUT/$NAME-factory.bin"
 gzip -9 -c "$BUILD/roro9stack.elf" > "$OUT/$NAME.elf.gz"
 (cd "$OUT" && sha256sum "$NAME.ota" "$NAME-factory.bin" "$NAME.elf.gz" > SHA256SUMS)
 
-# The release's text: what the tag says, then what went in since the tag before.
+# The release's text: what the tag says, then what went in since the tag before. The tag is made with
+# --cleanup=verbatim, or git drops its Markdown headings as comments (v0.31.0's did).
 PREVIOUS="$(git -C "$SRC" describe --tags --abbrev=0 "$VERSION^" 2>/dev/null || true)"
 {
     git -C "$SRC" tag -l --format='%(contents)' "$VERSION" | sed -e '/^-----BEGIN PGP/,$d'
