@@ -141,6 +141,10 @@ _Avoid_: file server, web server, FTP, upload mode
 The screen as a PNG in `/screenshots`, taken with Fn+p on any screen or the Shell's `screenshot`. Not the Debug Console's `screenshot`, which sends the screen to a PC.
 _Avoid_: capture (a **Capture** is radio packets), screen grab
 
+**Volume**:
+How loud every sound of the device is, 0 (silent) to 10: notifications, the Games, the Player, every other. Set in Settings > System or with Fn+`-` and Fn+`=` on any screen. Whether a notification sounds at all is Sound & LED's.
+_Avoid_: level, gain, loudness
+
 **Help panel**:
 The list of the keys that work on the screen you are on, opened with Fn+h anywhere (or `?` outside Text Entry). Each App answers for its current state; no screen names keys any other way, except the first-start Setup.
 _Avoid_: hints, cheat sheet, shortcuts bar
