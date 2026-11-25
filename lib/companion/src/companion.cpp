@@ -305,6 +305,9 @@ void Companion::dispatch(const uint8_t* f, size_t len) {
             return otherParams(f, len);
         case kRunCliCommand:
             return runCli(f, len);
+        case kSetAdvertName:
+            if (len < 2) break;
+            return setName(f, len);
         case kSetPathHashMode:  // a setting of every flood the device starts, not the phone's (Q440)
         case kSendRawPacket:  // any bytes on the air, with nothing to check them (Q440)
             break;
@@ -312,7 +315,7 @@ void Companion::dispatch(const uint8_t* f, size_t len) {
             break;
     }
     // Anything else: not a command we take (Q324), its frame too short, or one the device keeps to itself
-    // (the key, Q306; the radio settings, the name and position, which Settings own, Q323).
+    // (the key, Q306; the radio settings and the position, which Settings own, Q323).
     error(Err::Unsupported);
 }
 
@@ -613,6 +616,21 @@ void Companion::otherParams(const uint8_t* f, size_t len) {
 }
 
 // 42 <command, 2 bytes at least>: run on the device (Q431), its reply cut to upstream's.
+// Upstream keeps the first 31 bytes (MyMesh.cpp:1259-1265); here they end on a whole UTF-8 character, and
+// at a NUL as upstream's C string does.
+void Companion::setName(const uint8_t* f, size_t len) {
+    std::string name(reinterpret_cast<const char*>(f + 1), len - 1);
+    name = name.substr(0, name.find('\0'));
+    if (name.size() > kMaxNameBytes) {
+        size_t n = kMaxNameBytes;
+        while (n > 0 && (static_cast<uint8_t>(name[n]) & 0xC0) == 0x80) --n;  // not inside a character
+        name.resize(n);
+    }
+    if (name.empty()) return error(Err::IllegalArg);
+    if (Err e = device_.setName(name); e != Err::None) return error(e);
+    ok();
+}
+
 void Companion::runCli(const uint8_t* f, size_t len) {
     if (len < 3) return error(Err::Unsupported);
     std::string answer;

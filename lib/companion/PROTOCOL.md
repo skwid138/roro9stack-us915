@@ -711,7 +711,8 @@ Upstream's behaviour above is what the app was written against. Ours answers pro
 | SEND_CHANNEL_DATA: the path and data type read past a short frame | `01 06` when the frame doesn't hold them, checked after the path length and before the channel | Quirk 2. |
 | RUN_CLI_COMMAND: upstream's `handleCommand`, the radio settings included | The device's own commands: the read-only set, `set name`, the time zone and `reboot` (Q431); `01 01` from a device without them | Settings stays the place for the radio, Wi-Fi, the PIN and the key. |
 | Commands are answered at once: the contacts are loaded at boot, before the app can connect | After a start, the commands that name or list nodes (2, 4, 9, 13, 15, 26, 30, 39, 42, 50, 57) wait until the node list is read back from the card, and every command behind one waits too; at most 4 wait, a fifth is `01 04`. A disconnect drops them | So GET_CONTACT_BY_KEY doesn't answer "not found" for a node the card holds (Q441). The app sends one command and waits for its reply. |
-| SET_ADVERT_NAME, SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the name, the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
+| SET_ADVERT_NAME: the first 31 bytes, whatever they end on; always `00` | The first 31 bytes, ending before a NUL and on a whole UTF-8 character, kept by Settings' rules (as the console's `set name`); `01 06` when nothing is left or Settings refuses it | The mesh name, from the app as from the device console (Q443). |
+| SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
 | REMOVE_CONTACT, SEND_CHANNEL_TXT_MSG shorter than their fields: read past the frame | `01 06` (illegal argument) | Quirk 2: refused rather than read from stale bytes. |
 | SEND_TXT_MSG: `txt_type` 0, 1 or 3; the app retries plain text with `attempt` 1, 2…, and a text over 158 bytes is refused from attempt 4 | `txt_type` 0, 1 or 3 too (2 or 4 and up: `01 01`, before the recipient is looked up). Plain text: a retry (same contact prefix, same timestamp) gets the first SENT again and nothing is sent, and 160 bytes whatever the attempt. CLI (1, 3) as upstream: each is sent anew, SENT's code 0 | Our node makes its own 3 attempts (M5, Q311), and SEND_CONFIRMED carries the attempt-0 ACK code the first SENT gave; it appends no attempt byte. A command goes with the device's clock, so a resend is a new command (Q427). |
 | SENT's timeout: one attempt's | The device's, for all its attempts, for plain text | So the app doesn't retry while the node still is. |
@@ -732,7 +733,7 @@ Upstream's behaviour above is what the app was written against. Ours answers pro
 
 ## CLI and telemetry (for M7)
 
-What upstream's companion firmware does, at the same pin, for the contact permission flags, remote commands (CLI) and telemetry: both as the node the app drives, and as the node another contact addresses. Nothing here is implemented by ours yet (section 8: our ADD_UPDATE_CONTACT takes only bit 0, SEND_TXT_MSG only `txt_type` 0, SELF_INFO byte 46 is 0).
+What upstream's companion firmware does, at the same pin, for the contact permission flags, remote commands (CLI) and telemetry: both as the node the app drives, and as the node another contact addresses. Ours does all of it since M7 step 1 (Q420-Q442), with the differences of section 8: the permissions are kept in the node's line on the card, the device answers a read-only set of commands, and its telemetry is the battery, the chip's temperature and a current GNSS fix only.
 
 Further abbreviations, all at the pin unless stated:
 
@@ -817,7 +818,7 @@ If Alice lacked bit `0x10`, the last three lines would not happen. Alice's own a
 - Guard `len >= 3` (at least 2 text bytes; shorter is `01 01`). Request: `42 <command text, raw>`.
 - It calls the same `handleCommand` with `sender_timestamp` 0. Unknown commands reply `"Unknown command"`.
 - Reply: `1D <reply text>`, no NUL. Example: `42 76 65 72` → `1d 76 31 2e 31 38 2e 30 20 28 42 75 69 6c 64 3a 20 31 35 20 4f 63 74 20 32 30 32 36 29`.
-- Inferred: the app gates it on `FIRMWARE_VER_CODE >= 14`, so ours, at 10, won't be sent it.
+- Inferred: the app gates it on `FIRMWARE_VER_CODE >= 14`: ours reports 14 since M7 (Q421), and answers it with its own set of commands (Q431).
 
 ### A contact sends this node a CLI command
 

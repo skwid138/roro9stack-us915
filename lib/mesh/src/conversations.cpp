@@ -79,6 +79,29 @@ void Conversations::sentDirect(const PublicKey& node, const std::string& name, u
     write(directPath(node), formatMessageLine(m));
 }
 
+void Conversations::commandSent(const PublicKey& node, const std::string& name, const std::string& command,
+                                uint32_t utc) {
+    ChannelMessage m;
+    m.own = true;  // id 0: no update is ever for it (the node's ids start at 1)
+    m.state = MessageState::Sent;
+    m.senderTimestamp = m.heardUtc = utc;
+    m.text = "$ " + command;
+    direct_.add(node, name, m, false);
+    write(directPath(node), formatMessageLine(m));
+}
+
+void Conversations::commandReply(const DirectMessage& reply) {
+    ChannelMessage m;
+    m.senderTimestamp = reply.senderTimestamp;
+    m.heardUtc = reply.heardUtc;
+    m.rssi = reply.rssi;
+    m.snr = reply.snr;
+    m.hops = reply.hops;
+    m.text = reply.text;
+    direct_.add(reply.node, reply.nodeName, m, false);
+    write(directPath(reply.node), formatMessageLine(m));
+}
+
 bool Conversations::update(const SendUpdate& update, uint32_t utc) {
     MessageState s = update.state == SendState::Sent        ? MessageState::Sent
                      : update.state == SendState::Delivered ? MessageState::Delivered

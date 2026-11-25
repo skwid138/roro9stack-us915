@@ -185,6 +185,39 @@ void test_the_card_comes_back_by_channel_name() {
     TEST_ASSERT_TRUE(card.lines.empty());  // nothing written again
 }
 
+// M7, Q427: a command sent from the phone's app, and the node's reply, in that node's conversation.
+void test_a_command_and_its_reply_are_kept_written_and_not_unread() {
+    FakeCard card;
+    Conversations c(card);
+    DirectMessage reply = from(9, "Hill", "v1.18.0 (Build: 15 Oct 2026)");
+    c.commandSent(reply.node, "Hill", "ver", 1000);
+    reply.txtType = 1;
+    c.commandReply(reply);
+    const DirectHistory::Thread* t = c.direct().find(reply.node);
+    TEST_ASSERT_NOT_NULL(t);
+    TEST_ASSERT_EQUAL(2, (int)t->messages.size());
+    TEST_ASSERT_TRUE(t->messages[0].own);
+    TEST_ASSERT_EQUAL_STRING("$ ver", t->messages[0].text.c_str());
+    TEST_ASSERT_EQUAL((int)MessageState::Sent, (int)t->messages[0].state);
+    TEST_ASSERT_FALSE(t->messages[1].own);
+    TEST_ASSERT_EQUAL_STRING("v1.18.0 (Build: 15 Oct 2026)", t->messages[1].text.c_str());
+    TEST_ASSERT_EQUAL(0, t->unread);
+    TEST_ASSERT_EQUAL(0, c.totalUnread());
+    TEST_ASSERT_EQUAL(2, (int)card.lines.size());
+    for (const auto& line : card.lines) TEST_ASSERT_EQUAL_STRING(directPath(reply.node).c_str(), line.first.c_str());
+    // Read back as written: the command the device's own, sent; the reply the node's.
+    ChannelMessage back;
+    TEST_ASSERT_TRUE(parseMessageLine(card.lines[0].second, 0, back));
+    TEST_ASSERT_TRUE(back.own);
+    TEST_ASSERT_EQUAL_STRING("$ ver", back.text.c_str());
+    TEST_ASSERT_EQUAL((int)MessageState::Sent, (int)back.state);
+    TEST_ASSERT_TRUE(parseMessageLine(card.lines[1].second, 0, back));
+    TEST_ASSERT_FALSE(back.own);
+    // A send update never reaches the command: its id is no message's.
+    TEST_ASSERT_FALSE(c.update({1, SendState::Failed, 0}, 1001));
+    TEST_ASSERT_EQUAL((int)MessageState::Sent, (int)c.direct().find(reply.node)->messages[0].state);
+}
+
 void test_a_direct_file_name_is_read_back_as_it_is_made() {
     PublicKey node{{0x43, 0xb6, 0xef, 0x3e, 0x99}};
     TEST_ASSERT_EQUAL_STRING("43b6ef3e", directFilePrefix(directFileName(node)).c_str());
@@ -206,6 +239,7 @@ int main() {
     RUN_TEST(test_a_send_update_writes_a_status_line_to_its_file);
     RUN_TEST(test_stopping_forgets_the_channels_and_keeps_the_conversations);
     RUN_TEST(test_the_card_comes_back_by_channel_name);
+    RUN_TEST(test_a_command_and_its_reply_are_kept_written_and_not_unread);
     RUN_TEST(test_a_direct_file_name_is_read_back_as_it_is_made);
     return UNITY_END();
 }

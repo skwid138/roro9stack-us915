@@ -44,6 +44,10 @@ _Avoid_: DM (in docs), private message
 A MeshCore room server: a Node that keeps the messages posted to it for the Nodes that log in with its password, and sends each one what was posted while it was away. The device is a member of Rooms, not a server (M7). In the Mesh App a Room is a conversation of its own, each post read as "author: text"; the device keeps each Room's password, and logs in when the Room is opened.
 _Avoid_: chat room, group
 
+**Permissions**:
+What a Node may ask of this device (M7): its telemetry (the battery's voltage and the chip's temperature), its position too (only while the GNSS has a Fix), and a few read-only commands (CLI: `ver`, `status`...). None at first; given per Node from the MeshCore app, and kept with the Node on the SD card. A Node without them gets no answer.
+_Avoid_: rights, ACL, admin
+
 **Relaying**:
 Rebroadcasting another Node's packet so it travels further across the mesh.
 _Avoid_: forwarding, repeating

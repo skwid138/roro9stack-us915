@@ -240,6 +240,12 @@ struct M7Device : FakeDevice {
         out = statsNow;
         return Err::None;
     }
+    std::vector<std::string> names;
+    Err nameErr = Err::None;
+    Err setName(const std::string& name) override {
+        names.push_back(name);
+        return nameErr;
+    }
     std::vector<std::string> commands;
     std::string cliReply = "v0.35.0 (Build: 25 Nov 2026)";
     Err runCli(const std::string& command, std::string& reply) override {
@@ -313,6 +319,40 @@ void test_unknown_and_short_frames_get_unsupported() {
     assertFrame(hex("01 01"), r.ask(hex("1f")));  // GET_CHANNEL needs an index
 }
 
+// SET_ADVERT_NAME (Q443): the name as the console's `set name` takes it, cut as upstream keeps it.
+void test_the_app_renames_the_device() {
+    Rig r;
+    assertFrame(hex("00"), r.ask(hex("08 6d 61 6c 6c 6f 72 79")));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.names.size());
+    TEST_ASSERT_EQUAL_STRING("mallory", r.dev.names[0].c_str());
+    // 40 bytes: upstream keeps 31.
+    Bytes longName(1, kSetAdvertName);
+    for (int i = 0; i < 40; i++) longName.push_back('a' + i % 26);
+    assertFrame(hex("00"), r.ask(longName));
+    TEST_ASSERT_EQUAL_size_t(31, r.dev.names[1].size());
+    // 30 bytes then a 2-byte character: cut before it, never inside.
+    Bytes accented(1, kSetAdvertName);
+    for (int i = 0; i < 30; i++) accented.push_back('x');
+    accented.push_back(0xC3);
+    accented.push_back(0xA9);  // é
+    assertFrame(hex("00"), r.ask(accented));
+    TEST_ASSERT_EQUAL_STRING(std::string(30, 'x').c_str(), r.dev.names[2].c_str());
+    // A NUL ends it, as upstream's C string; nothing before it is no name.
+    assertFrame(hex("00"), r.ask(hex("08 61 62 00 63")));
+    TEST_ASSERT_EQUAL_STRING("ab", r.dev.names[3].c_str());
+    assertFrame(hex("01 06"), r.ask(hex("08 00 61")));
+    TEST_ASSERT_EQUAL_size_t(4, r.dev.names.size());
+    // The device's rules refuse it: the app hears why in the error.
+    r.dev.nameErr = Err::IllegalArg;
+    assertFrame(hex("01 06"), r.ask(hex("08 62")));
+    assertFrame(hex("01 01"), r.ask(hex("08")));  // too short, as upstream
+}
+
+void test_a_device_without_rename_refuses_it() {
+    OldRig r;
+    assertFrame(hex("01 01"), r.ask(hex("08 6d 61 6c 6c 6f 72 79")));  // as before M7's wiring
+}
+
 void test_the_key_and_the_radio_settings_are_refused() {
     Rig r;
     assertFrame(hex("01 01"), r.ask(hex("17")));  // EXPORT_PRIVATE_KEY (Q306)
@@ -320,11 +360,10 @@ void test_the_key_and_the_radio_settings_are_refused() {
     import[0] = kImportPrivateKey;
     assertFrame(hex("01 01"), r.ask(import));
     assertFrame(hex("01 01"), r.ask(hex("0b 00 00 00 00 00 00 00 00 08 08")));  // SET_RADIO_PARAMS (Q323)
-    assertFrame(hex("01 01"), r.ask(hex("08 6d 61 6c 6c 6f 72 79")));  // SET_ADVERT_NAME: Settings owns it
     assertFrame(hex("01 01"), r.ask(hex("0e 00 00 00 00 00 00 00 00")));  // SET_ADVERT_LATLON
     TEST_ASSERT_EQUAL_UINT8(0x0e, r.c.lastRefusal().command);  // for the device's log
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Err::Unsupported), static_cast<uint8_t>(r.c.lastRefusal().err));
-    TEST_ASSERT_EQUAL_UINT32(5, r.c.stats().refused);
+    TEST_ASSERT_EQUAL_UINT32(4, r.c.stats().refused);
 }
 
 void test_a_frame_over_176_bytes_is_dropped_unanswered() {
@@ -1304,6 +1343,8 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_and_short_frames_get_unsupported);
     RUN_TEST(test_the_key_and_the_radio_settings_are_refused);
+    RUN_TEST(test_the_app_renames_the_device);
+    RUN_TEST(test_a_device_without_rename_refuses_it);
     RUN_TEST(test_a_frame_over_176_bytes_is_dropped_unanswered);
     RUN_TEST(test_device_query_answers_device_info);
     RUN_TEST(test_app_start_answers_self_info);

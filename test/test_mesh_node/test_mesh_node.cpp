@@ -1048,6 +1048,42 @@ void test_permissions_on_the_line() {
     TEST_ASSERT_EQUAL_HEX8(kPermCli, mergeNodeLines(kept, later).permissions);
 }
 
+// The card read back after a start (the Mesh Service's loadNodes): a line this start's node wrote before the
+// card was read (heard since the start) can't know the node's marks, and clears neither; an older one can.
+void test_a_line_from_this_start_keeps_the_cards_marks() {
+    NodeRecord kept;
+    kept.key.bytes[0] = 7;
+    kept.name = "Hill";
+    kept.advertTimestamp = 5000;
+    kept.heardUtc = 1794300000;
+    kept.favourite = true;
+    kept.permissions = kPermTelemetry | kPermCli;
+    NodeRecord later = kept;  // its newer advert, heard this start: no marks
+    later.advertTimestamp = 6000;
+    later.heardUtc = 1794310100;
+    later.favourite = false;
+    later.permissions = 0;
+    const uint32_t start = 1794310000;
+    NodeRecord m = mergeCardNodeLines(kept, later, start);
+    TEST_ASSERT_EQUAL_UINT32(6000, m.advertTimestamp);
+    TEST_ASSERT_TRUE(m.favourite);
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermCli, m.permissions);
+
+    later.permissions = kPermLocation;  // what it has is kept beside the card's
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermLocation | kPermCli, mergeCardNodeLines(kept, later, start).permissions);
+
+    later.permissions = 0;
+    later.heardUtc = start - 1;  // written before this start: a choice made then, kept as mergeNodeLines does
+    m = mergeCardNodeLines(kept, later, start);
+    TEST_ASSERT_FALSE(m.favourite);
+    TEST_ASSERT_EQUAL_HEX8(0, m.permissions);
+
+    later.heardUtc = 1794310100;  // the start's time not known: the lines as they are
+    m = mergeCardNodeLines(kept, later, 0);
+    TEST_ASSERT_FALSE(m.favourite);
+    TEST_ASSERT_EQUAL_HEX8(0, m.permissions);
+}
+
 void test_permissions_set_and_restored() {  // Q422
     Fixture f;
     ::mesh::LocalIdentity alice(&f.rng), bob(&f.rng), carol(&f.rng);
@@ -1350,6 +1386,7 @@ int main() {
     RUN_TEST(test_kept_since_keeps_the_rooms_with_a_password);
     RUN_TEST(test_node_lines_merge_rule);
     RUN_TEST(test_permissions_on_the_line);
+    RUN_TEST(test_a_line_from_this_start_keeps_the_cards_marks);
     RUN_TEST(test_permissions_set_and_restored);
     RUN_TEST(test_a_room_left_off_at_start_keeps_its_since);
     RUN_TEST(test_a_room_heard_before_the_card_gets_its_kept_since);

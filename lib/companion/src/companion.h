@@ -23,6 +23,7 @@ constexpr size_t kQueue = 16;  // messages waiting for the phone (Q327)
 constexpr size_t kMaxChannels = MAX_GROUP_CHANNELS;  // Public and 7 more, as the device follows them (mesh_tables.h)
 constexpr size_t kMaxContacts = MAX_CONTACTS;  // the node list (Q326)
 constexpr size_t kMaxText = 160;  // upstream's MAX_TEXT_LEN
+constexpr size_t kMaxNameBytes = 31;  // upstream's node_name, less its NUL: what SET_ADVERT_NAME keeps (Q443)
 constexpr uint8_t kFirmwareVerCode = 14;  // upstream's latest release, which is our pin (M7, Q421)
 
 enum Cmd : uint8_t {
@@ -251,6 +252,9 @@ class Device {
     }
     virtual Err sendControl(const uint8_t* /*payload*/, size_t) { return Err::Unsupported; }  // one hop (Q435)
     virtual Err statistics(Statistics&) { return Err::Unsupported; }
+    // The device's mesh name from the app (SET_ADVERT_NAME, Q443), by Settings' rules as the console's
+    // `set name`: it goes out in the next advert.
+    virtual Err setName(const std::string&) { return Err::Unsupported; }
     // The phone's command, run on the device (Q431). The reply is the device's, "Unknown command" included.
     virtual Err runCli(const std::string& /*command*/, std::string& /*reply*/) { return Err::Unsupported; }
     // The default flood scope, kept on flash (Q439).
@@ -372,6 +376,7 @@ class Companion {
     void setDefaultScope(const uint8_t* frame, size_t len);
     void getDefaultScope();
     void otherParams(const uint8_t* frame, size_t len);
+    void setName(const uint8_t* frame, size_t len);
     void runCli(const uint8_t* frame, size_t len);
     void telemetry(const PublicKey& key, const uint8_t* lpp, size_t len);
     void syncNext();

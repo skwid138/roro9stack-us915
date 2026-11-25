@@ -14,10 +14,12 @@
 #include "mesh_log.h"
 #include "mesh_node.h"
 #include "service.h"
+#include "services/battery_service.h"
 #include "services/clock_service.h"
 #include "services/gnss_service.h"
 #include "services/radio_service.h"
 #include "settings.h"
+#include "services/mesh_answers.h"
 #include "services/storage_service.h"
 
 namespace roro {
@@ -28,11 +30,25 @@ class MeshObserver {
    public:
     virtual ~MeshObserver() = default;
     virtual void meshChannelMessage(const mesh::ChannelMessage& message) { (void)message; }
+    // A private message; or a node's reply to a command (txtType 1), or a command from a node not allowed
+    // to run one here (txtType 3) (M7, Q427, Q428).
     virtual void meshDirectMessage(const mesh::DirectMessage& message) { (void)message; }
     virtual void meshNode(const mesh::NodeRecord& node) { (void)node; }
     virtual void meshPathUpdated(const meshcore::PublicKey& key) { (void)key; }
     virtual void meshSendUpdate(const mesh::SendUpdate& update) { (void)update; }
     virtual void meshLogin(const mesh::LoginResult& result) { (void)result; }  // M6, Q339
+    // M7: an answer to a request (Q426, Q434), channel data (Q433), control data from a neighbour (Q435).
+    virtual void meshResponse(const meshcore::PublicKey& node, uint32_t tag, mesh::ResponseKind kind, const uint8_t* data,
+                              size_t len) {
+        (void)node, (void)tag, (void)kind, (void)data, (void)len;
+    }
+    virtual void meshChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
+                                 size_t len) {
+        (void)channel, (void)snr, (void)pathLen, (void)dataType, (void)data, (void)len;
+    }
+    virtual void meshControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+        (void)snr, (void)rssi, (void)payload, (void)len;
+    }
 };
 
 // The MeshCore mesh, listening (docs/milestones/M4.md, ADR 0011). While Settings > Mesh is on (the
@@ -46,8 +62,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     static constexpr uint32_t kRetryMs = 30000;
 
     MeshService(RadioService& radio, StorageService& storage, ClockService& clock, Settings& settings, EventBus& bus,
-                GnssService& gnss)
-        : radio_(radio), storage_(storage), clock_(clock), settings_(settings), bus_(bus), gnss_(gnss) {}
+                GnssService& gnss, BatteryService& battery)
+        : radio_(radio), storage_(storage), clock_(clock), settings_(settings), bus_(bus), gnss_(gnss), battery_(battery) {}
     const char* name() const override { return "mesh"; }
     uint32_t tickIntervalMs() const override { return 100; }
     void start() override;
@@ -97,6 +113,32 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     bool route(const meshcore::PublicKey& key, mesh::Route& out) const;
     bool advertRoute(const uint8_t prefix[7], mesh::AdvertRoute& out) const;
     bool setFavourite(const meshcore::PublicKey& key, bool on) { return node_ && node_->setFavourite(key, on); }
+    // What the node may ask of this device (M7, Q422): mesh::kPerm* bits, kept in its line on the card.
+    bool setPermissions(const meshcore::PublicKey& key, uint8_t permissions) {
+        return node_ && node_->setPermissions(key, permissions);
+    }
+    // The node list as the card has it, this start (Q441): read back, or nothing to wait for (the mesh off,
+    // no card, or the read-back gave up). The phone's commands about nodes wait for it.
+    bool nodesRead() const { return !node_ || nodesRead_; }
+
+    // For the phone's app (M7): "" when it went, otherwise why not, as the sends above. A command to a node
+    // (Q427) shows in its conversation as "$ command"; requests (Q426, Q434) are answered by meshResponse.
+    std::string sendCli(const meshcore::PublicKey& node, uint8_t txtType, const std::string& text, mesh::Sent& out);
+    std::string requestTelemetry(const meshcore::PublicKey& node, mesh::Sent& out);
+    std::string binaryRequest(const meshcore::PublicKey& node, const uint8_t* data, size_t len, mesh::Sent& out);
+    std::string anonRequest(const meshcore::PublicKey& node, const uint8_t* data, size_t len, mesh::Sent& out);
+    std::string sendChannelData(size_t channel, uint8_t pathLen, const uint8_t* path, uint16_t dataType,
+                                const uint8_t* data, size_t len);
+    std::string sendControl(const uint8_t* payload, size_t len);
+    // The counts for the app's statistics (Q436): the node's, zeros while the mesh is off; the radio's.
+    mesh::Stats nodeStats() const { return node_ ? node_->stats() : mesh::Stats{}; }
+    float noiseFloor() const { return radio_.noiseFloor(); }
+    uint32_t badPackets() const { return radio_.counters().crcErrors; }
+    // The device's answers (Q428-Q431): a command run for a node or the owner's phone, and its telemetry.
+    companion::CliReply runCli(const std::string& command, companion::CliCaller caller) {
+        return companion::runCli(command, caller, answers_);
+    }
+    MeshAnswers& answers() { return answers_; }
     bool forget(const meshcore::PublicKey& key);  // until its next advert
     bool forgetRoute(const meshcore::PublicKey& key);  // the next message to it floods
 
@@ -139,6 +181,14 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     void onPathUpdated(const meshcore::PublicKey& key) override;
     void onLogin(const mesh::LoginResult& result) override;
     bool keepsPassword(const meshcore::PublicKey& key) override;
+    void onCliMessage(const mesh::DirectMessage& message) override;
+    std::string onCliCommand(const mesh::NodeRecord& node, const std::string& text) override;
+    size_t onTelemetryRequest(const mesh::NodeRecord& node, uint8_t kinds, uint8_t* out, size_t max) override;
+    void onResponse(const meshcore::PublicKey& node, uint32_t tag, mesh::ResponseKind kind, const uint8_t* data,
+                    size_t len) override;
+    void onChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
+                       size_t len) override;
+    void onControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override;
     // mesh::CardSink: a conversation's line, to the card
     void append(const std::string& path, const std::string& line) override { storage_.appendLine(path, line); }
     std::string nameOf(const meshcore::PublicKey& key) const;  // the Node's name from the node list, "" when it isn't on it
@@ -170,6 +220,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     Settings& settings_;
     EventBus& bus_;
     GnssService& gnss_;
+    BatteryService& battery_;
+    MeshAnswers answers_{*this, settings_, battery_, radio_, gnss_, clock_};
     bool advertised_ = false;  // this start's zero-hop advert is out
     uint32_t clockRefused_ = 0;  // packets refused for want of the time (Q308)
     std::unique_ptr<mesh::MeshNode> node_;
@@ -201,6 +253,11 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     // a start since gone, and drops what it reads.
     std::atomic<uint32_t> generation_{0};
     bool restored_ = false;
+    // Q441: this start's node list is as the card has it. The read-back job says it ended by the generation it
+    // was queued for, whether it ran or the storage task dropped it (no card): one that ends without handing
+    // anything over leaves nothing to wait for.
+    bool nodesRead_ = false;
+    std::atomic<uint32_t> readBackEnded_{0};
     // The private conversations were read back from the card since boot (jobs run only with a card):
     // an off and on keeps them in RAM and doesn't read them again. Until then, each start reads them.
     bool directRestored_ = false;
