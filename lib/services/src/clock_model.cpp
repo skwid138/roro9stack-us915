@@ -43,6 +43,16 @@ std::string ClockModel::formatLocalDate(int64_t utcSeconds) {
     return buf;
 }
 
+int ClockModel::utcOffsetMinutes(int64_t utcSeconds) {
+    time_t t = static_cast<time_t>(utcSeconds);
+    struct tm local, utc;
+    localtime_r(&t, &local);
+    gmtime_r(&t, &utc);
+    // The two at most a day apart: across a year's end, the later year is the next day.
+    int days = local.tm_year != utc.tm_year ? (local.tm_year > utc.tm_year ? 1 : -1) : local.tm_yday - utc.tm_yday;
+    return days * 1440 + (local.tm_hour - utc.tm_hour) * 60 + (local.tm_min - utc.tm_min);
+}
+
 std::string ClockModel::formatAge(int64_t seconds) {
     char buf[24];
     if (seconds < 60) return "now";

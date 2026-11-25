@@ -35,6 +35,26 @@ struct EspRng : ::mesh::RNG {
     void random(uint8_t* dest, size_t len) override { esp_fill_random(dest, len); }
 };
 
+// Sets readBackEnded_ to its start's generation when the read-back job is gone: run, or dropped by the storage
+// task without a card. Held by the job alone, so it goes with the job's last copy.
+struct ReadBackEnd {
+    ReadBackEnd(std::atomic<uint32_t>& ended, uint32_t generation) : ended(ended), generation(generation) {}
+    ~ReadBackEnd() {  // never back to an earlier start's: the newest generation ended stays
+        uint32_t seen = ended.load(std::memory_order_relaxed);
+        while (seen < generation && !ended.compare_exchange_weak(seen, generation, std::memory_order_release))
+            ;
+    }
+    std::atomic<uint32_t>& ended;
+    uint32_t generation;
+};
+
+// The first line of a reply, shortened: what the console says a command answered.
+std::string firstPart(const std::string& text) {
+    std::string out = text.substr(0, text.find('\n'));
+    if (out.size() > 48) out = out.substr(0, 45) + "...";
+    return out;
+}
+
 bool onMeshSettings(const lora::RxInfo& rx) {
     lora::RadioSettings m = lora::meshSettings();
     return rx.frequencyHz == m.frequencyHz && rx.bandwidthKHz == m.bwKHz && rx.spreadingFactor == m.sf &&
@@ -77,6 +97,7 @@ void MeshService::enable(uint32_t nowMs) {
     readSeq_ = radio_.received();  // from now on
     advertised_ = false;
     restored_ = false;
+    nodesRead_ = false;
     std::vector<mesh::ChannelSpec> channels = node_->channels();
     // The private conversations are read back once a boot: after an off and on (or a key imported) they
     // are still in RAM, as without a card, and read again they would show twice. A boot without the card
@@ -91,7 +112,8 @@ void MeshService::enable(uint32_t nowMs) {
     // Sending queue two back to back) reads nothing, or drops what it read (Loaded).
     uint32_t generation = generation_.load(std::memory_order_relaxed) + 1;
     generation_.store(generation, std::memory_order_release);
-    storage_.runJob([this, channels, directToo, startUtc, generation]() {
+    auto ended = std::make_shared<ReadBackEnd>(readBackEnded_, generation);
+    storage_.runJob([this, channels, directToo, startUtc, generation, ended]() {
         if (generation_.load(std::memory_order_acquire) != generation) return;
         std::unique_ptr<Loaded> out(new (std::nothrow) Loaded);
         if (!out) return;
@@ -223,12 +245,9 @@ void MeshService::loadNodes(Loaded& loaded, const std::vector<mesh::ChannelSpec>
                     found[key] = n;
                 } else {
                     // A line heard since this start began was written by this start's node, before the
-                    // card was read (its lines are flushed before the job runs): it can't know the mark,
-                    // so it doesn't clear a favourite the card holds. Read all the same, not skipped: a
-                    // clock that was ahead would otherwise hide a node, and its conversation, for good.
-                    bool keepFavourite = startUtc && n.heardUtc >= startUtc && it->second.favourite;
-                    it->second = mesh::mergeNodeLines(it->second, n);
-                    if (keepFavourite) it->second.favourite = true;
+                    // card was read (its lines are flushed before the job runs): it can't know the marks,
+                    // so it doesn't clear a favourite or permissions the card holds (mergeCardNodeLines).
+                    it->second = mesh::mergeCardNodeLines(it->second, n, startUtc);
                 }
                 if (found.size() > kNodesRead) {  // forget the least recently heard, a favourite last (Q336)
                     auto oldest = std::min_element(found.begin(), found.end(), [](const auto& a, const auto& b) {
@@ -372,9 +391,13 @@ void MeshService::tick(uint32_t nowMs) {
     }
     // The read-back, once its job has handed it over (Loaded): one of an earlier start is only freed.
     if (!restored_) {
+        // Whether the job has ended is read first: a hand-over it made before it ended is then seen below.
+        bool ended = readBackEnded_.load(std::memory_order_acquire) == generation_.load(std::memory_order_relaxed);
         if (std::unique_ptr<Loaded> done{loaded_.exchange(nullptr, std::memory_order_acquire)};
             done && done->generation == generation_.load(std::memory_order_relaxed))
             applyLoaded(*done);
+        else if (ended && !nodesRead_)
+            nodesRead_ = true;  // nothing read (no card, or no memory for it): the list is what was heard
     }
     // This start's advert (Q309): zero-hop, once Sending with a key and the time known, and the radio listening
     // on the mesh's settings: queued before that, after `mesh on`, the radio refused it and it was never sent.
@@ -399,6 +422,7 @@ void MeshService::applyLoaded(Loaded& done) {
     if (restored) console.printf("mesh: %u messages from the card\n", (unsigned)restored);
     ++revision_;
     restored_ = true;
+    nodesRead_ = true;
 }
 
 bool MeshService::keepsPassword(const meshcore::PublicKey& key) {
@@ -520,6 +544,51 @@ void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
     if (echo_)
         console.printf("mesh: [private from %s] %s (%d dBm, %u hops)\n", message.nodeName.c_str(), message.text.c_str(),
                        message.rssi, message.hops);
+}
+
+// A node's reply to a command the phone sent it (Q427): in its conversation, never unread and no Notification;
+// or a command from a node not allowed to run one here (Q428): for the phone only, and said on the console.
+void MeshService::onCliMessage(const mesh::DirectMessage& message) {
+    if (message.txtType == 1) {
+        conversations_.commandReply(message);
+        ++revision_;
+    } else {
+        console.printf("mesh: a command from %s, not allowed commands here: %s\n", message.nodeName.c_str(),
+                       message.text.c_str());
+    }
+    if (observer_) observer_->meshDirectMessage(message);
+}
+
+// A command from a node allowed them (Q428-Q430), past the replay check: the read-only set, logged.
+std::string MeshService::onCliCommand(const mesh::NodeRecord& node, const std::string& text) {
+    companion::CliReply reply = runCli(text, companion::CliCaller::Node);
+    console.printf("mesh: CLI from %s: %s -> %s\n", node.name.c_str(), text.c_str(), firstPart(reply.text).c_str());
+    return reply.text;
+}
+
+// What a node allowed telemetry is given (Q424, Q432): the kinds the node may have, the position only with a fix.
+size_t MeshService::onTelemetryRequest(const mesh::NodeRecord& node, uint8_t kinds, uint8_t* out, size_t max) {
+    companion::Telemetry t = answers_.telemetry();
+    size_t n = companion::encodeTelemetry(t, kinds, out, max);
+    bool position = (kinds & mesh::kTelemetryLocation) && t.fix;
+    console.printf("mesh: telemetry for %s: the battery and the temperature%s\n", node.name.c_str(),
+                   position ? ", and the position" : "");
+    return n;
+}
+
+void MeshService::onResponse(const meshcore::PublicKey& node, uint32_t tag, mesh::ResponseKind kind,
+                             const uint8_t* data, size_t len) {
+    if (observer_) observer_->meshResponse(node, tag, kind, data, len);
+}
+
+// Bytes, not text (Q433): for the phone's app only, never in the Mesh App.
+void MeshService::onChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
+                                size_t len) {
+    if (observer_) observer_->meshChannelData(channel, snr, pathLen, dataType, data, len);
+}
+
+void MeshService::onControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+    if (observer_) observer_->meshControlData(snr, rssi, payload, len);
 }
 
 std::string MeshService::authorName(const uint8_t prefix[4]) const {
@@ -675,6 +744,52 @@ std::string MeshService::sendDirect(const meshcore::PublicKey& node, const std::
     return "";
 }
 
+std::string MeshService::sendCli(const meshcore::PublicKey& node, uint8_t txtType, const std::string& text,
+                                 mesh::Sent& out) {
+    std::string why = sendable();
+    if (!why.empty()) return why;
+    if (!node_->sendCli(node, txtType, text, out, &why)) return why.empty() ? "not sent" : why;
+    conversations_.commandSent(node, nameOf(node), text, utc());
+    ++revision_;
+    return "";
+}
+
+// The requests below: "" when it went; why not otherwise, never "" for one that didn't.
+std::string MeshService::requestTelemetry(const meshcore::PublicKey& node, mesh::Sent& out) {
+    std::string why = sendable();
+    if (why.empty() && !node_->requestTelemetry(node, out, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+std::string MeshService::binaryRequest(const meshcore::PublicKey& node, const uint8_t* data, size_t len,
+                                       mesh::Sent& out) {
+    std::string why = sendable();
+    if (why.empty() && !node_->binaryRequest(node, data, len, out, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+std::string MeshService::anonRequest(const meshcore::PublicKey& node, const uint8_t* data, size_t len,
+                                     mesh::Sent& out) {
+    std::string why = sendable();
+    if (why.empty() && !node_->anonRequest(node, data, len, out, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+std::string MeshService::sendChannelData(size_t channel, uint8_t pathLen, const uint8_t* path, uint16_t dataType,
+                                         const uint8_t* data, size_t len) {
+    std::string why = sendable();
+    if (why.empty() && !node_->sendChannelData(static_cast<uint8_t>(channel), pathLen, path, dataType, data, len, &why) &&
+        why.empty())
+        why = "not sent";
+    return why;
+}
+
+std::string MeshService::sendControl(const uint8_t* payload, size_t len) {
+    std::string why = sendable();
+    if (why.empty() && !node_->sendControl(payload, len, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
 std::vector<mesh::ChannelSpec> MeshService::channels() const {
     // The list as kept, even before the next tick hands it to the node: a channel just added is in it.
     if (node_ && settings_.getString(Setting::MeshChannels) == channelText_) return node_->channels();
@@ -746,7 +861,11 @@ void MeshService::printNodes(Out& out) const {
         out.printf("%s %-9s %5s ago %4d dBm %5.1f dB %2u hops", n.shortKey().c_str(), mesh::nodeTypeName(n.type),
                    mesh::ago(n.heardUtc, now).c_str(), n.rssi, n.snr, n.hops);
         if (n.hasLocation) out.printf(" %.4f,%.4f", n.lat / 1e6, n.lon / 1e6);
-        out.printf("  %s\n", n.name.c_str());
+        out.printf("  %s", n.name.c_str());
+        if (n.permissions)  // what it may ask of this device (Q422)
+            out.printf("  [may ask:%s%s%s]", n.permissions & mesh::kPermTelemetry ? " telemetry" : "",
+                       n.permissions & mesh::kPermLocation ? " location" : "", n.permissions & mesh::kPermCli ? " commands" : "");
+        out.printf("\n");
     }
 }
 

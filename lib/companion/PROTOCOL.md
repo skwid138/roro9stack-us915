@@ -732,7 +732,7 @@ Upstream's behaviour above is what the app was written against. Ours answers pro
 
 ## CLI and telemetry (for M7)
 
-What upstream's companion firmware does, at the same pin, for the contact permission flags, remote commands (CLI) and telemetry: both as the node the app drives, and as the node another contact addresses. Nothing here is implemented by ours yet (section 8: our ADD_UPDATE_CONTACT takes only bit 0, SEND_TXT_MSG only `txt_type` 0, SELF_INFO byte 46 is 0).
+What upstream's companion firmware does, at the same pin, for the contact permission flags, remote commands (CLI) and telemetry: both as the node the app drives, and as the node another contact addresses. Ours does all of it since M7 step 1 (Q420-Q442), with the differences of section 8: the permissions are kept in the node's line on the card, the device answers a read-only set of commands, and its telemetry is the battery, the chip's temperature and a current GNSS fix only.
 
 Further abbreviations, all at the pin unless stated:
 
@@ -817,7 +817,7 @@ If Alice lacked bit `0x10`, the last three lines would not happen. Alice's own a
 - Guard `len >= 3` (at least 2 text bytes; shorter is `01 01`). Request: `42 <command text, raw>`.
 - It calls the same `handleCommand` with `sender_timestamp` 0. Unknown commands reply `"Unknown command"`.
 - Reply: `1D <reply text>`, no NUL. Example: `42 76 65 72` → `1d 76 31 2e 31 38 2e 30 20 28 42 75 69 6c 64 3a 20 31 35 20 4f 63 74 20 32 30 32 36 29`.
-- Inferred: the app gates it on `FIRMWARE_VER_CODE >= 14`, so ours, at 10, won't be sent it.
+- Inferred: the app gates it on `FIRMWARE_VER_CODE >= 14`: ours reports 14 since M7 (Q421), and answers it with its own set of commands (Q431).
 
 ### A contact sends this node a CLI command
 

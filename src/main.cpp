@@ -264,10 +264,10 @@ void setup() {
     device.loraCapture = new LoraCaptureService(*device.radioService, *device.storageService, *device.clockService, device.bus);
     device.noiseTest = new NoiseTest(*device.radioService);
     device.services.add(*device.loraCapture);
-    device.meshService = new MeshService(*device.radioService, *device.storageService, *device.clockService, device.settings, device.bus, *device.gnssService);
+    device.meshService = new MeshService(*device.radioService, *device.storageService, *device.clockService, device.settings, device.bus, *device.gnssService, *device.battery);
     device.services.add(*device.meshService);
     // Before Wi-Fi and the rest take memory: Bluetooth asks for one 30 KB block when it starts (ADR 0012).
-    device.companionService = new CompanionService(*device.meshService, *device.clockService, *device.battery, *device.storageService, *device.gnssService, device.settings);
+    device.companionService = new CompanionService(*device.meshService, *device.clockService, *device.battery, *device.storageService, *device.gnssService, device.settings, device.nvs);
     device.services.add(*device.companionService);
     device.services.add(*device.storageService);
     device.player = new PlayerService(*device.storageService, device.nvs, device.bus);

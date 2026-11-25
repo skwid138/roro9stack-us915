@@ -36,16 +36,52 @@ The app's **Configure your device** wizard fails at some steps (the device keeps
 | In the app | On the device |
 |---|---|
 | **Contacts** | The node list: the 24 nodes most recently heard, as the [Mesh App](/guide/mesh/#nodes) shows them. Deleting a contact drops the node until its next advert |
-| **Favourite** | Kept: a favourite stays on the list when it's full, and after a restart. It's the only change to a contact the device takes |
+| **Favourite** | Kept: a favourite stays on the list when it's full, and after a restart |
+| **Telemetry and Remote admin** toggles | What that node may ask of the device: see [what the device answers](#what-the-device-answers-other-nodes). Kept with the node on the card, after a restart too. With the favourite, the only changes to a contact the device takes |
 | **Channels** | The device's channel list, Public first: the app can add, change and leave channels |
 | **Messages** | Channel and private messages, with **delivered** on private ones, as from the Mesh App |
 | **Rooms** | Logs in to a room server and posts, as the [Mesh App](/guide/mesh/#rooms) does; a password that works is kept on the device |
 | **Advert** | Sends the device's advert |
 | **Time** | The phone's clock sets the device's when neither Wi-Fi nor a GNSS fix has, so the device can send with neither |
+| **Remote admin** of another node | Commands (`ver`, `status`, a repeater's `neighbors`...) go to that node, if it allows the device. The command and the reply also show in that node's conversation in the [Mesh App](/guide/mesh/), the command as yours (`$ ver`), the reply as the node's: not unread, and no Notification |
+| **Telemetry** of another node | Asks it for its battery, temperature and position, as much as it allows; a repeater's status and neighbours too |
+| **The device's own telemetry** | Its battery, its temperature and, while the GNSS has a fix, its position |
+| **Device console** | Commands run on the device itself: see below |
+| **Statistics** | The device's radio and packet counts since the start |
 
-What it **can't** do: change the device's name, position or radio settings (Settings owns them), or reach its key, which leaves the device by USB only. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
+What it **can't** do: change the device's position or radio settings (Settings owns them), or reach its key, which leaves the device by USB only. Its name changes only through the device console's `set name`. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
 
 **Messages wait for the phone:** while it is away, the device keeps the last **16** messages it receives for it, and the app gets them when it connects again. A private message sent to the device while the phone is away is still marked delivered at once: the device received it.
+
+## The device console
+
+The app's **device console** runs commands on the device itself. As the owner's phone, paired with a PIN, it may run:
+
+| Command | Answers |
+|---|---|
+| `ver` | The firmware's version and build date |
+| `board` | The device's model |
+| `get name`, `set name <name>` | The device's **Name**, as Settings has it: 1 to 39 bytes |
+| `get radio`, `get freq`, `get tx` | The mesh's radio settings and power (read only) |
+| `status` | The version, how long since the start, the battery, whether Mesh is Sending or Listening, and how much of the hour's airtime share is used |
+| `get tz.offset` | How many hours the device's time zone is off UTC now, summer time included |
+| `set tz.offset <h>` | Keeps the time zone if it is already that far off now; otherwise sets a fixed zone `h` hours off UTC, without summer time (Settings then shows **Custom**) |
+| `reboot` | Restarts the device once the reply is sent |
+
+The radio, Wi-Fi, the PIN and the key answer **Not allowed here**: Settings stays the place for them. Anything else is an **Unknown command**. Each command run is written on the device's console.
+
+## What the device answers other nodes
+
+Each node has **permissions**: what it may ask of the device. None at first; the app's **Telemetry** and **Remote admin** toggles on that contact give them.
+
+| Permission | What the node gets |
+|---|---|
+| **Telemetry** (base) | The battery's voltage and the chip's temperature |
+| **Location**, with base | The exact position too, **only while the GNSS has a fix**: never the Mesh position from Settings, never an old fix |
+| **Environment** | Nothing: the device has no such sensor |
+| **Remote admin** | A few commands, read only: `ver`, `board`, `get name`, `get radio`, `get freq`, `get tx` and `status` |
+
+A node without the permission gets no answer at all. Any other command, `set` ones included, answers **Not allowed here** or **Unknown command**: a node can't change anything on the device, and `status` never tells a position or other nodes. The same command sent again (the same time stamp) runs once. Each command run, each telemetry given and each command refused is written on the device's console, never shown in the Mesh App; a command from a node without **Remote admin** reaches the phone's app, as the MeshCore firmware does.
 
 ## Bluetooth and Wi-Fi together
 

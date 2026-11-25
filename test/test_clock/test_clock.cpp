@@ -67,6 +67,23 @@ void test_local_date_in_brussels() {
     TEST_ASSERT_EQUAL_STRING("2026-07-02", ClockModel::formatLocalDate(k2026_07_01_1200Z + 11 * 3600 + 1800).c_str());
 }
 
+// What `get tz.offset` answers (M7, Q431): summer time included, and a fixed zone as the CLI writes one.
+void test_utc_offset_in_minutes() {
+    ClockModel::applyTimezone(kBrussels);
+    TEST_ASSERT_EQUAL(120, ClockModel::utcOffsetMinutes(k2026_07_01_1200Z));
+    TEST_ASSERT_EQUAL(60, ClockModel::utcOffsetMinutes(k2026_01_15_1200Z));
+    ClockModel::applyTimezone("<+03>-3");
+    TEST_ASSERT_EQUAL(180, ClockModel::utcOffsetMinutes(k2026_01_15_1200Z));
+    ClockModel::applyTimezone("<-05>5");
+    TEST_ASSERT_EQUAL(-300, ClockModel::utcOffsetMinutes(k2026_01_15_1200Z));
+    ClockModel::applyTimezone("<+14>-14");  // across the year's end, and the date line
+    TEST_ASSERT_EQUAL(14 * 60, ClockModel::utcOffsetMinutes(1767268800));  // 2026-01-01 12:00Z
+    TEST_ASSERT_EQUAL(14 * 60, ClockModel::utcOffsetMinutes(1767222000));  // 2025-12-31 23:00Z
+    ClockModel::applyTimezone("<-12>12");
+    TEST_ASSERT_EQUAL(-12 * 60, ClockModel::utcOffsetMinutes(1767225600));  // 2026-01-01 00:00Z
+    ClockModel::applyTimezone(kBrussels);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_clock_is_unset_until_a_source_sets_it);
@@ -77,5 +94,6 @@ int main() {
     RUN_TEST(test_relative_age_formatting);
     RUN_TEST(test_local_time_in_brussels_summer_and_winter);
     RUN_TEST(test_local_date_in_brussels);
+    RUN_TEST(test_utc_offset_in_minutes);
     return UNITY_END();
 }

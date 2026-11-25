@@ -77,6 +77,11 @@ bool parseNodeLine(const std::string& line, NodeRecord& out);
 // the larger of the two, as a line written from an advert alone (the room overwritten, or not given to
 // the table at start) says 0 and must not carry it away (Q342).
 NodeRecord mergeNodeLines(const NodeRecord& kept, const NodeRecord& later);
+// The same, as the card is read back after a start that began at `startUtc` (0: not known). A line heard
+// since then was written by this start's node before the card was read: it can't know the node's own marks,
+// so it doesn't clear a favourite or permissions the card holds (the node gets them back by restore()). Read
+// all the same, not skipped: a clock that was ahead would otherwise hide a node, and its conversation, for good.
+NodeRecord mergeCardNodeLines(const NodeRecord& kept, const NodeRecord& later, uint32_t startUtc);
 // A message: own ones carry their state as written ("me:sending", "me:sent"; a bare "me" from before
 // Q338 reads as sent). A later state of an own message is a status line: "=delivered" in that field,
 // the message's own timestamp, no text (Q338).

@@ -59,6 +59,11 @@ class Conversations {
     // The channel's: the message as kept, for whoever else is told of it (the phone's app).
     ChannelMessage sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc);
     void sentDirect(const PublicKey& node, const std::string& name, uint32_t id, const std::string& text, uint32_t utc);
+    // Remote commands (M7, Q427): one sent to a node shows in its conversation as this device's own message,
+    // "$ command", sent (nothing acknowledges a command); the node's reply as its message. Both are written to
+    // its file. A reply is never unread and makes no Notification: it was asked for, from the phone.
+    void commandSent(const PublicKey& node, const std::string& name, const std::string& command, uint32_t utc);
+    void commandReply(const DirectMessage& reply);
     // What became of one (Q311, Q338): its new state, and a status line after its own on the card. False if
     // it isn't kept any more.
     bool update(const SendUpdate& update, uint32_t utc);

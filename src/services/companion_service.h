@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "companion.h"
+#include "key_value_store.h"
 #include "slot_map.h"
 #include "platform/ble_link.h"
 #include "service.h"
@@ -31,8 +32,9 @@ namespace roro {
 class CompanionService : public Service, private companion::Device, private companion::Sink, private MeshObserver {
    public:
     CompanionService(MeshService& mesh, ClockService& clock, BatteryService& battery, StorageService& storage,
-                     GnssService& gnss, Settings& settings)
-        : mesh_(mesh), clock_(clock), battery_(battery), storage_(storage), gnss_(gnss), settings_(settings) {}
+                     GnssService& gnss, Settings& settings, KeyValueStore& store)
+        : mesh_(mesh), clock_(clock), battery_(battery), storage_(storage), gnss_(gnss), settings_(settings),
+          store_(store) {}
     const char* name() const override { return "companion"; }
     uint32_t tickIntervalMs() const override { return 20; }
     void start() override;  // Bluetooth starts here, if it is on: before Wi-Fi or the mesh take memory
@@ -78,6 +80,24 @@ class CompanionService : public Service, private companion::Device, private comp
     companion::Err setTime(uint32_t utc) override;
     uint16_t batteryMv() override;
     void storageKb(uint32_t& used, uint32_t& total) override;
+    // M7, step 1 (Q420-Q441)
+    companion::Err setPermissions(const meshcore::PublicKey& key, uint8_t flags) override;
+    companion::Err sendCli(const uint8_t prefix[6], uint8_t txtType, const std::string& text,
+                           companion::Sending& out) override;
+    companion::Err requestTelemetry(const meshcore::PublicKey& key, companion::Sending& out) override;
+    companion::Err binaryRequest(const meshcore::PublicKey& key, const uint8_t* data, size_t len,
+                                 companion::Sending& out) override;
+    companion::Err anonRequest(const meshcore::PublicKey& key, const uint8_t* data, size_t len,
+                               companion::Sending& out) override;
+    companion::Err selfTelemetry(std::vector<uint8_t>& lpp) override;
+    companion::Err sendChannelData(size_t slot, uint8_t pathLen, const uint8_t* path, uint16_t dataType,
+                                   const uint8_t* data, size_t len) override;
+    companion::Err sendControl(const uint8_t* payload, size_t len) override;
+    companion::Err statistics(companion::Statistics& out) override;
+    companion::Err runCli(const std::string& command, std::string& reply) override;
+    companion::FloodScope defaultScope() override;
+    companion::Err setDefaultScope(const companion::FloodScope& scope) override;
+    bool contactsReady() override { return mesh_.nodesRead(); }
     // companion::Sink
     void send(const uint8_t* frame, size_t len) override;
     // MeshObserver
@@ -87,9 +107,20 @@ class CompanionService : public Service, private companion::Device, private comp
     void meshPathUpdated(const meshcore::PublicKey& key) override;
     void meshSendUpdate(const mesh::SendUpdate& update) override;
     void meshLogin(const mesh::LoginResult& result) override;
+    void meshResponse(const meshcore::PublicKey& node, uint32_t tag, mesh::ResponseKind kind, const uint8_t* data,
+                      size_t len) override;
+    void meshChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
+                         size_t len) override;
+    void meshControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override;
 
     uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;
     void logLink();
+    // What the app asked and the device refused, on the console: `refusedBefore` the count before answering,
+    // `len` the frame's length when one frame was answered (0: commands held for the node list).
+    void logRefusals(uint32_t refusedBefore, size_t len);
+    // A request handed to the mesh, as SENT tells the app; `why` "" when it went.
+    companion::Err requestSent(const char* what, const std::string& why, const mesh::Sent& sent,
+                               companion::Sending& out);
 
     MeshService& mesh_;
     ClockService& clock_;
@@ -97,6 +128,7 @@ class CompanionService : public Service, private companion::Device, private comp
     StorageService& storage_;
     GnssService& gnss_;
     Settings& settings_;
+    KeyValueStore& store_;  // the default flood scope (Q439), under a key of its own: no Settings row
     BleLink link_;
     bool wasReady_ = false;
     BleLink::State loggedState_ = BleLink::State::Off;
@@ -122,6 +154,10 @@ class CompanionService : public Service, private companion::Device, private comp
     companion::SlotMap& slots();  // bound to the device's channels as they are now
     std::unique_ptr<Session> session_;
     bool sendingForApp_ = false;  // in sendChannel: the channel message on its way is the app's own
+    bool contactsWereReady_ = true;  // the node list was read when last looked at (Q441)
+    // `reboot` from the phone (Q431): asked, and when to restart, once its reply has gone out.
+    bool rebootAsked_ = false;
+    uint32_t rebootAtMs_ = 0;
 };
 
 }  // namespace roro

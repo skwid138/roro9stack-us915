@@ -154,6 +154,15 @@ NodeRecord mergeNodeLines(const NodeRecord& kept, const NodeRecord& later) {
     return out;
 }
 
+NodeRecord mergeCardNodeLines(const NodeRecord& kept, const NodeRecord& later, uint32_t startUtc) {
+    NodeRecord out = mergeNodeLines(kept, later);
+    if (startUtc && later.heardUtc >= startUtc) {
+        out.favourite = out.favourite || kept.favourite;
+        out.permissions = static_cast<uint8_t>(out.permissions | kept.permissions);
+    }
+    return out;
+}
+
 const char* messageStateText(MessageState s) {
     switch (s) {
         case MessageState::Received: return "";

@@ -24,6 +24,9 @@ class ClockModel {
     static std::string formatLocalTime(int64_t utcSeconds);  // "HH:MM"
     static std::string formatLocalDate(int64_t utcSeconds);  // "YYYY-MM-DD"
     static std::string formatAge(int64_t seconds);           // "now", "5 min ago", "3 h ago", "2 d ago"
+    // How far the time zone applied is ahead of UTC at that moment, in minutes, summer time included: what the
+    // MeshCore app's `get tz.offset` asks (M7, Q431).
+    static int utcOffsetMinutes(int64_t utcSeconds);
 
    private:
     TimeSource source_ = TimeSource::None;
