@@ -219,3 +219,31 @@ Still to confirm, and assumed by the plan:
 - **The four large refactors (PR 5 and after).** The plan does all of them, as asked. Each is a judgement call, not a defect, and each could be left for later without risk. PR 5 to 8 are larger than PR 1 to 4 together.
 - **P6:** the clock check moves into the Radio Service (every packet), not only into `lora tx`.
 - **P8:** unreadable lines are kept at the end of the file, not refused at load.
+
+## Status
+
+Every finding is fixed, all merged on 2026-11-24 and 25. Each PR was host-tested and built, and the combined change was checked on the device.
+
+| PR | Fixed |
+|---|---|
+| #191 | P2, P3 (`docs/milestones/L1.md`), P4, S12, S14, and the glossary side of S13 |
+| #192 | S10 |
+| #193 | P7, P8 |
+| #194 | P1, P5, P6, S1 |
+| #195 | S2, S3, S4, S5, S11 |
+| #196 | C1 (C++23), W1, W2, W4, W5, W6, W8 |
+| #197 | S8 |
+| #198 | S6, S7, S13, and W2 and W7 in the mesh files |
+| #199 | W3: the copy over SFTP |
+| #200 | S9, and the last of S13 (`Thread::node`) |
+| #201 | W9: warnings are errors in our code, in both builds |
+
+**Found while checking:**
+- **Three more screens named keys:** the GNSS Places line and the Mesh App's two list headers. They were fixed with S2 in #195 and #198.
+- **SFTP takes more memory than SCP:** 89 KB at its peak, against 78. A copy now needs 99 KB free, or 116 KB while IRC is connected, and the guide says so (#199).
+
+**Not checked on the device, with the reason:**
+- **The clock gate (P6):** Mesh was on Sending, so a test packet could have gone out on the public mesh. It is host-tested.
+- **The protected folders (P1):** testing them meant trying to delete a real folder on the card. They are host-tested.
+- **The Bluetooth PIN (P5)** and **the phone companion app (S7):** neither was tried on the device.
+- **The PIN and automatic-update dialogs (S9):** not tried on the device after the split.
