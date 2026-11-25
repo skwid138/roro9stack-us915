@@ -155,11 +155,106 @@ struct FakeDevice : Device {
         now = t;
         return Err::None;
     }
-    uint16_t batteryMv() override { return 3987; }
+    uint16_t mv = 3987;
+    uint16_t batteryMv() override { return mv; }
     void storageKb(uint32_t& used, uint32_t& total) override {
         used = 1234;
         total = 30000000;
     }
+};
+
+// A device that offers M7's calls too (Q420-Q441). FakeDevice alone is one that doesn't: the firmware
+// before the wiring, which Device's defaults keep answering as it did.
+struct M7Device : FakeDevice {
+    Err setPermissions(const PublicKey& key, uint8_t flags) override {
+        for (auto& n : nodes)
+            if (n.key == key) return n.flags = flags, Err::None;
+        return Err::NotFound;
+    }
+    struct Cli {
+        uint8_t txtType;
+        std::string text;
+    };
+    std::vector<Cli> clis;
+    Err sendCli(const uint8_t prefix[6], uint8_t txtType, const std::string& text, Sending& out) override {
+        if (sendErr != Err::None) return sendErr;
+        for (auto& n : nodes)
+            if (n.key.startsWith(prefix, 6)) {
+                clis.push_back({txtType, text});
+                out.id = nextId++;
+                out.flood = n.pathLen == kPathUnknown;
+                out.timeoutMs = 2804;
+                return Err::None;
+            }
+        return Err::NotFound;
+    }
+    // Requests: the tag the next one gets, and what each carried.
+    uint32_t tag = 0x69154100;
+    std::vector<Bytes> requests;
+    Err request(const PublicKey& key, const uint8_t* data, size_t len, Sending& out, bool anyNode) {
+        if (sendErr != Err::None) return sendErr;
+        bool known = false;
+        for (auto& n : nodes) known |= n.key == key;
+        if (!known && !anyNode) return Err::NotFound;
+        requests.emplace_back(data, data + len);
+        out.id = tag;
+        out.flood = false;
+        out.timeoutMs = anyNode && !known ? 500 : 2804;
+        return Err::None;
+    }
+    Err requestTelemetry(const PublicKey& key, Sending& out) override { return request(key, nullptr, 0, out, false); }
+    Err binaryRequest(const PublicKey& key, const uint8_t* data, size_t len, Sending& out) override {
+        return request(key, data, len, out, false);
+    }
+    Err anonRequest(const PublicKey& key, const uint8_t* data, size_t len, Sending& out) override {
+        return request(key, data, len, out, true);
+    }
+    Bytes lpp = hex("01 74 01 8b 01 67 01 9a");  // 3.95 V, 41 degrees: the reference's board with no sensors
+    Err selfTelemetry(std::vector<uint8_t>& out) override {
+        out = lpp;
+        return Err::None;
+    }
+    struct ChannelData {
+        size_t index;
+        uint8_t pathLen;
+        Bytes path;
+        uint16_t type;
+        Bytes data;
+    };
+    std::vector<ChannelData> channelData;
+    Err sendChannelData(size_t index, uint8_t pathLen, const uint8_t* path, uint16_t type, const uint8_t* data,
+                        size_t len) override {
+        if (sendErr != Err::None) return sendErr;
+        size_t pathBytes = pathLen == kPathUnknown ? 0 : (pathLen & 63) * ((pathLen >> 6) + 1);
+        channelData.push_back({index, pathLen, Bytes(path, path + pathBytes), type, Bytes(data, data + len)});
+        return Err::None;
+    }
+    std::vector<Bytes> controls;
+    Err sendControl(const uint8_t* payload, size_t len) override {
+        if (sendErr != Err::None) return sendErr;
+        controls.emplace_back(payload, payload + len);
+        return Err::None;
+    }
+    Statistics statsNow;
+    Err statistics(Statistics& out) override {
+        out = statsNow;
+        return Err::None;
+    }
+    std::vector<std::string> commands;
+    std::string cliReply = "v0.35.0 (Build: 25 Nov 2026)";
+    Err runCli(const std::string& command, std::string& reply) override {
+        commands.push_back(command);
+        reply = cliReply;
+        return Err::None;
+    }
+    FloodScope scope;
+    FloodScope defaultScope() override { return scope; }
+    Err setDefaultScope(const FloodScope& s) override {
+        scope = s;
+        return Err::None;
+    }
+    bool ready = true;
+    bool contactsReady() override { return ready; }
 };
 
 struct Frames : Sink {
@@ -168,17 +263,20 @@ struct Frames : Sink {
     Bytes last() const { return out.empty() ? Bytes{} : out.back(); }
 };
 
-struct Rig {
-    FakeDevice dev;
+template <class D>
+struct RigOf {
+    D dev;
     Frames sink;
     Companion c{dev, sink};
-    Rig() { c.connected(true); }
+    RigOf() { c.connected(true); }
     Bytes ask(const Bytes& f) {
         sink.out.clear();
         c.handle(f.data(), f.size());
         return sink.last();
     }
 };
+using Rig = RigOf<M7Device>;
+using OldRig = RigOf<FakeDevice>;  // the firmware before M7's wiring
 
 Contact alice() {
     // The reference's worked example: key abcdef0123456789 x4, chat, favourite, a 2-hop path 5a 7c.
@@ -207,7 +305,8 @@ void assertFrame(const Bytes& expected, const Bytes& actual) {
 
 void test_unknown_and_short_frames_get_unsupported() {
     Rig r;
-    assertFrame(hex("01 01"), r.ask(hex("42")));  // RUN_CLI_COMMAND: not ours
+    assertFrame(hex("01 01"), r.ask(hex("2b")));  // GET_TUNING_PARAMS: not ours
+    assertFrame(hex("01 01"), r.ask(hex("42")));  // RUN_CLI_COMMAND needs 2 bytes of command
     assertFrame(hex("01 01"), r.ask(hex("16")));  // DEVICE_QUERY needs its version byte
     assertFrame(hex("01 01"), r.ask(hex("01 00 00")));  // APP_START is 8 bytes at least
     assertFrame(hex("01 01"), r.ask(hex("06 00 00")));  // SET_DEVICE_TIME needs 4 bytes of time
@@ -558,7 +657,7 @@ void test_sending_refusals_are_the_devices() {
     Rig r;
     r.dev.nodes.push_back(alice());
     assertFrame(hex("01 02"), r.ask(hex("02 00 00 50 40 15 69 11 22 33 44 55 66 68 69")));  // no such contact
-    assertFrame(hex("01 01"), r.ask(hex("02 03 00 50 40 15 69 ab cd ef 01 23 45 68 69")));  // a CLI command
+    assertFrame(hex("01 01"), r.ask(hex("02 02 00 50 40 15 69 ab cd ef 01 23 45 68 69")));  // signed: a room's
     r.dev.sendErr = Err::BadState;  // Mesh on Listening, no clock, over the airtime (Q323)
     assertFrame(hex("01 04"), r.ask(hex("02 00 00 51 40 15 69 ab cd ef 01 23 45 68 69")));
     assertFrame(hex("01 04"), r.ask(hex("03 00 00 50 40 15 69 68 69")));
@@ -712,6 +811,495 @@ void test_pushes_go_only_to_a_connected_app() {
     TEST_ASSERT_TRUE(r.sink.out.empty());
 }
 
+// ---- M7 step 1: protocol v14, CLI and telemetry (Q420-Q441) ----
+
+namespace {
+
+Bytes withKey(uint8_t code, const PublicKey& key, const Bytes& tail = {}) {
+    Bytes f = {code};
+    f.insert(f.end(), key.data(), key.data() + 32);
+    f.insert(f.end(), tail.begin(), tail.end());
+    return f;
+}
+
+// The app's ADD_UPDATE_CONTACT: the node's record sent back, `flags` at offset 34.
+Bytes contactUpdate(const Contact& a, uint8_t flags) {
+    Bytes rec = withKey(kAddUpdateContact, a.key);
+    rec.push_back(a.type);
+    rec.push_back(flags);
+    rec.push_back(a.pathLen);
+    rec.insert(rec.end(), a.path, a.path + 64);
+    Bytes name(32, 0);
+    memcpy(name.data(), a.name.data(), a.name.size());
+    rec.insert(rec.end(), name.begin(), name.end());
+    rec.resize(148, 0);
+    return rec;
+}
+
+}  // namespace
+
+void test_device_info_says_protocol_14() {  // Q421
+    Rig r;
+    Bytes info = r.ask(hex("16 03"));
+    TEST_ASSERT_EQUAL_UINT8(14, info[1]);
+    TEST_ASSERT_EQUAL_size_t(82, info.size());  // no field added since v10
+    TEST_ASSERT_EQUAL_UINT8(0, info[80]);  // no client repeat (Q438)
+    TEST_ASSERT_EQUAL_UINT8(0, info[81]);  // 1-byte path hashes (Q440)
+}
+
+void test_self_info_tells_the_telemetry_modes() {  // Q423
+    Rig r;
+    Bytes s = r.ask(hex("01 03 00 00 00 00 00 00"));
+    TEST_ASSERT_EQUAL_UINT8(0, s[44]);  // no multi-acks
+    TEST_ASSERT_EQUAL_UINT8(0, s[45]);  // position not shared
+    TEST_ASSERT_EQUAL_HEX8(0x05, s[46]);  // base and location by each node's flags, environment never
+    TEST_ASSERT_EQUAL_UINT8(0, s[47]);  // every node heard is added
+}
+
+void test_add_update_contact_takes_the_permissions() {  // Q422
+    Rig r;
+    r.dev.nodes.push_back(alice());  // a favourite
+    Contact a = alice();
+    assertFrame(hex("00"), r.ask(contactUpdate(a, 0x11)));  // the app's "remote admin" toggle
+    TEST_ASSERT_EQUAL_HEX8(0x11, r.dev.nodes[0].flags);
+    assertFrame(hex("00"), r.ask(contactUpdate(a, 0x17)));  // telemetry base and location too
+    TEST_ASSERT_EQUAL_HEX8(0x17, r.dev.nodes[0].flags);
+    // The contact record carries them back at offset 34.
+    TEST_ASSERT_EQUAL_HEX8(0x17, r.ask(withKey(kGetContactByKey, a.key))[34]);
+    assertFrame(hex("01 01"), r.ask(contactUpdate(a, 0xf7)));  // bits 5-7 aren't taken: nothing changed
+    TEST_ASSERT_EQUAL_HEX8(0x17, r.dev.nodes[0].flags);
+    assertFrame(hex("00"), r.ask(contactUpdate(a, 0x00)));
+    TEST_ASSERT_EQUAL_HEX8(0x00, r.dev.nodes[0].flags);
+    Contact stranger = a;
+    stranger.key.bytes[0] ^= 1;
+    assertFrame(hex("01 01"), r.ask(contactUpdate(stranger, 0x02)));  // not on the node list (Q326)
+}
+
+// Until the wiring, a device without permissions takes the favourite as it did (Q336), and refuses the rest.
+void test_a_device_without_permissions_keeps_the_favourite_only() {
+    OldRig r;
+    Contact a = alice();
+    a.flags = 0;
+    r.dev.nodes.push_back(a);
+    assertFrame(hex("01 01"), r.ask(contactUpdate(a, 0x11)));
+    TEST_ASSERT_EQUAL_HEX8(0x00, r.dev.nodes[0].flags);
+    assertFrame(hex("00"), r.ask(contactUpdate(a, 0x01)));
+    TEST_ASSERT_EQUAL_HEX8(0x01, r.dev.nodes[0].flags);
+}
+
+void test_a_cli_command_is_sent_without_an_ack() {  // Q427
+    Rig r;
+    r.dev.nodes.push_back(alice());  // a path known: direct
+    // The reference's worked example: "ver" to abcdef012345, CLI command; the app's timestamp is not used.
+    assertFrame(hex("06 00 00 00 00 00 f4 0a 00 00"), r.ask(hex("02 03 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72")));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.clis.size());
+    TEST_ASSERT_EQUAL_UINT8(kTxtCliCommand, r.dev.clis[0].txtType);
+    TEST_ASSERT_EQUAL_STRING("ver", r.dev.clis[0].text.c_str());
+    TEST_ASSERT_TRUE(r.dev.directs.empty());
+    // No SEND_CONFIRMED ever: nothing waits for an ACK.
+    r.sink.out.clear();
+    r.c.delivered(7, 1000);
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+    // The same frame again is another command, not a retry: each goes with the radio's own timestamp.
+    r.ask(hex("02 03 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72"));
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.clis.size());
+    // CLI data (txt_type 1), as the app sends a repeater's commands; flood when no path is known.
+    r.dev.nodes[0].pathLen = kPathUnknown;
+    assertFrame(hex("06 01 00 00 00 00 f4 0a 00 00"), r.ask(hex("02 01 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72")));
+    TEST_ASSERT_EQUAL_UINT8(kTxtCliData, r.dev.clis[2].txtType);
+}
+
+void test_cli_sends_follow_upstreams_limits() {
+    Rig r;
+    r.dev.nodes.push_back(alice());
+    Bytes f = hex("02 03 05 88 3f 15 69 ab cd ef 01 23 45");
+    f.resize(13 + 160, 'x');
+    TEST_ASSERT_EQUAL_HEX8(kSent, r.ask(f)[0]);  // 160 whatever the attempt: nothing is appended for CLI
+    f.push_back('x');
+    assertFrame(hex("01 03"), r.ask(f));  // 161: too long
+    assertFrame(hex("01 02"), r.ask(hex("02 03 00 88 3f 15 69 11 22 33 44 55 66 76 65 72")));  // no such node
+    assertFrame(hex("01 01"), r.ask(hex("02 04 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72")));  // no txt_type 4
+    r.dev.sendErr = Err::BadState;  // Mesh on Listening
+    assertFrame(hex("01 04"), r.ask(hex("02 03 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72")));
+    TEST_ASSERT_EQUAL_UINT8(kSendTxtMsg, r.c.lastRefusal().command);
+}
+
+void test_a_device_without_cli_refuses_it_as_before() {
+    OldRig r;
+    r.dev.nodes.push_back(alice());
+    assertFrame(hex("01 01"), r.ask(hex("02 03 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72")));
+    assertFrame(hex("01 01"), r.ask(hex("42 76 65 72")));
+    TEST_ASSERT_TRUE(r.dev.directs.empty());
+}
+
+void test_a_cli_reply_and_a_command_not_allowed_reach_the_app() {  // Q427, Q428
+    Rig r;
+    r.ask(hex("16 03"));
+    Received reply;
+    memcpy(reply.senderPrefix, hex("abcdef012345").data(), 6);
+    reply.timestamp = 0x69154102;
+    reply.snr = 7.25f;
+    reply.txtType = kTxtCliData;
+    reply.text = "v1.18.0 (Build: 15 Oct 2026)";
+    r.c.received(reply);
+    // The reference's worked example: CONTACT_MSG_RECV_V3, direct, txt_type 1.
+    assertFrame(hex("10 1d 00 00 ab cd ef 01 23 45 ff 01 02 41 15 69 76 31 2e 31 38 2e 30 20 28 42 75 69 6c 64 3a"
+                    "20 31 35 20 4f 63 74 20 32 30 32 36 29"),
+                r.ask(hex("0a")));
+    Received command;
+    memcpy(command.senderPrefix, hex("404142434445").data(), 6);
+    command.pathLen = 1;
+    command.timestamp = 0x69154101;
+    command.txtType = kTxtCliCommand;
+    command.text = "ver";
+    r.c.received(command);
+    assertFrame(hex("10 00 00 00 40 41 42 43 44 45 01 03 01 41 15 69 76 65 72"), r.ask(hex("0a")));
+    r.ask(hex("16 02"));  // an older app: the legacy frame, txt_type at 8
+    r.c.received(command);
+    assertFrame(hex("07 40 41 42 43 44 45 01 03 01 41 15 69 76 65 72"), r.ask(hex("0a")));
+}
+
+void test_run_cli_command_answers_cli_reply() {  // Q431
+    Rig r;
+    r.dev.cliReply = "a1|> Alice";
+    // The reference's example with a prefix: the device's CLI keeps it.
+    assertFrame(hex("1d 61 31 7c 3e 20 41 6c 69 63 65"), r.ask(hex("42 61 31 7c 67 65 74 20 6e 61 6d 65")));
+    TEST_ASSERT_EQUAL_STRING("a1|get name", r.dev.commands.at(0).c_str());
+    r.dev.cliReply = std::string(200, 'z');
+    Bytes longOne = r.ask(hex("42 76 65 72"));
+    TEST_ASSERT_EQUAL_size_t(1 + 165, longOne.size());  // upstream's reply buffer
+    TEST_ASSERT_EQUAL_HEX8(kCliReply, longOne[0]);
+    assertFrame(hex("01 01"), r.ask(hex("42 76")));  // 2 bytes of command at least
+}
+
+void test_a_telemetry_request_is_sent_with_its_tag() {  // Q426
+    Rig r;
+    r.dev.nodes.push_back(alice());
+    Contact a = alice();
+    // The reference's worked example: SENT, direct, the tag 0x69154100, 2804 ms.
+    Bytes ask = withKey(kSendTelemetryReq, a.key);
+    ask.insert(ask.begin() + 1, 3, 0);  // 3 reserved bytes before the key
+    TEST_ASSERT_EQUAL_size_t(36, ask.size());
+    assertFrame(hex("06 00 00 41 15 69 f4 0a 00 00"), r.ask(ask));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.requests.size());
+    // The answer: its LPP, after the node's prefix.
+    r.sink.out.clear();
+    Bytes lpp = hex("01 74 01 8b 01 88 01 e2 40 fe d5 01 00 27 10 01 67 01 9a");
+    r.c.telemetryResponse(a.key, lpp.data(), lpp.size());
+    assertFrame(hex("8b 00 ab cd ef 01 23 45 01 74 01 8b 01 88 01 e2 40 fe d5 01 00 27 10 01 67 01 9a"), r.sink.last());
+
+    ask[5] ^= 1;
+    assertFrame(hex("01 02"), r.ask(ask));  // not a node
+    ask.resize(35);
+    assertFrame(hex("01 01"), r.ask(ask));  // between the two forms
+    assertFrame(hex("01 01"), r.ask(hex("27 00 00 00 00")));
+}
+
+void test_the_apps_own_telemetry_is_pushed_at_once() {  // Q425
+    Rig r;
+    // The reference's board with no sensors; the prefix is the device's own.
+    assertFrame(hex("8b 00 40 41 42 43 44 45 01 74 01 8b 01 67 01 9a"), r.ask(hex("27 00 00 00")));
+    TEST_ASSERT_EQUAL_size_t(1, r.sink.out.size());  // no SENT
+    OldRig old;
+    assertFrame(hex("01 01"), old.ask(hex("27 00 00 00")));
+}
+
+void test_a_binary_request_is_sent_and_its_answer_pushed() {  // Q426
+    Rig r;
+    r.dev.nodes.push_back(alice());
+    Contact a = alice();
+    r.dev.tag = 0x44332211;
+    assertFrame(hex("06 00 11 22 33 44 f4 0a 00 00"), r.ask(withKey(kSendBinaryReq, a.key, hex("01"))));  // a status
+    assertFrame(hex("01"), r.dev.requests.at(0));
+    r.sink.out.clear();
+    Bytes status = hex("aa bb cc");
+    r.c.binaryResponse(0x44332211, status.data(), status.size());
+    assertFrame(hex("8c 00 11 22 33 44 aa bb cc"), r.sink.last());
+    // One that matched no request: the whole response, its own tag first (v1.18.0).
+    Bytes stray = hex("55 66 77 88 01 02");
+    r.c.strayResponse(stray.data(), stray.size());
+    assertFrame(hex("8c 00 55 66 77 88 01 02"), r.sink.last());
+
+    assertFrame(hex("01 01"), r.ask(withKey(kSendBinaryReq, a.key)));  // no request data
+    Contact b = a;
+    b.key.bytes[0] ^= 1;
+    assertFrame(hex("01 02"), r.ask(withKey(kSendBinaryReq, b.key, hex("01"))));
+    OldRig old;
+    old.dev.nodes.push_back(alice());
+    assertFrame(hex("01 01"), old.ask(withKey(kSendBinaryReq, a.key, hex("01"))));
+}
+
+void test_an_anonymous_request_goes_to_any_node() {  // Q434
+    Rig r;
+    Contact repeater = alice();  // not on the node list
+    r.dev.tag = 0x69154105;
+    // The reference's worked example: the basic request, zero hop, 500 ms.
+    assertFrame(hex("06 00 05 41 15 69 f4 01 00 00"), r.ask(withKey(kSendAnonReq, repeater.key, hex("03 00"))));
+    assertFrame(hex("03 00"), r.dev.requests.at(0));
+    r.sink.out.clear();
+    Bytes answer = hex("10 41 15 69 00");
+    r.c.binaryResponse(0x69154105, answer.data(), answer.size());
+    assertFrame(hex("8c 00 05 41 15 69 10 41 15 69 00"), r.sink.last());
+    assertFrame(hex("01 01"), r.ask(withKey(kSendAnonReq, repeater.key)));  // no data
+    r.dev.sendErr = Err::TableFull;  // no transient slot
+    assertFrame(hex("01 03"), r.ask(withKey(kSendAnonReq, repeater.key, hex("03 00"))));
+}
+
+void test_responses_are_pushed_only_to_a_connected_app() {
+    Rig r;
+    r.c.connected(false);
+    r.sink.out.clear();
+    Bytes b = hex("01 02 03 04 05");
+    r.c.telemetryResponse(alice().key, b.data(), b.size());
+    r.c.binaryResponse(1, b.data(), b.size());
+    r.c.strayResponse(b.data(), b.size());
+    r.c.controlHeard(1.0f, -80, 0, b.data(), b.size());
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+    TEST_ASSERT_EQUAL_size_t(0, r.c.waiting());  // and not queued
+}
+
+void test_channel_data_is_sent_flood_or_by_a_path() {  // Q433
+    Rig r;
+    // The reference's worked examples: channel 1, DATA_TYPE_DEV, "hi".
+    assertFrame(hex("00"), r.ask(hex("3e 01 ff ff ff 68 69")));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.channelData.at(0).index);
+    TEST_ASSERT_EQUAL_HEX8(kPathUnknown, r.dev.channelData[0].pathLen);
+    TEST_ASSERT_EQUAL_HEX16(0xffff, r.dev.channelData[0].type);
+    assertFrame(hex("68 69"), r.dev.channelData[0].data);
+    assertFrame(hex("00"), r.ask(hex("3e 01 02 5a 7c ff ff 68 69")));
+    TEST_ASSERT_EQUAL_HEX8(2, r.dev.channelData[1].pathLen);
+    assertFrame(hex("5a 7c"), r.dev.channelData[1].path);
+    assertFrame(hex("68 69"), r.dev.channelData[1].data);
+    OldRig old;
+    assertFrame(hex("01 01"), old.ask(hex("3e 01 ff ff ff 68 69")));
+}
+
+void test_channel_data_checks_in_upstreams_order() {
+    Rig r;
+    assertFrame(hex("01 06"), r.ask(hex("3e 01 ff")));  // 1. under 4 bytes
+    assertFrame(hex("01 06"), r.ask(hex("3e 09 c1 00 ff ff 68")));  // 2. hash size 4, before the channel
+    assertFrame(hex("01 06"), r.ask(hex("3e 01 7f ff ff 68")));  // 2. 63 hashes of 2 bytes: over 64
+    assertFrame(hex("01 06"), r.ask(hex("3e 01 02 5a")));  // ours: the frame doesn't hold its path and type
+    assertFrame(hex("01 02"), r.ask(hex("3e 08 ff 00 00 68")));  // 3. no channel 8, before the type
+    assertFrame(hex("01 06"), r.ask(hex("3e 01 ff 00 00 68 69")));  // 4. type 0 is reserved
+    Bytes big = hex("3e 01 ff ff ff");
+    big.resize(5 + 165, 'd');
+    assertFrame(hex("00"), r.ask(big));
+    big.push_back('d');
+    assertFrame(hex("01 06"), r.ask(big));  // 5. over 165 bytes
+    r.dev.sendErr = Err::TableFull;
+    assertFrame(hex("01 03"), r.ask(hex("3e 01 ff ff ff 68 69")));  // 6. the device's
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.channelData.size());
+}
+
+void test_channel_data_heard_waits_for_the_app() {  // Q433, within the 16 (Q327)
+    Rig r;
+    r.sink.out.clear();
+    Bytes data = hex("68 69");
+    r.c.channelDataHeard(1, 2, 7.25f, 0xffff, data.data(), data.size());
+    assertFrame(hex("83"), r.sink.last());
+    TEST_ASSERT_EQUAL_size_t(1, r.c.waiting());
+    // The reference's worked example, as SYNC_NEXT_MESSAGE gives it.
+    assertFrame(hex("1b 1d 00 00 01 02 ff ff 02 68 69"), r.ask(hex("0a")));
+    assertFrame(hex("0a"), r.ask(hex("0a")));
+    for (int i = 0; i < 20; ++i) r.c.channelDataHeard(0, kPathUnknown, 0, 1, data.data(), data.size());
+    TEST_ASSERT_EQUAL_size_t(kQueue, r.c.waiting());
+    Bytes tooBig(168, 0);  // upstream's MAX_CHANNEL_DATA_LENGTH is 167: the frame would overflow
+    r.c.channelDataHeard(0, kPathUnknown, 0, 1, tooBig.data(), tooBig.size());
+    TEST_ASSERT_EQUAL_UINT32(4, r.c.stats().dropped);  // only the 4 the queue let go
+}
+
+void test_control_data_is_sent_and_pushed() {  // Q435
+    Rig r;
+    // The reference's example: discover repeaters, tag 0x44332211.
+    assertFrame(hex("00"), r.ask(hex("37 80 04 11 22 33 44")));
+    assertFrame(hex("80 04 11 22 33 44"), r.dev.controls.at(0));
+    assertFrame(hex("01 01"), r.ask(hex("37 00 04")));  // bit 7 of the payload's first byte
+    assertFrame(hex("01 01"), r.ask(hex("37")));
+    r.dev.sendErr = Err::TableFull;
+    assertFrame(hex("01 03"), r.ask(hex("37 80 04 11 22 33 44")));
+    r.sink.out.clear();
+    Bytes heard = hex("92 28 11 22 33 44");
+    PublicKey k;
+    keyOf(k, 0x60);
+    heard.insert(heard.end(), k.data(), k.data() + 32);
+    r.c.controlHeard(7.25f, -75, 0, heard.data(), heard.size());
+    Bytes want = hex("8e 1d b5 00");
+    want.insert(want.end(), heard.begin(), heard.end());
+    assertFrame(want, r.sink.last());
+    TEST_ASSERT_EQUAL_size_t(0, r.c.waiting());  // never queued
+}
+
+void test_get_stats_answers_each_kind() {  // Q436
+    Rig r;
+    r.dev.mv = 3950;
+    r.dev.statsNow.uptimeS = 3600;
+    r.dev.statsNow.noiseFloor = -116;
+    r.dev.statsNow.lastRssi = -75;
+    r.dev.statsNow.lastSnr = 7.25f;
+    r.dev.statsNow.txAirS = 300;
+    r.dev.statsNow.rxAirS = 3600;
+    r.dev.statsNow.recv = 1;
+    r.dev.statsNow.sent = 2;
+    r.dev.statsNow.sentFlood = 3;
+    r.dev.statsNow.sentDirect = 4;
+    r.dev.statsNow.recvFlood = 5;
+    r.dev.statsNow.recvDirect = 6;
+    r.dev.statsNow.recvErrors = 0x01020304;
+    // The reference's examples.
+    assertFrame(hex("18 00 6e 0f 10 0e 00 00 00 00 00"), r.ask(hex("38 00")));
+    assertFrame(hex("18 01 8c ff b5 1d 2c 01 00 00 10 0e 00 00"), r.ask(hex("38 01")));
+    assertFrame(hex("18 02 01 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00 05 00 00 00 06 00 00 00 04 03 02 01"),
+                r.ask(hex("38 02")));
+    r.dev.statsNow.errFlags = 0x0102;
+    r.dev.statsNow.queued = 3;
+    assertFrame(hex("18 00 6e 0f 10 0e 00 00 02 01 03"), r.ask(hex("38 00")));
+    assertFrame(hex("01 06"), r.ask(hex("38 03")));
+    assertFrame(hex("01 01"), r.ask(hex("38")));
+    OldRig old;
+    assertFrame(hex("01 01"), old.ask(hex("38 00")));
+}
+
+void test_auto_add_is_what_the_device_does() {  // Q437
+    Rig r;
+    assertFrame(hex("19 1f 00"), r.ask(hex("3b")));
+    assertFrame(hex("00"), r.ask(hex("3a 1f")));
+    assertFrame(hex("00"), r.ask(hex("3a 1f 00")));
+    assertFrame(hex("01 01"), r.ask(hex("3a 1e")));  // a kind not added: the device adds every node heard (Q326)
+    assertFrame(hex("01 01"), r.ask(hex("3a 1f 02")));  // a hop limit
+    assertFrame(hex("01 01"), r.ask(hex("3a")));  // upstream reads byte 1 anyway
+}
+
+void test_repeat_frequencies_are_upstreams() {  // Q438
+    Rig r;
+    assertFrame(hex("1a 68 9b 06 00 68 9b 06 00 77 44 0d 00 77 44 0d 00 f0 01 0e 00 f0 01 0e 00"), r.ask(hex("3c")));
+}
+
+void test_the_flood_scope_key_is_kept_until_the_next_start() {  // Q439
+    Rig r;
+    Bytes key = hex("9c d8 fc f2 2a 47 33 3b 59 1d 96 a2 b8 48 b7 3f");
+    Bytes set = hex("36 00");
+    set.insert(set.end(), key.begin(), key.end());
+    assertFrame(hex("00"), r.ask(set));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(key.data(), r.c.floodScope().key, 16);
+    TEST_ASSERT_FALSE(r.c.floodScope().unscoped);
+    assertFrame(hex("00"), r.ask(hex("36 01")));  // the v12 form: send unscoped
+    TEST_ASSERT_TRUE(r.c.floodScope().unscoped);
+    assertFrame(hex("00"), r.ask(hex("36 00")));  // cleared, and scoped again
+    TEST_ASSERT_FALSE(r.c.floodScope().unscoped);
+    for (int i = 0; i < 16; ++i) TEST_ASSERT_EQUAL_UINT8(0, r.c.floodScope().key[i]);
+    assertFrame(hex("01 01"), r.ask(hex("36")));
+    assertFrame(hex("01 01"), r.ask(hex("36 02")));
+}
+
+void test_the_default_flood_scope_is_the_devices() {  // Q439
+    Rig r;
+    assertFrame(hex("1c"), r.ask(hex("40")));  // none
+    // The reference's worked example: scope "test", its key SHA256("#test")[0..15].
+    Bytes key = hex("9c d8 fc f2 2a 47 33 3b 59 1d 96 a2 b8 48 b7 3f");
+    Bytes set = hex("3f 74 65 73 74");
+    set.resize(32, 0);
+    set.insert(set.end(), key.begin(), key.end());
+    TEST_ASSERT_EQUAL_size_t(48, set.size());
+    assertFrame(hex("00"), r.ask(set));
+    TEST_ASSERT_EQUAL_STRING("test", r.dev.scope.name.c_str());
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(key.data(), r.dev.scope.key, 16);
+    Bytes want = set;
+    want[0] = kDefaultFloodScope;
+    assertFrame(want, r.ask(hex("40")));
+    assertFrame(hex("00"), r.ask(hex("3f")));  // clears it
+    TEST_ASSERT_TRUE(r.dev.scope.name.empty());
+    assertFrame(hex("1c"), r.ask(hex("40")));
+
+    Bytes empty = set;
+    empty[1] = 0;
+    assertFrame(hex("01 06"), r.ask(empty));  // no name
+    Bytes noNul = set;
+    std::fill(noNul.begin() + 1, noNul.begin() + 32, 'n');
+    assertFrame(hex("01 06"), r.ask(noNul));  // no NUL within its 31 bytes: upstream's strlen runs on
+    Bytes thirty = noNul;
+    thirty[31] = 0;
+    assertFrame(hex("00"), r.ask(thirty));  // 30 bytes and its NUL: the longest
+    TEST_ASSERT_EQUAL_size_t(30, r.dev.scope.name.size());
+    OldRig old;
+    assertFrame(hex("1c"), old.ask(hex("40")));
+    assertFrame(hex("01 01"), old.ask(set));
+}
+
+void test_other_params_are_accepted_only_as_the_device_does() {  // Q423
+    Rig r;
+    assertFrame(hex("00"), r.ask(hex("26 00")));
+    assertFrame(hex("00"), r.ask(hex("26 00 05")));
+    assertFrame(hex("00"), r.ask(hex("26 00 05 00 00")));
+    assertFrame(hex("01 01"), r.ask(hex("26 01 05 00 00")));  // manual add
+    assertFrame(hex("01 01"), r.ask(hex("26 00 06 00 00")));  // base telemetry to all
+    assertFrame(hex("01 01"), r.ask(hex("26 00 05 01 00")));  // sharing a position the device doesn't
+    assertFrame(hex("01 01"), r.ask(hex("26 00 05 00 01")));  // multi-acks
+    assertFrame(hex("01 01"), r.ask(hex("26")));  // upstream reads byte 1 anyway
+    r.dev.me.sharesPosition = true;
+    assertFrame(hex("00"), r.ask(hex("26 00 05 01 00")));
+    assertFrame(hex("01 01"), r.ask(hex("26 00 05 00 00")));
+}
+
+void test_path_hash_mode_and_raw_packets_are_refused() {  // Q440
+    Rig r;
+    assertFrame(hex("01 01"), r.ask(hex("3d 00 01")));  // the reference's example: 2-byte hashes
+    TEST_ASSERT_EQUAL_UINT8(kSetPathHashMode, r.c.lastRefusal().command);
+    assertFrame(hex("01 01"), r.ask(hex("41 00 3e 00 de ad be ef")));  // a zero-hop RAW_CUSTOM
+    TEST_ASSERT_EQUAL_UINT8(kSendRawPacket, r.c.lastRefusal().command);
+}
+
+// After a start, the node list is read back from the card: a command that names or lists nodes waits for it,
+// so the app doesn't hear "not found" for a node the card holds (Q441).
+void test_node_list_commands_wait_for_the_card() {
+    Rig r;
+    r.dev.ready = false;
+    Contact a = alice();
+    TEST_ASSERT_EQUAL_HEX8(kDeviceInfo, r.ask(hex("16 03"))[0]);  // not about nodes: answered at once
+    TEST_ASSERT_TRUE(r.ask(withKey(kGetContactByKey, a.key)).empty());  // held
+    TEST_ASSERT_TRUE(r.ask(hex("05")).empty());  // behind it: the app's order is kept
+    r.dev.nodes.push_back(a);  // the card is read
+    r.dev.ready = true;
+    r.sink.out.clear();
+    r.c.contactsReadyNow();
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    TEST_ASSERT_EQUAL_HEX8(kContact, r.sink.out[0][0]);
+    TEST_ASSERT_EQUAL_HEX8(kCurrTime, r.sink.out[1][0]);
+    r.sink.out.clear();
+    r.c.contactsReadyNow();  // nothing left
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+
+    // The list read meanwhile and the wiring not told yet: the next frame answers the held ones first.
+    r.dev.ready = false;
+    r.ask(hex("04"));
+    r.dev.ready = true;
+    r.ask(hex("05"));
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    assertFrame(hex("02 01 00 00 00"), r.sink.out[0]);
+    TEST_ASSERT_EQUAL_HEX8(kCurrTime, r.sink.out[1][0]);
+}
+
+void test_at_most_four_commands_wait_for_the_card() {
+    Rig r;
+    r.dev.ready = false;
+    Contact a = alice();
+    TEST_ASSERT_TRUE(r.ask(hex("04")).empty());
+    TEST_ASSERT_TRUE(r.ask(withKey(kGetContactByKey, a.key)).empty());
+    Bytes path = withKey(kGetAdvertPath, a.key);
+    path.insert(path.begin() + 1, 0);
+    TEST_ASSERT_TRUE(r.ask(path).empty());
+    TEST_ASSERT_TRUE(r.ask(withKey(kResetPath, a.key)).empty());
+    assertFrame(hex("01 04"), r.ask(withKey(kRemoveContact, a.key)));  // a fifth: the app shouldn't send it
+    TEST_ASSERT_EQUAL_UINT8(kRemoveContact, r.c.lastRefusal().command);
+    // A phone that goes away takes its commands with it.
+    r.c.connected(false);
+    r.c.connected(true);
+    r.dev.ready = true;
+    r.sink.out.clear();
+    r.c.contactsReadyNow();
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_and_short_frames_get_unsupported);
@@ -743,5 +1331,32 @@ int main(int, char**) {
     RUN_TEST(test_a_long_text_is_cut_to_the_frame);
     RUN_TEST(test_time_battery_and_adverts);
     RUN_TEST(test_pushes_go_only_to_a_connected_app);
+    RUN_TEST(test_device_info_says_protocol_14);
+    RUN_TEST(test_self_info_tells_the_telemetry_modes);
+    RUN_TEST(test_add_update_contact_takes_the_permissions);
+    RUN_TEST(test_a_device_without_permissions_keeps_the_favourite_only);
+    RUN_TEST(test_a_cli_command_is_sent_without_an_ack);
+    RUN_TEST(test_cli_sends_follow_upstreams_limits);
+    RUN_TEST(test_a_device_without_cli_refuses_it_as_before);
+    RUN_TEST(test_a_cli_reply_and_a_command_not_allowed_reach_the_app);
+    RUN_TEST(test_run_cli_command_answers_cli_reply);
+    RUN_TEST(test_a_telemetry_request_is_sent_with_its_tag);
+    RUN_TEST(test_the_apps_own_telemetry_is_pushed_at_once);
+    RUN_TEST(test_a_binary_request_is_sent_and_its_answer_pushed);
+    RUN_TEST(test_an_anonymous_request_goes_to_any_node);
+    RUN_TEST(test_responses_are_pushed_only_to_a_connected_app);
+    RUN_TEST(test_channel_data_is_sent_flood_or_by_a_path);
+    RUN_TEST(test_channel_data_checks_in_upstreams_order);
+    RUN_TEST(test_channel_data_heard_waits_for_the_app);
+    RUN_TEST(test_control_data_is_sent_and_pushed);
+    RUN_TEST(test_get_stats_answers_each_kind);
+    RUN_TEST(test_auto_add_is_what_the_device_does);
+    RUN_TEST(test_repeat_frequencies_are_upstreams);
+    RUN_TEST(test_the_flood_scope_key_is_kept_until_the_next_start);
+    RUN_TEST(test_the_default_flood_scope_is_the_devices);
+    RUN_TEST(test_other_params_are_accepted_only_as_the_device_does);
+    RUN_TEST(test_path_hash_mode_and_raw_packets_are_refused);
+    RUN_TEST(test_node_list_commands_wait_for_the_card);
+    RUN_TEST(test_at_most_four_commands_wait_for_the_card);
     return UNITY_END();
 }

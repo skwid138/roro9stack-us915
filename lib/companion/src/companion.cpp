@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 #include "sha256.h"
 
@@ -11,6 +12,11 @@ namespace roro::companion {
 namespace {
 
 constexpr size_t kAppSends = 4;  // the app's private messages remembered, for its retries
+constexpr size_t kHeld = 4;  // commands waiting for the node list (Q441)
+constexpr size_t kMaxChannelData = 165;  // upstream's MAX_GROUP_DATA_LENGTH: what one GRP_DATA packet carries
+constexpr size_t kMaxCliReply = 165;  // upstream's reply buffer, less its NUL
+constexpr uint8_t kAutoadd = 0x1F;  // every kind of node added, the oldest non-favourite overwritten (Q437)
+constexpr uint32_t kRepeatFreqKhz[] = {433000, 869495, 918000};  // upstream's default list (Q438)
 
 void put32(uint8_t* p, uint32_t v) {
     p[0] = v & 0xFF;
@@ -36,12 +42,45 @@ std::string getPadded(const uint8_t* p, size_t width) {
     return std::string(reinterpret_cast<const char*>(p), n);
 }
 
+// Bytes after a frame's head at `at`, cut to what a frame holds: the frame's length.
+size_t append(uint8_t* frame, size_t at, const uint8_t* data, size_t len) {
+    size_t n = std::min(len, kMaxFrame - at);
+    if (n) memcpy(frame + at, data, n);
+    return at + n;
+}
+
 int8_t snrQuarterDb(float snr) {
     float q = std::round(snr * 4);
     return static_cast<int8_t>(std::max(-128.0f, std::min(127.0f, q)));
 }
 
+// The commands that name or list nodes: after a start they wait for the node list (Q441).
+bool namesNodes(uint8_t command) {
+    switch (command) {
+        case kSendTxtMsg:
+        case kGetContacts:
+        case kAddUpdateContact:
+        case kResetPath:
+        case kRemoveContact:
+        case kSendLogin:
+        case kGetContactByKey:
+        case kGetAdvertPath:
+        case kSendTelemetryReq:
+        case kSendBinaryReq:
+        case kSendAnonReq:
+            return true;
+        default:
+            return false;
+    }
+}
+
 }  // namespace
+
+// A device without permissions (before M7's wiring) takes the favourite alone, as M6 did (Q336).
+Err Device::setPermissions(const PublicKey& key, uint8_t flags) {
+    if ((flags & ~kFlagFavourite) != 0) return Err::Unsupported;
+    return setFavourite(key, (flags & kFlagFavourite) != 0);
+}
 
 uint32_t Companion::ackCode(uint32_t timestamp, uint8_t attempt, const std::string& text, const PublicKey& senderKey) {
     uint8_t head[5];
@@ -76,7 +115,9 @@ void Companion::error(Err code) {
 
 void Companion::connected(bool on) {
     connected_ = on;
-    if (!on) streaming_ = false;  // a list being sent goes with the phone; messages stay for its return
+    if (on) return;
+    streaming_ = false;  // a list being sent goes with the phone; messages stay for its return
+    held_.clear();  // and the commands it was waiting on
 }
 
 void Companion::handle(const uint8_t* f, size_t len) {
@@ -86,6 +127,24 @@ void Companion::handle(const uint8_t* f, size_t len) {
         return;
     }
     ++stats_.framesIn;
+    if (!held_.empty() && device_.contactsReady()) contactsReadyNow();  // the list was read, and we weren't told yet
+    // Behind a held command, every one waits: the app's order is kept.
+    if (!held_.empty() || (namesNodes(f[0]) && !device_.contactsReady())) {
+        command_ = f[0];
+        if (held_.size() >= kHeld) return error(Err::BadState);  // more than the app sends at once
+        held_.emplace_back(f, f + len);
+        return;
+    }
+    dispatch(f, len);
+}
+
+void Companion::contactsReadyNow() {
+    std::vector<std::vector<uint8_t>> held;
+    held.swap(held_);
+    for (const auto& f : held) dispatch(f.data(), f.size());
+}
+
+void Companion::dispatch(const uint8_t* f, size_t len) {
     command_ = f[0];
     switch (f[0]) {
         case kDeviceQuery:
@@ -120,25 +179,15 @@ void Companion::handle(const uint8_t* f, size_t len) {
             if (Err e = device_.sendChannel(f[2], text); e != Err::None) return error(e);
             return ok();
         }
-        case kAddUpdateContact: {  // only a known node's favourite flag is taken (Q336): the rest is the device's
+        case kAddUpdateContact:
             if (len < 36) break;
-            Contact c;
-            if (!device_.contactByKey(PublicKey::fromBytes(f + 1), c)) return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
-            bool favourite = (f[34] & 0x01) != 0;
-            if (favourite == ((c.flags & 0x01) != 0)) return error(Err::Unsupported);  // another change
-            if (Err e = device_.setFavourite(PublicKey::fromBytes(f + 1), favourite); e != Err::None) return error(e);
-            return ok();
-        }
+            return addUpdateContact(f);
         case kSendLogin: {  // 1A <key 32> <password>: SENT, its tag the key's first 4 bytes, as upstream
             if (len < 33) break;
             Sending s;
             std::string password(reinterpret_cast<const char*>(f + 33), len - 33);
             if (Err e = device_.login(PublicKey::fromBytes(f + 1), password, s); e != Err::None) return error(e);
-            uint8_t r[10] = {kSent};
-            r[1] = s.flood ? 1 : 0;
-            memcpy(r + 2, f + 1, 4);
-            put32(r + 6, s.timeoutMs);
-            return reply(r, sizeof r);
+            return sent(s.flood, get32(f + 1), s.timeoutMs);
         }
         case kHasConnection:
             if (len < 33) break;
@@ -210,6 +259,55 @@ void Companion::handle(const uint8_t* f, size_t len) {
             put32(r + 7, total);
             return reply(r, sizeof r);
         }
+        case kSendTelemetryReq:
+            return telemetryRequest(f, len);
+        case kSendBinaryReq: {  // 32 <key 32> <request, a byte at least>: its answer by binaryResponse()
+            if (len < 34) break;
+            Sending s;
+            return requestSent(device_.binaryRequest(PublicKey::fromBytes(f + 1), f + 33, len - 33, s), s);
+        }
+        case kSendAnonReq: {  // 39 <key 32> <data, a byte at least>: the same, to any node (Q434)
+            if (len < 34) break;
+            Sending s;
+            return requestSent(device_.anonRequest(PublicKey::fromBytes(f + 1), f + 33, len - 33, s), s);
+        }
+        case kSendChannelData:
+            return channelData(f, len);
+        case kSendControlData:  // 37 <payload>, its first byte's bit 7 set (Q435)
+            if (len < 2 || (f[1] & 0x80) == 0) break;
+            if (Err e = device_.sendControl(f + 1, len - 1); e != Err::None) return error(e);
+            return ok();
+        case kGetStats:
+            if (len < 2) break;
+            return getStats(f[1]);
+        case kGetAutoaddConfig: {  // what the device does (Q437): no hop limit
+            uint8_t r[3] = {kAutoaddConfig, kAutoadd, 0};
+            return reply(r, sizeof r);
+        }
+        case kSetAutoaddConfig:  // 3A <config> [<max hops>]: only what the device does already (Q437)
+            if (len < 2 || f[1] != kAutoadd || (len >= 3 && f[2] != 0)) break;
+            return ok();
+        case kGetAllowedRepeatFreq: {  // each a point, lower and upper the same; the device doesn't repeat (Q438)
+            uint8_t r[1 + 8 * std::size(kRepeatFreqKhz)] = {kAllowedRepeatFreq};
+            for (size_t i = 0; i < std::size(kRepeatFreqKhz); ++i) {
+                put32(r + 1 + 8 * i, kRepeatFreqKhz[i]);
+                put32(r + 5 + 8 * i, kRepeatFreqKhz[i]);
+            }
+            return reply(r, sizeof r);
+        }
+        case kSetFloodScopeKey:
+            return floodScopeKey(f, len);
+        case kSetDefaultFloodScope:
+            return setDefaultScope(f, len);
+        case kGetDefaultFloodScope:
+            return getDefaultScope();
+        case kSetOtherParams:
+            return otherParams(f, len);
+        case kRunCliCommand:
+            return runCli(f, len);
+        case kSetPathHashMode:  // a setting of every flood the device starts, not the phone's (Q440)
+        case kSendRawPacket:  // any bytes on the air, with nothing to check them (Q440)
+            break;
         default:
             break;
     }
@@ -228,8 +326,8 @@ void Companion::deviceInfo() {
     putPadded(r + 8, 12, a.buildDate);
     putPadded(r + 20, 40, a.board);
     putPadded(r + 60, 20, a.version);
-    r[80] = 0;  // the companion doesn't repeat (roles: M7)
-    r[81] = 0;  // 1-byte path hashes
+    r[80] = 0;  // no client repeat (Q438)
+    r[81] = 0;  // 1-byte path hashes (Q440)
     reply(r, sizeof r);
 }
 
@@ -244,9 +342,10 @@ void Companion::selfInfo() {
     memcpy(r + 4, s.key.data(), PublicKey::kSize);
     put32(r + 36, s.sharesPosition ? static_cast<uint32_t>(s.lat) : 0);
     put32(r + 40, s.sharesPosition ? static_cast<uint32_t>(s.lon) : 0);
+    // Bytes 44 to 47 are what SET_OTHER_PARAMS accepts (otherParams()).
     r[44] = 0;  // multi-acks: no
     r[45] = s.sharesPosition ? 1 : 0;  // advert_loc_policy
-    r[46] = 0;  // telemetry: none
+    r[46] = kTelemetryModes;  // Q423
     r[47] = 0;  // manual add: no, every node heard is a contact (Q326)
     put32(r + 48, s.freqKhz);
     put32(r + 52, s.bwHz);
@@ -300,24 +399,43 @@ bool Companion::poll() {
     return true;
 }
 
+// Only a known node's flags are taken: its favourite (Q336) and its permissions (Q422). The rest is the device's.
+void Companion::addUpdateContact(const uint8_t* f) {
+    PublicKey key = PublicKey::fromBytes(f + 1);
+    Contact c;
+    if (!device_.contactByKey(key, c)) return error(Err::Unsupported);  // a new contact: the list is the nodes heard (Q326)
+    uint8_t flags = f[34] & kContactFlags;
+    if (flags == (c.flags & kContactFlags)) return error(Err::Unsupported);  // some other change
+    if (Err e = device_.setPermissions(key, flags); e != Err::None) return error(e);
+    ok();
+}
+
+// SENT: by flood or not, the ACK code or the request's tag, and how long the app should wait.
+void Companion::sent(bool flood, uint32_t tagOrAck, uint32_t timeoutMs) {
+    uint8_t r[10] = {kSent};
+    r[1] = flood ? 1 : 0;
+    put32(r + 2, tagOrAck);
+    put32(r + 6, timeoutMs);
+    reply(r, sizeof r);
+}
+
+void Companion::requestSent(Err e, const Sending& s) {
+    if (e != Err::None) return error(e);
+    sent(s.flood, s.id, s.timeoutMs);
+}
+
 void Companion::sendTxt(const uint8_t* f, size_t len) {
     uint8_t txtType = f[1];
-    if (txtType != 0) return error(Err::Unsupported);  // plain text only: no remote commands (M7)
+    if (txtType != kTxtPlain && txtType != kTxtCliData && txtType != kTxtCliCommand) return error(Err::Unsupported);
     uint32_t timestamp = get32(f + 3);
     const uint8_t* prefix = f + 7;
     std::string text(reinterpret_cast<const char*>(f + 13), len - 13);
     if (text.size() > kMaxText) return error(Err::TableFull);  // what upstream answers a text too long with
+    if (txtType != kTxtPlain) return sendCli(txtType, prefix, text);
 
-    auto sendReply = [this](const AppSend& s) {
-        uint8_t r[10] = {kSent};
-        r[1] = s.flood ? 1 : 0;
-        put32(r + 2, s.ack);
-        put32(r + 6, s.timeoutMs);
-        reply(r, sizeof r);
-    };
     // The app's retry of a message the node is still trying (or has delivered): the same answer.
     for (const AppSend& s : sends_)
-        if (s.timestamp == timestamp && memcmp(s.prefix, prefix, 6) == 0) return sendReply(s);
+        if (s.timestamp == timestamp && memcmp(s.prefix, prefix, 6) == 0) return sent(s.flood, s.ack, s.timeoutMs);
 
     Sending out;
     if (Err e = device_.sendDirect(prefix, timestamp, text, out); e != Err::None) return error(e);
@@ -331,7 +449,179 @@ void Companion::sendTxt(const uint8_t* f, size_t len) {
     s.timeoutMs = out.timeoutMs;
     sends_.push_back(s);
     if (sends_.size() > kAppSends) sends_.pop_front();
-    sendReply(s);
+    sent(s.flood, s.ack, s.timeoutMs);
+}
+
+// A command to a node (Q427): it goes with the device's clock, so each is a new one (no retry to recognise),
+// and nothing ACKs it: SENT's code is 0, and no SEND_CONFIRMED follows.
+void Companion::sendCli(uint8_t txtType, const uint8_t* prefix, const std::string& text) {
+    Sending out;
+    if (Err e = device_.sendCli(prefix, txtType, text, out); e != Err::None) return error(e);
+    sent(out.flood, 0, out.timeoutMs);
+}
+
+// 27 <reserved 3> <key 32>: a node's telemetry, its answer by telemetryResponse() (Q426). 27 <reserved 3>
+// alone: the device's own, pushed at once with no SENT (Q425).
+void Companion::telemetryRequest(const uint8_t* f, size_t len) {
+    if (len == 4) {
+        std::vector<uint8_t> lpp;
+        if (Err e = device_.selfTelemetry(lpp); e != Err::None) return error(e);
+        return telemetry(device_.self().key, lpp.data(), lpp.size());
+    }
+    if (len < 36) return error(Err::Unsupported);
+    Sending s;
+    requestSent(device_.requestTelemetry(PublicKey::fromBytes(f + 4), s), s);
+}
+
+void Companion::telemetry(const PublicKey& key, const uint8_t* lpp, size_t len) {
+    uint8_t r[kMaxFrame] = {kPushTelemetryResponse, 0};
+    memcpy(r + 2, key.data(), 6);
+    reply(r, append(r, 8, lpp, len));
+}
+
+void Companion::telemetryResponse(const PublicKey& key, const uint8_t* lpp, size_t len) {
+    if (connected_) telemetry(key, lpp, len);
+}
+
+void Companion::binaryResponse(uint32_t tag, const uint8_t* data, size_t len) {
+    if (!connected_) return;
+    uint8_t r[kMaxFrame] = {kPushBinaryResponse, 0};
+    put32(r + 2, tag);
+    reply(r, append(r, 6, data, len));
+}
+
+void Companion::strayResponse(const uint8_t* response, size_t len) {
+    if (!connected_) return;
+    uint8_t r[kMaxFrame] = {kPushBinaryResponse, 0};
+    reply(r, append(r, 2, response, len));
+}
+
+// 3E <slot> <path_len> [<path>] <type 2> <data>, checked in upstream's order (Q433).
+void Companion::channelData(const uint8_t* f, size_t len) {
+    if (len < 4) return error(Err::IllegalArg);
+    uint8_t pathLen = f[2];
+    size_t pathBytes = 0;
+    if (pathLen != kPathUnknown) {  // hashes of 1 to 3 bytes, 64 bytes at most
+        pathBytes = static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
+        if ((pathLen >> 6) == 3 || pathBytes > 64) return error(Err::IllegalArg);
+    }
+    size_t at = 3 + pathBytes;
+    if (len < at + 2) return error(Err::IllegalArg);  // upstream reads the path and type past the frame (quirk 2)
+    if (f[1] >= kMaxChannels) return error(Err::NotFound);
+    uint16_t type = static_cast<uint16_t>(f[at] | f[at + 1] << 8);
+    if (type == 0) return error(Err::IllegalArg);  // reserved
+    size_t n = len - at - 2;
+    if (n > kMaxChannelData) return error(Err::IllegalArg);
+    if (Err e = device_.sendChannelData(f[1], pathLen, f + 3, type, f + at + 2, n); e != Err::None) return error(e);
+    ok();
+}
+
+void Companion::channelDataHeard(uint8_t channelIndex, uint8_t pathLen, float snr, uint16_t dataType,
+                                 const uint8_t* data, size_t len) {
+    if (len > kMaxFrame - 9) return;  // as upstream: its frame couldn't hold it
+    Received m;
+    m.channel = true;
+    m.channelIndex = channelIndex;
+    m.pathLen = pathLen;
+    m.snr = snr;
+    m.data = true;
+    m.dataType = dataType;
+    m.text.assign(reinterpret_cast<const char*>(data), len);
+    received(m);
+}
+
+void Companion::controlHeard(float snr, int8_t rssi, uint8_t pathLen, const uint8_t* payload, size_t len) {
+    if (!connected_ || len + 4 > kMaxFrame) return;  // as upstream: never queued; too long for a frame, dropped
+    uint8_t r[kMaxFrame] = {kPushControlData, static_cast<uint8_t>(snrQuarterDb(snr)), static_cast<uint8_t>(rssi),
+                            pathLen};
+    reply(r, append(r, 4, payload, len));
+}
+
+// 38 <kind>: 0 core, 1 radio, 2 packets (Q436).
+void Companion::getStats(uint8_t type) {
+    if (type > 2) return error(Err::IllegalArg);
+    Statistics s;
+    if (Err e = device_.statistics(s); e != Err::None) return error(e);
+    uint8_t r[30] = {kStats, type};
+    size_t n = 2;
+    auto put = [&](uint32_t v, size_t bytes) {
+        for (size_t i = 0; i < bytes; ++i) r[n++] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    if (type == 0) {
+        put(device_.batteryMv(), 2);
+        put(s.uptimeS, 4);
+        put(s.errFlags, 2);
+        put(s.queued, 1);
+    } else if (type == 1) {
+        put(static_cast<uint16_t>(s.noiseFloor), 2);
+        put(static_cast<uint8_t>(s.lastRssi), 1);
+        put(static_cast<uint8_t>(snrQuarterDb(s.lastSnr)), 1);
+        put(s.txAirS, 4);
+        put(s.rxAirS, 4);
+    } else {
+        for (uint32_t v : {s.recv, s.sent, s.sentFlood, s.sentDirect, s.recvFlood, s.recvDirect, s.recvErrors}) put(v, 4);
+    }
+    reply(r, n);
+}
+
+// 36 00 [<key 16>]: the override set, or cleared when shorter, and scoped again; 36 01: unscoped (Q439).
+void Companion::floodScopeKey(const uint8_t* f, size_t len) {
+    if (len < 2 || f[1] > 1) return error(Err::Unsupported);
+    if (f[1] == 1) {
+        scope_.unscoped = true;
+        return ok();
+    }
+    if (len >= 2 + sizeof scope_.key)
+        memcpy(scope_.key, f + 2, sizeof scope_.key);
+    else
+        memset(scope_.key, 0, sizeof scope_.key);
+    scope_.unscoped = false;
+    ok();
+}
+
+// 3F <name 31> <key 16>, the name ended by a zero within its 31 bytes; anything shorter: no scope (Q439).
+void Companion::setDefaultScope(const uint8_t* f, size_t len) {
+    FloodScope scope;
+    if (len >= 1 + 31 + sizeof scope.key) {
+        // As upstream's strlen: an empty name, or one not ended within its field, is refused.
+        const void* end = memchr(f + 1, 0, 31);
+        if (end == nullptr || end == f + 1) return error(Err::IllegalArg);
+        scope.name.assign(reinterpret_cast<const char*>(f + 1), static_cast<const uint8_t*>(end) - (f + 1));
+        memcpy(scope.key, f + 32, sizeof scope.key);
+    }
+    if (Err e = device_.setDefaultScope(scope); e != Err::None) return error(e);
+    ok();
+}
+
+void Companion::getDefaultScope() {
+    FloodScope s = device_.defaultScope();
+    uint8_t r[1 + 31 + sizeof s.key] = {kDefaultFloodScope};
+    if (s.name.empty()) return reply(r, 1);  // none
+    putPadded(r + 1, 31, s.name);
+    memcpy(r + 32, s.key, sizeof s.key);
+    reply(r, sizeof r);
+}
+
+// 26 <manual add> [<telemetry modes> [<advert location policy> [<multi-acks>]]]: the device's own settings,
+// taken only when they ask for what it does already, as SELF_INFO tells it (Q423).
+void Companion::otherParams(const uint8_t* f, size_t len) {
+    if (len < 2) return error(Err::Unsupported);  // upstream reads byte 1 past the frame
+    const uint8_t does[] = {0, kTelemetryModes, static_cast<uint8_t>(device_.self().sharesPosition ? 1 : 0), 0};
+    for (size_t i = 1; i < len && i <= std::size(does); ++i)
+        if (f[i] != does[i - 1]) return error(Err::Unsupported);
+    ok();
+}
+
+// 42 <command, 2 bytes at least>: run on the device (Q431), its reply cut to upstream's.
+void Companion::runCli(const uint8_t* f, size_t len) {
+    if (len < 3) return error(Err::Unsupported);
+    std::string answer;
+    std::string command(reinterpret_cast<const char*>(f + 1), len - 1);
+    if (Err e = device_.runCli(command, answer); e != Err::None) return error(e);
+    uint8_t r[1 + kMaxCliReply] = {kCliReply};
+    size_t n = std::min(answer.size(), kMaxCliReply);
+    memcpy(r + 1, answer.data(), n);
+    reply(r, 1 + n);
 }
 
 void Companion::delivered(uint32_t id, uint32_t roundTripMs) {
@@ -373,6 +663,7 @@ void Companion::syncNext() {
     }
     Received m = queue_.front();
     queue_.pop_front();
+    if (m.data) return channelDataFrame(m);
     // Made now, in the format the app last asked for: upstream makes it when the message arrives.
     uint8_t r[kMaxFrame];
     size_t n = 0;
@@ -396,7 +687,7 @@ void Companion::syncNext() {
         n += 6;
     }
     r[n++] = m.pathLen;
-    r[n++] = m.roomPost ? 2 : 0;  // TXT_TYPE_SIGNED_PLAIN, or TXT_TYPE_PLAIN
+    r[n++] = m.roomPost ? static_cast<uint8_t>(kTxtSigned) : m.txtType;
     put32(r + n, m.timestamp);
     n += 4;
     if (m.roomPost) {  // the author, before the text (upstream's queueMessage, MyMesh.cpp:555)
@@ -406,6 +697,14 @@ void Companion::syncNext() {
     size_t t = std::min(m.text.size(), sizeof r - n);
     memcpy(r + n, m.text.data(), t);
     reply(r, n + t);
+}
+
+// CHANNEL_DATA_RECV: one form, whatever the app's version.
+void Companion::channelDataFrame(const Received& m) {
+    uint8_t r[kMaxFrame] = {kChannelDataRecv, static_cast<uint8_t>(snrQuarterDb(m.snr)), 0, 0, m.channelIndex, m.pathLen,
+                            static_cast<uint8_t>(m.dataType & 0xFF), static_cast<uint8_t>(m.dataType >> 8),
+                            static_cast<uint8_t>(m.text.size())};
+    reply(r, append(r, 9, reinterpret_cast<const uint8_t*>(m.text.data()), m.text.size()));
 }
 
 void Companion::loginResult(const PublicKey& key, bool ok, uint8_t permissions) {
