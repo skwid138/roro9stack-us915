@@ -656,8 +656,11 @@ std::string MeshService::sendChannel(size_t channel, const std::string& text) {
     const std::string& name = settings_.getString(Setting::LongName);
     uint32_t id = node_->sendChannel(static_cast<uint8_t>(channel), name, text, &why);
     if (!id) return why;
-    conversations_.sentChannel(channel, id, name + ": " + text, utc());
+    mesh::ChannelMessage sent = conversations_.sentChannel(channel, id, name + ": " + text, utc());
     ++revision_;
+    // The companion app shows the channel too: told of this device's own, as of what it hears (the app
+    // leaves out what it sent itself, which it shows already).
+    if (observer_) observer_->meshChannelMessage(sent);
     return "";
 }
 

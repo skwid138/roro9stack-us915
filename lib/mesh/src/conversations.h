@@ -56,7 +56,8 @@ class Conversations {
     std::string heard(const DirectMessage& message, const std::string& author);
 
     // This device's own, on its way as `id` (MeshNode's): `text` as sent, the name before it on a channel.
-    void sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc);
+    // The channel's: the message as kept, for whoever else is told of it (the phone's app).
+    ChannelMessage sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc);
     void sentDirect(const PublicKey& node, const std::string& name, uint32_t id, const std::string& text, uint32_t utc);
     // What became of one (Q311, Q338): its new state, and a status line after its own on the card. False if
     // it isn't kept any more.

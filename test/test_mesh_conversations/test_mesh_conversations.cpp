@@ -119,6 +119,19 @@ void test_the_conversation_open_has_nothing_unread() {
     TEST_ASSERT_EQUAL_STRING("bob (private): three", c.heard(from(0x43, "bob", "three"), "").c_str());
 }
 
+// What the phone's app is told of a channel message sent from the device itself: the message as kept.
+void test_an_own_channel_message_comes_back_as_kept() {
+    FakeCard card;
+    Conversations c(card);
+    c.setChannels({publicChannel()});
+    ChannelMessage m = c.sentChannel(0, 8, "roro9: hi all", 1000);
+    TEST_ASSERT_TRUE(m.own);
+    TEST_ASSERT_EQUAL(0, m.channel);
+    TEST_ASSERT_EQUAL(8, m.id);
+    TEST_ASSERT_EQUAL_STRING("roro9: hi all", m.text.c_str());
+    TEST_ASSERT_EQUAL(1000, m.senderTimestamp);
+}
+
 void test_a_send_update_writes_a_status_line_to_its_file() {
     FakeCard card;
     Conversations c(card);
@@ -189,6 +202,7 @@ int main() {
     RUN_TEST(test_removing_a_channel_keeps_the_others_messages_and_unread);
     RUN_TEST(test_a_room_post_reads_author_colon_text);
     RUN_TEST(test_the_conversation_open_has_nothing_unread);
+    RUN_TEST(test_an_own_channel_message_comes_back_as_kept);
     RUN_TEST(test_a_send_update_writes_a_status_line_to_its_file);
     RUN_TEST(test_stopping_forgets_the_channels_and_keeps_the_conversations);
     RUN_TEST(test_the_card_comes_back_by_channel_name);
