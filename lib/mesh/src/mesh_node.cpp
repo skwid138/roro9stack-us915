@@ -6,6 +6,28 @@
 namespace roro::mesh {
 
 static_assert(PUB_KEY_SIZE == PublicKey::kSize, "upstream's keys are PublicKey's 32 bytes");
+// The largest that upstream's createDatagram and createAnonDatagram take, after a 4-byte tag (or the CLI
+// reply's 5-byte header); one more byte and no packet is made.
+static_assert(5 + MeshNode::kMaxCliReply + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE - 1 == MAX_PACKET_PAYLOAD);
+static_assert(MeshNode::kMaxCliReply < 169 - 5, "upstream's reply buffer (PATCHES.md), with its NUL");
+static_assert(4 + MeshNode::kMaxRequest + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE - 1 == MAX_PACKET_PAYLOAD);
+static_assert(4 + MeshNode::kMaxAnonRequest + 1 + PUB_KEY_SIZE + CIPHER_BLOCK_SIZE - 1 == MAX_PACKET_PAYLOAD);
+// A telemetry answer to a flood request goes back in a PATH, beside the way it came (64 bytes at most).
+static_assert(MAX_PATH_SIZE + 4 + MeshNode::kMaxTelemetry + 5 <= MAX_PACKET_PAYLOAD - 2 - CIPHER_BLOCK_SIZE);
+
+namespace {
+
+constexpr uint8_t kReqTelemetry = 0x03;  // upstream's REQ_TYPE_GET_TELEMETRY_DATA (companion_radio/MyMesh.h)
+constexpr size_t kMaxChannelDataHeard = 167;  // what upstream's companion hands its app (MAX_CHANNEL_DATA_LENGTH)
+
+// `len` bytes of `text` at most, not cutting a UTF-8 character.
+size_t utf8Prefix(const std::string& text, size_t len) {
+    if (text.size() <= len) return text.size();
+    while (len > 0 && (static_cast<uint8_t>(text[len]) & 0xC0) == 0x80) --len;
+    return len;
+}
+
+}  // namespace
 
 namespace detail {
 
@@ -129,10 +151,11 @@ uint32_t MeshNode::sendDirect(const PublicKey& key, const std::string& text, std
     return dm.id;
 }
 
-OwnMarks mergeOwnMarks(OwnMarks now, OwnMarks known, bool favouriteChosen) {
+OwnMarks mergeOwnMarks(OwnMarks now, OwnMarks known, bool favouriteChosen, bool permissionsChosen) {
     OwnMarks out;
     out.favourite = favouriteChosen ? now.favourite : known.favourite;
     out.since = std::max(now.since, known.since);
+    out.permissions = permissionsChosen ? now.permissions : known.permissions;
     return out;
 }
 
@@ -143,7 +166,7 @@ void MeshNode::stop() {
 void MeshNode::finishFront(SendState state) {
     PendingDm dm = dms_.front();
     dms_.pop_front();
-    inFlight_ = acked_ = timedOut_ = false;
+    inFlight_ = acked_ = false;
     listener_.onSendUpdate({dm.id, state, dm.attempt});
 }
 
@@ -154,8 +177,8 @@ void MeshNode::pumpDirect() {
         finishFront(SendState::Delivered);
         return pumpDirect();
     }
-    if (inFlight_ && timedOut_) {
-        inFlight_ = timedOut_ = false;
+    if (inFlight_ && millisHasNowPassed(dmDeadline_)) {  // no ACK in time
+        inFlight_ = false;
         PendingDm& dm = dms_.front();
         ContactInfo* c = lookupContactByPubKey(dm.key.data(), PUB_KEY_SIZE);
         if (c && c->out_path_len != OUT_PATH_UNKNOWN) resetPathTo(*c);  // the route failed: flood next
@@ -167,24 +190,21 @@ void MeshNode::pumpDirect() {
     }
     if (inFlight_) return;
     PendingDm& dm = dms_.front();
-    ContactInfo* c = lookupContactByPubKey(dm.key.data(), PUB_KEY_SIZE);
+    ContactInfo* c = listed(dm.key.data());  // forgotten while it waited: it fails
     uint32_t timeout = 0;
     if (!c || sendMessage(*c, dm.timestamp, dm.attempt, dm.text.c_str(), expectedAck_, timeout) == MSG_SEND_FAILED) {
         finishFront(SendState::Failed);
         return pumpDirect();
     }
     inFlight_ = true;
+    dmDeadline_ = futureMillis(static_cast<int>(timeout));
     listener_.onSendUpdate({dm.id, SendState::Sent, dm.attempt});
 }
 
 ContactInfo* MeshNode::processAck(const uint8_t* data) {
     if (!inFlight_ || dms_.empty() || std::memcmp(data, &expectedAck_, 4) != 0) return nullptr;
-    acked_ = true;  // loop() says Delivered, after upstream has cleared its timer
+    acked_ = true;  // loop() says Delivered
     return lookupContactByPubKey(dms_.front().key.data(), PUB_KEY_SIZE);
-}
-
-void MeshNode::onSendTimeout() {
-    if (inFlight_ && !acked_) timedOut_ = true;
 }
 
 bool MeshNode::seen(const uint8_t* key, uint32_t timestamp) {
@@ -198,8 +218,8 @@ bool MeshNode::seen(const uint8_t* key, uint32_t timestamp) {
     return false;
 }
 
-void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) {
-    if (seen(from.id.pub_key, timestamp)) return;  // a retry
+DirectMessage MeshNode::messageOf(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp,
+                                 const char* text) const {
     DirectMessage m;
     m.node = PublicKey::fromBytes(from.id.pub_key);
     m.nodeName = from.name;
@@ -210,26 +230,57 @@ void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint3
     m.hops = pkt->getPathHashCount();
     m.direct = pkt->isRouteDirect();
     m.text = text;
-    listener_.onDirectMessage(m);
+    return m;
+}
+
+// What a node sends comes from the list, or from a transient slot (a node asked anonymously, Q434),
+// whose messages and commands are dropped: they would put a node on screen that isn't on the list.
+// Upstream ACKs a message all the same.
+void MeshNode::onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) {
+    if (!listed(from.id.pub_key) || seen(from.id.pub_key, timestamp)) return;  // a retry
+    listener_.onDirectMessage(messageOf(from, pkt, timestamp, text));
 }
 
 // A room's post (Q339): upstream has already ACKed it and moved the room's "since" past it.
 void MeshNode::onSignedMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp,
                                    const uint8_t* author, const char* text) {
-    if (seen(from.id.pub_key, timestamp)) return;  // pushed again: our ACK was lost
-    DirectMessage m;
-    m.node = PublicKey::fromBytes(from.id.pub_key);
-    m.nodeName = from.name;
-    m.senderTimestamp = timestamp;
-    m.heardUtc = host_.utc();
-    m.rssi = static_cast<int16_t>(radio.getLastRSSI());
-    m.snr = radio.getLastSNR();
-    m.hops = pkt->getPathHashCount();
-    m.direct = pkt->isRouteDirect();
+    if (!listed(from.id.pub_key) || seen(from.id.pub_key, timestamp)) return;  // pushed again: our ACK was lost
+    DirectMessage m = messageOf(from, pkt, timestamp, text);
     m.roomPost = true;
     std::memcpy(m.author, author, sizeof m.author);
-    m.text = text;
     listener_.onDirectMessage(m);
+}
+
+// CLI data (M7, Q427): a node's reply to a command, never run here.
+void MeshNode::onCommandDataRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) {
+    if (!listed(from.id.pub_key) || seen(from.id.pub_key, timestamp)) return;
+    DirectMessage m = messageOf(from, pkt, timestamp, text);
+    m.txtType = TXT_TYPE_CLI_DATA;
+    listener_.onCliMessage(m);
+}
+
+// A command (Q428, Q429): run for a node allowed them, once, newest first; upstream sends `reply` back.
+// Without the permission it is handed over as a message upstream's app would see, and gets no answer.
+void MeshNode::onCLICommandRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text,
+                                char* reply) {
+    const ContactInfo* node = listed(from.id.pub_key);
+    if (!node) return;
+    if (!(node->flags & kPermCli)) {
+        if (seen(from.id.pub_key, timestamp)) return;
+        DirectMessage m = messageOf(*node, pkt, timestamp, text);
+        m.txtType = TXT_TYPE_CLI_COMMAND;
+        listener_.onCliMessage(m);
+        return;
+    }
+    PublicKey key = PublicKey::fromBytes(from.id.pub_key);
+    auto last = std::find_if(lastCommands_.begin(), lastCommands_.end(), [&](const LastCommand& l) { return l.key == key; });
+    if (last == lastCommands_.end()) lastCommands_.push_back({key, timestamp});
+    else if (timestamp <= last->timestamp) return;  // the same again is a retry, already answered; older, a replay
+    else last->timestamp = timestamp;
+    std::string answer = listener_.onCliCommand(recordOf(*node), text);
+    size_t n = utf8Prefix(answer, kMaxCliReply);
+    std::memcpy(reply, answer.data(), n);
+    reply[n] = 0;
 }
 
 bool MeshNode::node(const PublicKey& key, NodeRecord& out) const {
@@ -254,16 +305,183 @@ bool MeshNode::login(const PublicKey& key, const std::string& password, std::str
     return true;
 }
 
-// Upstream's answers: "OK" (an older server), or RESP_SERVER_LOGIN_OK (0) then the permissions; anything
-// else is a no. Other replies (status, telemetry) aren't asked for here.
+// A room's answer to a login first, as upstream's companion: "OK" (an older server), or
+// RESP_SERVER_LOGIN_OK (0) then the permissions; anything else is a no. Then the answer to a request
+// waiting, by its tag (M7, Q426); anything else, a tag alone included, is handed over whole.
 void MeshNode::onContactResponse(const ContactInfo& from, const uint8_t* data, uint8_t len) {
-    if (!loginPending_ || std::memcmp(pendingLogin_, from.id.pub_key, sizeof pendingLogin_) != 0) return;
-    loginPending_ = false;
-    LoginResult r;
-    r.key = PublicKey::fromBytes(from.id.pub_key);
-    r.ok = (len >= 6 && std::memcmp(data + 4, "OK", 2) == 0) || (len >= 5 && data[4] == 0);
-    if (r.ok && len >= 7 && data[4] == 0) r.permissions = data[6];
-    listener_.onLogin(r);
+    PublicKey key = PublicKey::fromBytes(from.id.pub_key);
+    if (loginPending_ && std::memcmp(pendingLogin_, from.id.pub_key, sizeof pendingLogin_) == 0) {
+        loginPending_ = false;
+        LoginResult r;
+        r.key = key;
+        r.ok = (len >= 6 && std::memcmp(data + 4, "OK", 2) == 0) || (len >= 5 && data[4] == 0);
+        if (r.ok && len >= 7 && data[4] == 0) r.permissions = data[6];
+        listener_.onLogin(r);
+        return;
+    }
+    uint32_t tag = 0;
+    if (len >= 4) std::memcpy(&tag, data, 4);
+    auto waiting = std::find_if(requests_.begin(), requests_.end(), [&](const PendingRequest& r) { return r.tag == tag; });
+    if (len > 4 && waiting != requests_.end()) {
+        ResponseKind kind = waiting->kind;
+        requests_.erase(waiting);
+        listener_.onResponse(key, tag, kind, data + 4, len - 4u);
+        return;
+    }
+    listener_.onResponse(key, tag, ResponseKind::Unmatched, data, len);
+}
+
+uint8_t MeshNode::onContactRequest(const ContactInfo& from, uint32_t timestamp, const uint8_t* data, uint8_t len,
+                                   uint8_t* reply) {
+    // Telemetry only (Q432), to a node allowed base (Q424): location with it, environment never, less
+    // what the request's inverse mask leaves out. Anyone else gets no answer at all, as upstream.
+    const ContactInfo* node = listed(from.id.pub_key);  // a transient slot has no permissions
+    if (len < 1 || data[0] != kReqTelemetry || !node || !(node->flags & kPermTelemetry)) return 0;
+    uint8_t kinds = kTelemetryBase;
+    if (node->flags & kPermLocation) kinds |= kTelemetryLocation;
+    if (len >= 2) kinds = static_cast<uint8_t>(kinds & ~data[1]);
+    if (!(kinds & kTelemetryBase)) return 0;
+    size_t n = listener_.onTelemetryRequest(recordOf(*node), kinds, reply + 4, kMaxTelemetry);
+    if (n == 0 || n > kMaxTelemetry) return 0;
+    std::memcpy(reply, &timestamp, 4);  // the request's tag, reflected
+    return static_cast<uint8_t>(4 + n);
+}
+
+bool MeshNode::sent(int result, uint32_t tag, uint32_t timeout, Sent& out, std::string* why) {
+    if (result == MSG_SEND_FAILED) {
+        if (why) *why = "no packet free: try again";
+        return false;
+    }
+    out.flood = result == MSG_SEND_SENT_FLOOD;
+    out.timeoutMs = timeout;
+    out.tag = tag;
+    return true;
+}
+
+void MeshNode::expect(uint32_t tag, ResponseKind kind) {
+    requests_.push_back({tag, kind});
+    if (requests_.size() > 8) requests_.pop_front();
+}
+
+bool MeshNode::sendCli(const PublicKey& key, uint8_t txtType, const std::string& text, Sent& out, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    ContactInfo* c = listed(key.data());
+    if (!c) return fail("not a node in the list");
+    if (txtType != TXT_TYPE_CLI_DATA && txtType != TXT_TYPE_CLI_COMMAND)
+        return fail("a remote command is CLI data (1) or a CLI command (3)");
+    if (text.empty()) return fail("nothing to send");
+    if (text.size() > kMaxText) return fail("too long: 160 bytes at most");
+    uint32_t timeout = 0;
+    // The device's clock, strictly increasing, so that the node's replay check takes each one (Q427).
+    int r = sendCommandData(*c, getRTCClock()->getCurrentTimeUnique(), 0, txtType, text.c_str(), timeout);
+    return sent(r, 0, timeout, out, why);
+}
+
+bool MeshNode::request(const PublicKey& key, ResponseKind kind, const uint8_t* data, size_t len, Sent& out,
+                       std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    ContactInfo* c = listed(key.data());
+    if (!c) return fail("not a node in the list");
+    if (len == 0) return fail("nothing to send");
+    if (len > kMaxRequest) return fail("too long: 163 bytes at most");
+    uint32_t tag = 0, timeout = 0;
+    int r = sendRequest(*c, data, static_cast<uint8_t>(len), tag, timeout);
+    if (!sent(r, tag, timeout, out, why)) return false;
+    expect(tag, kind);
+    return true;
+}
+
+bool MeshNode::requestTelemetry(const PublicKey& key, Sent& out, std::string* why) {
+    // Upstream's layout: the type, the inverse mask (0: all it may give), 3 reserved bytes, then 4 random
+    // ones so that the packet's hash is new.
+    uint8_t data[9] = {kReqTelemetry, 0, 0, 0, 0};
+    host_.random(data + 5, 4);
+    return request(key, ResponseKind::Telemetry, data, sizeof data, out, why);
+}
+
+bool MeshNode::binaryRequest(const PublicKey& key, const uint8_t* data, size_t len, Sent& out, std::string* why) {
+    return request(key, ResponseKind::Binary, data, len, out, why);
+}
+
+bool MeshNode::anonRequest(const PublicKey& key, const uint8_t* data, size_t len, Sent& out, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    if (len == 0) return fail("nothing to send");
+    if (len > kMaxAnonRequest) return fail("too long: 132 bytes at most");
+    // A node in the list is asked as itself; another goes into a transient slot, as upstream's companion
+    // does: zero hop, so only a neighbour hears it, and never onto the list (Q326, Q434).
+    ContactInfo* c = lookupContactByPubKey(key.data(), PUB_KEY_SIZE);
+    if (!c) {
+        ContactInfo anon{};
+        std::memcpy(anon.id.pub_key, key.data(), PUB_KEY_SIZE);
+        anon.type = ADV_TYPE_NONE;
+        anon.out_path_len = 0;
+        anon.lastmod = getRTCClock()->getCurrentTime();
+        addContact(anon);  // the slot least recently taken
+        c = lookupContactByPubKey(key.data(), PUB_KEY_SIZE);
+    }
+    if (!c) return fail("not a node's key");  // all zeros: upstream never matches it
+    uint32_t tag = 0, timeout = 0;
+    int r = sendAnonReq(*c, data, static_cast<uint8_t>(len), tag, timeout);
+    if (!sent(r, tag, timeout, out, why)) return false;
+    expect(tag, ResponseKind::Anon);
+    return true;
+}
+
+bool MeshNode::sendChannelData(uint8_t channel, uint8_t pathLen, const uint8_t* path, uint16_t dataType,
+                               const uint8_t* data, size_t len, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    ChannelDetails d;
+    if (channel >= channels_.size() || !getChannel(channel, d)) return fail("no such channel");
+    if (dataType == 0) return fail("data type 0 is reserved");
+    if (len > kMaxChannelData) return fail("too long: 165 bytes at most");
+    uint8_t route[MAX_PATH_SIZE] = {};
+    if (pathLen != OUT_PATH_UNKNOWN) {
+        if (!::mesh::Packet::isValidPathLen(pathLen)) return fail("not a path");
+        size_t bytes = static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
+        if (bytes && !path) return fail("not a path");
+        if (bytes) std::memcpy(route, path, bytes);
+    }
+    if (!sendGroupData(d.channel, route, pathLen, dataType, data, static_cast<int>(len)))
+        return fail("no packet free: try again");
+    return true;
+}
+
+bool MeshNode::sendControl(const uint8_t* payload, size_t len, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    // Bit 7 set: the only control data a node takes from a neighbour (upstream's Mesh::onRecvPacket).
+    if (len == 0 || !(payload[0] & 0x80)) return fail("control data starts with bit 7 set");
+    if (len > MAX_PACKET_PAYLOAD) return fail("too long: 184 bytes at most");
+    ::mesh::Packet* pkt = createControlData(payload, len);
+    if (!pkt) return fail("no packet free: try again");
+    sendZeroHop(pkt);
+    return true;
+}
+
+void MeshNode::onChannelDataRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint16_t dataType,
+                                 const uint8_t* data, size_t len) {
+    int idx = findChannelIdx(channel);
+    if (idx < 0 || len > kMaxChannelDataHeard) return;
+    listener_.onChannelData(static_cast<uint8_t>(idx), pkt->getSNR(), pkt->isRouteFlood() ? pkt->path_len : OUT_PATH_UNKNOWN,
+                            dataType, data, len);
+}
+
+void MeshNode::onControlDataRecv(::mesh::Packet* pkt) {
+    listener_.onControlData(pkt->getSNR(), static_cast<int16_t>(radio.getLastRSSI()), pkt->payload, pkt->payload_len);
 }
 
 ::mesh::DispatcherAction MeshNode::onRecvPacket(::mesh::Packet* pkt) {
@@ -288,7 +506,7 @@ void MeshNode::onContactResponse(const ContactInfo& from, const uint8_t* data, u
 void MeshNode::onAdvertRecv(::mesh::Packet* packet, const ::mesh::Identity& id, uint32_t timestamp,
                             const uint8_t* app_data, size_t app_data_len) {
     ++counters_.verified;  // upstream calls this only once the signature checks out
-    ContactInfo* known = lookupContactByPubKey(id.pub_key, PUB_KEY_SIZE);
+    ContactInfo* known = listed(id.pub_key);  // a transient slot's node is new to the list (upstream clears the slot)
     if (known && timestamp <= known->last_advert_timestamp) {
         ++counters_.replays;  // upstream drops it too, saying nothing
         return;
@@ -387,6 +605,7 @@ NodeRecord MeshNode::recordOf(const ContactInfo& c) const {
     n.advertTimestamp = c.last_advert_timestamp;
     n.favourite = (c.flags & 0x01) != 0;
     n.syncSince = c.sync_since;
+    n.permissions = c.flags & kPermissions;
     for (const Heard& h : heard_)
         if (std::memcmp(h.key, c.id.pub_key, sizeof h.key) == 0) {
             n.heardUtc = h.heardUtc;
@@ -404,20 +623,23 @@ void MeshNode::restore(const NodeRecord& node) {
     c.type = node.type;
     c.out_path_len = OUT_PATH_UNKNOWN;
     c.last_advert_timestamp = node.advertTimestamp;  // so an older advert of it is still a replay
-    c.flags = node.favourite ? 0x01 : 0;
-    c.sync_since = node.syncSince;  // a room sends what came after it (Q342)  // upstream's favourite: never the one overwritten when the list is full
+    // Upstream's favourite (never the one overwritten when the list is full) and permissions (Q422).
+    c.flags = static_cast<uint8_t>((node.favourite ? 0x01 : 0) | (node.permissions & kPermissions));
+    c.sync_since = node.syncSince;  // a room sends what came after it (Q342)
     c.lastmod = node.heardUtc;
     if (node.hasLocation) {
         c.gps_lat = node.lat;
         c.gps_lon = node.lon;
     }
-    if (ContactInfo* have = lookupContactByPubKey(node.key.data(), PUB_KEY_SIZE)) {  // heard before the card was read
-        if (have->type == ADV_TYPE_NONE) return;
+    if (ContactInfo* have = lookupContactByPubKey(node.key.data(), PUB_KEY_SIZE); have && have->type == ADV_TYPE_NONE)
+        *have = ContactInfo{};  // asked anonymously before the card was read: the list has it now
+    if (ContactInfo* have = listed(node.key.data())) {  // heard before the card was read
         Heard* h = heardOf(node.key.data());
-        OwnMarks now{(have->flags & 0x01) != 0, have->sync_since};
-        OwnMarks m = mergeOwnMarks(now, {node.favourite, node.syncSince}, h && h->favouriteChosen);
-        if (m.favourite == now.favourite && m.since == now.since) return;
-        have->flags = m.favourite ? (have->flags | 0x01) : (have->flags & ~0x01);
+        OwnMarks now{(have->flags & 0x01) != 0, have->sync_since, static_cast<uint8_t>(have->flags & kPermissions)};
+        OwnMarks m = mergeOwnMarks(now, {node.favourite, node.syncSince, static_cast<uint8_t>(node.permissions & kPermissions)},
+                                   h && h->favouriteChosen, h && h->permissionsChosen);
+        if (m.favourite == now.favourite && m.since == now.since && m.permissions == now.permissions) return;
+        have->flags = static_cast<uint8_t>((have->flags & ~(0x01 | kPermissions)) | (m.favourite ? 0x01 : 0) | m.permissions);
         have->sync_since = m.since;
         listener_.onNode(recordOf(*have), false);  // so its newest line on the card carries them again
         return;
@@ -434,8 +656,7 @@ void MeshNode::restore(const NodeRecord& node) {
 
 bool MeshNode::keepSince(const PublicKey& key, uint32_t since) {
     if (!since) return false;
-    if (ContactInfo* have = lookupContactByPubKey(key.data(), PUB_KEY_SIZE)) {  // heard before the card was read
-        if (have->type == ADV_TYPE_NONE) return false;
+    if (ContactInfo* have = listed(key.data())) {  // heard before the card was read
         uint32_t s = mergeOwnMarks({false, have->sync_since}, {false, since}, true).since;
         if (s != have->sync_since) {
             have->sync_since = s;
@@ -465,8 +686,29 @@ bool MeshNode::setFavourite(const PublicKey& key, bool on) {
     return true;
 }
 
+bool MeshNode::setPermissions(const PublicKey& key, uint8_t permissions) {
+    ContactInfo* c = listed(key.data());
+    if (!c) return false;
+    c->flags = static_cast<uint8_t>((c->flags & ~kPermissions) | (permissions & kPermissions));
+    if (Heard* h = heardOf(key.data())) h->permissionsChosen = true;
+    listener_.onNode(recordOf(*c), false);
+    return true;
+}
+
+ContactInfo* MeshNode::listed(const uint8_t* key, size_t len) {
+    if (len == PUB_KEY_SIZE) {  // a key is in one place only: on the list or in a transient slot
+        ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+        return c && c->type != ADV_TYPE_NONE ? c : nullptr;
+    }
+    ContactInfo c;
+    for (int i = MAX_ANON_CONTACTS; i < getTotalContactSlots(); ++i)
+        if (getContactByIdx(i, c) && c.type != ADV_TYPE_NONE && std::memcmp(c.id.pub_key, key, len) == 0)
+            return lookupContactByPubKey(c.id.pub_key, PUB_KEY_SIZE);
+    return nullptr;
+}
+
 bool MeshNode::advertRoute(const uint8_t prefix[7], AdvertRoute& out) {
-    ContactInfo* c = lookupContactByPubKey(prefix, 7);
+    ContactInfo* c = listed(prefix, 7);
     if (!c) return false;
     Heard* h = heardOf(c->id.pub_key);
     if (!h || !h->advertHeard || h->advertPath.size() > sizeof out.path) return false;
@@ -503,8 +745,8 @@ bool MeshNode::forgetRoute(const PublicKey& key) {
 
 bool MeshNode::nodeByPrefix(const uint8_t* prefix, size_t len, NodeRecord& out) const {
     if (len == 0 || len > PUB_KEY_SIZE) return false;
-    ContactInfo* c = const_cast<MeshNode*>(this)->lookupContactByPubKey(prefix, static_cast<int>(len));  // not const upstream
-    if (!c || c->type == ADV_TYPE_NONE) return false;
+    ContactInfo* c = const_cast<MeshNode*>(this)->listed(prefix, len);  // upstream's lookups aren't const
+    if (!c) return false;
     out = recordOf(*c);
     return true;
 }
@@ -549,6 +791,23 @@ Counters MeshNode::counters() const {
     c.sendsRefused = radio.refused;
     c.sent = radio.sent;
     return c;
+}
+
+Stats MeshNode::stats() const {
+    Stats s;
+    s.received = counters_.packets;
+    s.sent = radio.sent;
+    s.sentFlood = getNumSentFlood();
+    s.sentDirect = getNumSentDirect();
+    s.receivedFlood = getNumRecvFlood();
+    s.receivedDirect = getNumRecvDirect();
+    s.txAirMs = static_cast<uint32_t>(getTotalAirTime());
+    s.rxAirMs = static_cast<uint32_t>(getReceiveAirTime());
+    s.lastRssi = static_cast<int16_t>(radio.getLastRSSI());
+    s.lastSnr = radio.getLastSNR();
+    s.errors = _err_flags;
+    s.queued = static_cast<uint8_t>(pool.getOutboundTotal());
+    return s;
 }
 
 }  // namespace roro::mesh

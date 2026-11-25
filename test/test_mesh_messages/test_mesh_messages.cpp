@@ -1,5 +1,5 @@
 // Two MeshCore nodes talking (M5 step 4): channel messages, private ones with their ACKs and
-// retries (Q310, Q311). Each node's packets reach the other through a link the test controls.
+// retries (Q310, Q311). Each node's packets reach the other through a link the test controls (mesh_pair.h).
 #include <sodium.h>
 #include <unity.h>
 
@@ -7,90 +7,17 @@
 #include <string>
 #include <vector>
 
+#include "../mesh_pair.h"
 #include "mesh_channels.h"
 #include "mesh_node.h"
 
 using namespace roro::mesh;
+using namespace pair_test;
 
 void setUp() {}
 void tearDown() {}
 
 namespace {
-
-PublicKey keyOf(const ::mesh::Identity& id) { return PublicKey::fromBytes(id.pub_key); }
-
-struct LinkHost : Host {
-    uint32_t ms = 1000, now = 1794320000;
-    std::vector<std::vector<uint8_t>> out;  // sent, not yet carried
-    uint32_t sentCount = 0;
-    uint32_t millis() override { return ms; }
-    uint32_t utc() override { return now; }
-    void random(uint8_t* o, size_t n) override { randombytes_buf(o, n); }
-    bool send(const uint8_t* d, size_t n) override {
-        out.emplace_back(d, d + n);
-        ++sentCount;
-        return true;
-    }
-    uint32_t airtimeFor(size_t len) override { return 50 + static_cast<uint32_t>(len); }
-};
-
-struct Recorder : Listener {
-    std::vector<NodeRecord> nodes;
-    std::vector<ChannelMessage> channel;
-    std::vector<DirectMessage> direct;
-    std::vector<SendUpdate> updates;
-    void onNode(const NodeRecord& n, bool) override { nodes.push_back(n); }
-    void onChannelMessage(const ChannelMessage& m) override { channel.push_back(m); }
-    void onDirectMessage(const DirectMessage& m) override { direct.push_back(m); }
-    void onSendUpdate(const SendUpdate& u) override { updates.push_back(u); }
-    std::vector<LoginResult> logins;
-    void onLogin(const LoginResult& r) override { logins.push_back(r); }
-    std::vector<std::vector<uint8_t>> paths;
-    void onPathUpdated(const PublicKey& key) override { paths.emplace_back(key.data(), key.data() + PublicKey::kSize); }
-    bool last(uint32_t id, SendState s) const {
-        for (auto it = updates.rbegin(); it != updates.rend(); ++it)
-            if (it->id == id) return it->state == s;
-        return false;
-    }
-};
-
-struct SodiumRng : ::mesh::RNG {
-    void random(uint8_t* d, size_t n) override { randombytes_buf(d, n); }
-};
-
-struct Side {
-    LinkHost host;
-    Recorder events;
-    MeshNode node{host, events};
-    ::mesh::LocalIdentity id;
-    explicit Side(SodiumRng& rng) : id(&rng) { node.begin(&id); }
-};
-
-struct Pair {
-    SodiumRng rng;
-    Side a{rng}, b{rng};
-    bool carryAtoB = true, carryBtoA = true;
-    // Time goes by, 100 ms a pass, packets crossing the link as they are sent.
-    void run(int passes = 30) {
-        for (int i = 0; i < passes; ++i) {
-            a.host.ms += 100;
-            b.host.ms += 100;
-            a.node.loop();
-            b.node.loop();
-            for (auto& p : a.host.out)
-                if (carryAtoB) b.node.receive(p.data(), p.size(), -60, 10);
-            for (auto& p : b.host.out)
-                if (carryBtoA) a.node.receive(p.data(), p.size(), -60, 10);
-            a.host.out.clear();
-            b.host.out.clear();
-        }
-    }
-    void meet() {  // each hears the other's advert
-        a.node.advertise(false, "Alice");
-        b.node.advertise(false, "Bob");
-        run(10);
-    }
-};
 
 // The room client's handlers, reached as upstream's dispatch would (M6, Q339).
 struct RoomProbe : MeshNode {

@@ -49,7 +49,38 @@ struct DirectMessage {
     // A room's post (M6, Q339): `node` is the room, `author` the first 4 bytes of who wrote it.
     bool roomPost = false;
     uint8_t author[4] = {};
+    // Upstream's txt_type (M7): 0 a message; 1 CLI data, a node's reply to a command; 3 a command from a
+    // node not allowed to run one here (Q428). 1 and 3 come by Listener::onCliMessage, never as messages.
+    uint8_t txtType = 0;
     std::string text;
+};
+
+// A request or a remote command handed to the radio (M7, Q426, Q427, Q434): what the companion's SENT says.
+struct Sent {
+    bool flood = false;  // no route known: by flood
+    uint32_t timeoutMs = 0;  // how long one packet's answer may take
+    uint32_t tag = 0;  // a request's, which its answer starts with; 0 for a command (nothing comes back for it)
+};
+
+// What an answer to this device answered (Q426, Q434): the request whose tag it carries, or none it has
+// waiting (v1.18.0 hands those to the app too).
+enum class ResponseKind : uint8_t { Telemetry, Binary, Anon, Unmatched };
+
+// The kinds of telemetry a node may be given (Q424), upstream's TELEM_PERM_* bits.
+constexpr uint8_t kTelemetryBase = 0x01;  // the battery's voltage and the chip's temperature
+constexpr uint8_t kTelemetryLocation = 0x02;  // the position, while there is a fix
+
+// What the mesh counts for the companion's statistics (M7, Q436). The battery, the uptime, the noise floor
+// and bad packets are the device's: the node never sees them.
+struct Stats {
+    uint32_t received = 0;  // packets handed to the node
+    uint32_t sent = 0;  // packets handed to the radio
+    uint32_t sentFlood = 0, sentDirect = 0, receivedFlood = 0, receivedDirect = 0;  // upstream's counts
+    uint32_t txAirMs = 0, rxAirMs = 0;  // airtime, by upstream's estimate of each packet's
+    int16_t lastRssi = 0;  // the last packet handed to the node
+    float lastSnr = 0;
+    uint16_t errors = 0;  // upstream's ERR_EVENT_* flags
+    uint8_t queued = 0;  // packets waiting to go out
 };
 
 // The answer to a login (M6, Q339): a room server let this device in, or not.
@@ -84,6 +115,54 @@ class Listener {
     virtual bool keepsPassword(const PublicKey& key) {
         (void)key;
         return false;
+    }
+
+    // M7: serving other nodes, and the companion's requests to them. Each does nothing by default.
+    // A CLI reply from a node (txtType 1), or a command from one not allowed to run it (txtType 3, Q428).
+    virtual void onCliMessage(const DirectMessage& message) { (void)message; }
+    // A command from a node allowed kPermCli, past the replay check (Q428, Q429): the reply, sent back
+    // after 600 ms as upstream does; "" sends nothing. Cut to MeshNode::kMaxCliReply bytes.
+    virtual std::string onCliCommand(const NodeRecord& node, const std::string& text) {
+        (void)node;
+        (void)text;
+        return "";
+    }
+    // A node asks for telemetry and may have `kinds` (kTelemetry* bits, base always among them, Q424):
+    // the CayenneLPP bytes written to `out`, at most `max`; 0 sends no answer.
+    virtual size_t onTelemetryRequest(const NodeRecord& node, uint8_t kinds, uint8_t* out, size_t max) {
+        (void)node;
+        (void)kinds;
+        (void)out;
+        (void)max;
+        return 0;
+    }
+    // An answer from a node (Q426, Q434): the bytes after the tag, or for Unmatched the whole answer, tag
+    // included (`tag` is then its first 4 bytes, 0 if it is shorter). Zeros may follow, up to the
+    // cipher's 16-byte block, as upstream hands them to its app.
+    virtual void onResponse(const PublicKey& node, uint32_t tag, ResponseKind kind, const uint8_t* data, size_t len) {
+        (void)node;
+        (void)tag;
+        (void)kind;
+        (void)data;
+        (void)len;
+    }
+    // Channel data heard on a channel the device follows (Q433): `pathLen` upstream's encoded path length
+    // if it came by flood, 0xFF if it came direct.
+    virtual void onChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
+                               size_t len) {
+        (void)channel;
+        (void)snr;
+        (void)pathLen;
+        (void)dataType;
+        (void)data;
+        (void)len;
+    }
+    // Control data from a neighbour (zero hop, bit 7 of its first byte set, Q435): node discovery's answers.
+    virtual void onControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+        (void)snr;
+        (void)rssi;
+        (void)payload;
+        (void)len;
     }
 };
 
@@ -198,20 +277,22 @@ struct Parts {
 }  // namespace detail
 
 // What this device decided about a Node, as against what its advert said: kept on the list when it's
-// full (Q336), and a room's "since" (Q342). Both ride on its line in nodes.log (mergeNodeLines), so
-// a record made from an advert alone must not carry them away. One rule brings two records of a Node
-// together: "since" only grows, the larger kept; the favourite is the known one's, unless it was chosen
-// on purpose since (setFavourite).
+// full (Q336), a room's "since" (Q342), and what it may ask of this device (M7, Q422). They ride on its
+// line in nodes.log (mergeNodeLines), so a record made from an advert alone must not carry them away.
+// One rule brings two records of a Node together: "since" only grows, the larger kept; the favourite and
+// the permissions are the known ones, unless chosen on purpose since (setFavourite, setPermissions).
 struct OwnMarks {
     bool favourite = false;
     uint32_t since = 0;
+    uint8_t permissions = 0;
 };
-OwnMarks mergeOwnMarks(OwnMarks now, OwnMarks known, bool favouriteChosen);
+OwnMarks mergeOwnMarks(OwnMarks now, OwnMarks known, bool favouriteChosen, bool permissionsChosen = false);
 
 // A MeshCore chat node that only listens (M4): upstream's BaseChatMesh, given packets the Radio
 // Service received on the mesh's settings. It checks adverts' signatures and drops replays, keeps
 // the nodes it hears (MAX_CONTACTS, the least recently heard dropped first, Q297, Q313), and reads the
-// channels it follows (Q298). It transmits only through Host::send, which says when it may (M5).
+// channels it follows (Q298). It transmits only through Host::send, which says when it may (M5). It
+// answers the nodes its owner allows, and asks other nodes for the companion app (M7).
 class MeshNode : private detail::Parts, public BaseChatMesh {
    public:
     MeshNode(Host& host, Listener& listener);
@@ -273,8 +354,36 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     bool forgetRoute(const PublicKey& key);  // the next message to it floods
     // Kept on the list when it's full, or not (Q336): a node event follows, so it is saved. False: not a node.
     bool setFavourite(const PublicKey& key, bool on);
+    // What the node may ask of this device (M7, Q422): the kPermissions bits of `permissions`, the
+    // favourite left as it is. A node event follows, so it is saved. False: not a node in the list.
+    bool setPermissions(const PublicKey& key, uint8_t permissions);
     std::vector<NodeRecord> nodes() const;  // most recently heard first
     Counters counters() const;
+    Stats stats() const;  // M7, Q436
+
+    // Serving others, and the companion's requests to them (M7). Each goes out through Host::send, as
+    // every packet does; false when it can't go, with why.
+    static constexpr size_t kMaxCliReply = 162;  // what one packet carries after its 5-byte header
+    static constexpr size_t kMaxRequest = 163;  // a request's bytes after its tag, in one packet
+    static constexpr size_t kMaxAnonRequest = 132;  // the same, beside the sender's key
+    static constexpr size_t kMaxChannelData = MAX_GROUP_DATA_LENGTH;  // 165
+    static constexpr size_t kMaxTelemetry = 64;  // what the device gives (19 bytes), with room by any path
+    // A remote command to a node in the list (Q427): txtType 3 a CLI command, 1 CLI data (what a
+    // repeater takes). Stamped with this device's clock, as upstream does; no ACK is expected.
+    bool sendCli(const PublicKey& key, uint8_t txtType, const std::string& text, Sent& out, std::string* why = nullptr);
+    // Requests to a node in the list (Q426): its telemetry, everything it may give; or the bytes of any
+    // request (a repeater's status, neighbours, owner). The answer comes by Listener::onResponse.
+    bool requestTelemetry(const PublicKey& key, Sent& out, std::string* why = nullptr);
+    bool binaryRequest(const PublicKey& key, const uint8_t* data, size_t len, Sent& out, std::string* why = nullptr);
+    // An anonymous request (Q434), to a node in the list or not: one not in it is kept in one of upstream's
+    // 8 transient slots (the oldest taken again), never on the list or the card, and asked zero hop.
+    bool anonRequest(const PublicKey& key, const uint8_t* data, size_t len, Sent& out, std::string* why = nullptr);
+    // Data on a channel of the list (Q433): by flood (pathLen 0xFF) or direct by `path` (upstream's
+    // encoded pathLen: its bytes are read from `path`). dataType 0 is reserved.
+    bool sendChannelData(uint8_t channel, uint8_t pathLen, const uint8_t* path, uint16_t dataType, const uint8_t* data,
+                         size_t len, std::string* why = nullptr);
+    // Control data to the neighbours, zero hop (Q435): bit 7 of its first byte set, as upstream's discovery.
+    bool sendControl(const uint8_t* payload, size_t len, std::string* why = nullptr);
 
    protected:
     // Mesh and BaseChatMesh
@@ -290,21 +399,28 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
     ContactInfo* processAck(const uint8_t* data) override;
     void onContactPathUpdated(const ContactInfo& contact) override {
-        listener_.onPathUpdated(PublicKey::fromBytes(contact.id.pub_key));
+        if (contact.type != ADV_TYPE_NONE)  // a transient slot's isn't a node's (Q434)
+            listener_.onPathUpdated(PublicKey::fromBytes(contact.id.pub_key));
     }
     void onMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) override;
-    void onCommandDataRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*) override {}
-    void onCLICommandRecv(const ContactInfo&, ::mesh::Packet*, uint32_t, const char*, char*) override {}
+    void onCommandDataRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) override;
+    void onCLICommandRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text,
+                          char* reply) override;
     void onSignedMessageRecv(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const uint8_t* author,
                              const char* text) override;
     uint32_t calcFloodTimeoutMillisFor(uint32_t airtime) const override { return 500 + 16 * airtime; }
     uint32_t calcDirectTimeoutMillisFor(uint32_t airtime, uint8_t hops) const override {
         return 500 + (6 * airtime + 250) * (hops + 1);
     }
-    void onSendTimeout() override;
+    // Upstream's one timer, which its CLI send sets too: a private message keeps its own (dmDeadline_).
+    void onSendTimeout() override {}
     void onChannelMessageRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint32_t timestamp,
                               const char* text) override;
-    uint8_t onContactRequest(const ContactInfo&, uint32_t, const uint8_t*, uint8_t, uint8_t*) override { return 0; }
+    void onChannelDataRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint16_t dataType,
+                           const uint8_t* data, size_t len) override;
+    void onControlDataRecv(::mesh::Packet* pkt) override;
+    uint8_t onContactRequest(const ContactInfo& from, uint32_t timestamp, const uint8_t* data, uint8_t len,
+                             uint8_t* reply) override;
     void onContactResponse(const ContactInfo& from, const uint8_t* data, uint8_t len) override;
 
    private:
@@ -318,13 +434,20 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
         std::vector<uint8_t> advertPath;  // its bytes; empty until an advert is heard (not restored from the card)
         bool advertHeard = false;
         bool favouriteChosen = false;  // setFavourite since the start: the card's mark gives way to it
+        bool permissionsChosen = false;  // setPermissions, the same
     };
     Heard* heardOf(const uint8_t* key);
     NodeRecord recordOf(const ContactInfo& c) const;
+    // A node in the list, never a transient slot (upstream looks there first): by its key, or `len` bytes of it.
+    ContactInfo* listed(const uint8_t* key, size_t len = PUB_KEY_SIZE);
+    DirectMessage messageOf(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) const;
+    bool sent(int result, uint32_t tag, uint32_t timeout, Sent& out, std::string* why);
+    bool request(const PublicKey& key, ResponseKind kind, const uint8_t* data, size_t len, Sent& out, std::string* why);
+    void expect(uint32_t tag, ResponseKind kind);
 
-    // Private messages waiting or in flight, the front one in flight. Upstream has one timer, which
-    // it clears after calling processAck() and onSendTimeout(): those only note what happened, and
-    // loop() sends the next attempt or message afterwards.
+    // Private messages waiting or in flight, the front one in flight. processAck() only notes that its
+    // ACK came, and loop() sends the next attempt or message afterwards. The time an ACK may take is
+    // kept here (dmDeadline_): upstream's one timer is set again by every CLI send.
     struct PendingDm {
         uint32_t id;
         PublicKey key;
@@ -335,8 +458,22 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void pumpDirect();
     void finishFront(SendState state);
     std::deque<PendingDm> dms_;
-    bool inFlight_ = false, acked_ = false, timedOut_ = false;
+    bool inFlight_ = false, acked_ = false;
     uint32_t expectedAck_ = 0;
+    unsigned long dmDeadline_ = 0;  // when the front message's ACK is late
+    // Requests waiting for their answers, by tag (M7): the oldest forgotten past 8; one answered later
+    // comes as Unmatched, as upstream's, which waits for one at a time.
+    struct PendingRequest {
+        uint32_t tag;
+        ResponseKind kind;
+    };
+    std::deque<PendingRequest> requests_;
+    // The last command run for each node allowed them, since the start (Q429): only a newer one runs.
+    struct LastCommand {
+        PublicKey key;
+        uint32_t timestamp;
+    };
+    std::vector<LastCommand> lastCommands_;
     // The last channel messages sent, by packet hash: a repeater's copy of one says it was relayed.
     struct OwnPost {
         uint32_t id;
