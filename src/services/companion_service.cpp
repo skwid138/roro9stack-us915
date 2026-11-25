@@ -546,6 +546,17 @@ Err CompanionService::statistics(companion::Statistics& s) {
 }
 
 // The owner's console on the device (Q431): the read-only set and the owner's few changes; logged.
+// As the console's `set name` (Q443): Settings' rules, out in the next advert.
+Err CompanionService::setName(const std::string& name) {
+    std::string why = mesh_.answers().setMeshName(name);
+    if (!why.empty()) {
+        console.printf("bluetooth: the phone's name refused: %s\n", why.c_str());
+        return Err::IllegalArg;
+    }
+    console.println("bluetooth: the mesh name from the phone");
+    return Err::None;
+}
+
 Err CompanionService::runCli(const std::string& command, std::string& reply) {
     companion::CliReply r = mesh_.runCli(command, companion::CliCaller::Owner);
     console.printf("bluetooth: CLI from the phone: %s -> %s\n", command.c_str(), firstPart(r.text).c_str());

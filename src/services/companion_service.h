@@ -94,6 +94,7 @@ class CompanionService : public Service, private companion::Device, private comp
                                    const uint8_t* data, size_t len) override;
     companion::Err sendControl(const uint8_t* payload, size_t len) override;
     companion::Err statistics(companion::Statistics& out) override;
+    companion::Err setName(const std::string& name) override;
     companion::Err runCli(const std::string& command, std::string& reply) override;
     companion::FloodScope defaultScope() override;
     companion::Err setDefaultScope(const companion::FloodScope& scope) override;

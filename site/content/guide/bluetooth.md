@@ -27,7 +27,7 @@ Bluetooth is **off** by default. Checked with MeshCore app v1.51.1.
 
 The PIN is new each time; there is no fixed one. Once paired, the phone **reconnects by itself**, after a restart of either side too, with no PIN. One phone is paired at a time: pairing another forgets the first.
 
-The app's **Configure your device** wizard fails at some steps (the device keeps its name, position and radio to its own Settings, see below): skip it.
+The app's **Configure your device** wizard fails at some steps (the device keeps its position and radio to its own Settings, see below): skip it.
 
 **Forget the phone** on the same Settings page makes it ask for a PIN again. Forget the device on the phone too (Android: Settings → Connected devices → the gear beside it → Forget), or the phone will try the old pairing and fail.
 
@@ -49,7 +49,7 @@ The app's **Configure your device** wizard fails at some steps (the device keeps
 | **Device console** | Commands run on the device itself: see below |
 | **Statistics** | The device's radio and packet counts since the start |
 
-What it **can't** do: change the device's position or radio settings (Settings owns them), or reach its key, which leaves the device by USB only. Its name changes only through the device console's `set name`. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
+What it **can't** do: change the device's position or radio settings (Settings owns them), or reach its key, which leaves the device by USB only. It can change the device's **Name** (1 to 31 bytes from the app), as Settings would: it goes out in the next advert. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
 
 **Messages wait for the phone:** while it is away, the device keeps the last **16** messages it receives for it, and the app gets them when it connects again. A private message sent to the device while the phone is away is still marked delivered at once: the device received it.
 
