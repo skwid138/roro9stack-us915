@@ -996,6 +996,114 @@ void test_node_lines_merge_rule() {
     TEST_ASSERT_EQUAL_UINT32(1794320000, m.syncSince);
 }
 
+// A node's permissions (M7, Q422) ride on its line beside the favourite: a letter each, so a line
+// without any is as before, and an older firmware refuses a line with some rather than misreading it.
+void test_permissions_on_the_line() {
+    NodeRecord n;
+    for (int i = 0; i < 32; ++i) n.key.bytes[i] = static_cast<uint8_t>(i * 5);
+    n.name = "Hill";
+    n.type = ADV_TYPE_CHAT;
+    n.hasLocation = true;
+    n.favourite = true;
+    n.permissions = kPermTelemetry | kPermCli;
+    std::string line = formatNodeLine(n);
+    TEST_ASSERT_TRUE(line.find("\tLFtc\t") != std::string::npos);
+    NodeRecord back;
+    TEST_ASSERT_TRUE(parseNodeLine(line, back));
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermCli, back.permissions);
+    TEST_ASSERT_TRUE(back.favourite);
+    TEST_ASSERT_TRUE(back.hasLocation);
+    TEST_ASSERT_EQUAL_STRING("Hill", back.name.c_str());
+
+    n.favourite = n.hasLocation = false;
+    n.permissions = kPermissions;
+    line = formatNodeLine(n);
+    TEST_ASSERT_TRUE(line.find("\t-tlec\t") != std::string::npos);
+    TEST_ASSERT_TRUE(parseNodeLine(line, back));
+    TEST_ASSERT_EQUAL_HEX8(kPermissions, back.permissions);
+    TEST_ASSERT_FALSE(back.favourite);
+
+    n.permissions = 0;  // none: the line as before M7, which older firmware reads
+    line = formatNodeLine(n);
+    TEST_ASSERT_TRUE(line.find("\t-\t") != std::string::npos);
+    back.permissions = 0xFF;
+    TEST_ASSERT_TRUE(parseNodeLine(line, back));
+    TEST_ASSERT_EQUAL_HEX8(0, back.permissions);
+
+    for (const char* odd : {"\t-ct\t", "\t-tt\t", "\t-x\t", "\tL-\t", "\tFt\t"}) {
+        std::string bad = line;
+        bad.replace(bad.find("\t-\t"), 3, odd);
+        TEST_ASSERT_FALSE_MESSAGE(parseNodeLine(bad, back), odd);
+    }
+
+    // Two lines of a node: the newer advert's line carries its permissions, as its favourite.
+    NodeRecord kept = n;
+    kept.advertTimestamp = 5000;
+    kept.permissions = kPermCli;
+    NodeRecord later = kept;
+    later.advertTimestamp = 6000;
+    later.permissions = kPermTelemetry;
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry, mergeNodeLines(kept, later).permissions);
+    later.advertTimestamp = 4000;
+    TEST_ASSERT_EQUAL_HEX8(kPermCli, mergeNodeLines(kept, later).permissions);
+}
+
+void test_permissions_set_and_restored() {  // Q422
+    Fixture f;
+    ::mesh::LocalIdentity alice(&f.rng), bob(&f.rng), carol(&f.rng);
+    f.hear(advert(alice, 6000, "Alice"));
+    size_t before = f.events.nodes.size();
+    TEST_ASSERT_TRUE(f.node.setPermissions(keyOf(alice), kPermTelemetry | kPermCli));
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());  // an event, so the service saves it
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermCli, f.events.nodes.back().first.permissions);
+    TEST_ASSERT_FALSE(f.events.nodes.back().first.favourite);
+    TEST_ASSERT_TRUE(f.node.setFavourite(keyOf(alice), true));  // each mark apart
+    NodeRecord back;
+    TEST_ASSERT_TRUE(f.node.node(keyOf(alice), back));
+    TEST_ASSERT_TRUE(back.favourite);
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermCli, back.permissions);
+    TEST_ASSERT_TRUE(f.node.setPermissions(keyOf(alice), 0xFF));  // the favourite and unknown bits aren't taken
+    TEST_ASSERT_TRUE(f.node.node(keyOf(alice), back));
+    TEST_ASSERT_TRUE(back.favourite);
+    TEST_ASSERT_EQUAL_HEX8(kPermissions, back.permissions);
+    TEST_ASSERT_EQUAL_HEX8(kPermissions, f.node.nodes()[0].permissions);
+    PublicKey stranger{{}};
+    TEST_ASSERT_FALSE(f.node.setPermissions(stranger, kPermCli));
+
+    OwnMarks m = mergeOwnMarks({false, 0, 0}, {false, 0, kPermCli}, false, false);
+    TEST_ASSERT_EQUAL_HEX8(kPermCli, m.permissions);  // the card's, unless chosen since
+    m = mergeOwnMarks({false, 0, 0}, {false, 0, kPermCli}, false, true);
+    TEST_ASSERT_EQUAL_HEX8(0, m.permissions);
+
+    // Heard before the card was read: the card's permissions reach it, unless chosen since the start.
+    f.hear(advert(bob, 6000, "Bob"));
+    f.hear(advert(carol, 6000, "Carol"));
+    TEST_ASSERT_TRUE(f.node.setPermissions(keyOf(bob), kPermCli));
+    before = f.events.nodes.size();
+    NodeRecord card;
+    card.key = keyOf(carol);
+    card.name = "Carol";
+    card.type = ADV_TYPE_CHAT;
+    card.permissions = kPermTelemetry | kPermLocation;
+    f.node.restore(card);
+    TEST_ASSERT_TRUE(f.node.node(keyOf(carol), back));
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermLocation, back.permissions);
+    TEST_ASSERT_EQUAL_size_t(before + 1, f.events.nodes.size());
+    card.key = keyOf(bob);
+    card.name = "Bob";
+    f.node.restore(card);
+    TEST_ASSERT_TRUE(f.node.node(keyOf(bob), back));
+    TEST_ASSERT_EQUAL_HEX8(kPermCli, back.permissions);
+
+    Fixture g;  // from the card at start
+    card.key = keyOf(alice);
+    card.name = "Alice";
+    g.node.restore(card);
+    TEST_ASSERT_TRUE(g.node.node(keyOf(alice), back));
+    TEST_ASSERT_EQUAL_HEX8(kPermTelemetry | kPermLocation, back.permissions);
+    TEST_ASSERT_TRUE(g.events.nodes.empty());
+}
+
 // A room the card knows but that didn't make the 24 Nodes given to the table at start: its "since" is
 // handed over apart, and its next advert brings it back, so the next login doesn't fetch every post.
 void test_a_room_left_off_at_start_keeps_its_since() {
@@ -1241,6 +1349,8 @@ int main() {
     RUN_TEST(test_a_room_pushed_off_the_table_keeps_its_since);
     RUN_TEST(test_kept_since_keeps_the_rooms_with_a_password);
     RUN_TEST(test_node_lines_merge_rule);
+    RUN_TEST(test_permissions_on_the_line);
+    RUN_TEST(test_permissions_set_and_restored);
     RUN_TEST(test_a_room_left_off_at_start_keeps_its_since);
     RUN_TEST(test_a_room_heard_before_the_card_gets_its_kept_since);
     RUN_TEST(test_history_follows_the_channel_list);

@@ -12,6 +12,14 @@ namespace roro::mesh {
 
 using meshcore::PublicKey;
 
+// What a node may ask of this device (M7, Q422): upstream's contact flags beside the favourite (0x01),
+// set from the owner's phone and never sent on air.
+constexpr uint8_t kPermTelemetry = 0x02;  // the battery and the chip's temperature
+constexpr uint8_t kPermLocation = 0x04;  // the position too, with kPermTelemetry
+constexpr uint8_t kPermEnvironment = 0x08;  // kept as given: the device has no environment sensor (Q423)
+constexpr uint8_t kPermCli = 0x10;  // remote commands
+constexpr uint8_t kPermissions = kPermTelemetry | kPermLocation | kPermEnvironment | kPermCli;
+
 // A node, as the device knows it from its last verified advert (M4, Q296).
 struct NodeRecord {
     PublicKey key;
@@ -26,6 +34,7 @@ struct NodeRecord {
     uint8_t hops = 0;  // repeaters it came through
     bool favourite = false;  // kept on the list when it's full (upstream's contact flag; the app sets it, Q336)
     uint32_t syncSince = 0;  // a room's: the time of its last post received, given at login (M6, Q342)
+    uint8_t permissions = 0;  // kPerm* bits: what it may ask of this device (M7, Q422)
 
     std::string keyHex() const;
     std::string shortKey() const;  // the first 4 bytes, as hex: what the console shows
@@ -64,7 +73,7 @@ std::string tidyText(const std::string& text);
 bool sameAsCard(const ChannelMessage& kept, const ChannelMessage& card);
 bool parseNodeLine(const std::string& line, NodeRecord& out);
 // Two lines of one node in nodes.log, `later` read after `kept`: the line of the newer advert wins (on a
-// tie the later line), with its favourite, as one cleared on purpose stays cleared; a room's "since" is
+// tie the later line), with its favourite and permissions, as one cleared on purpose stays cleared; a room's "since" is
 // the larger of the two, as a line written from an advert alone (the room overwritten, or not given to
 // the table at start) says 0 and must not carry it away (Q342).
 NodeRecord mergeNodeLines(const NodeRecord& kept, const NodeRecord& later);

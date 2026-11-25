@@ -73,12 +73,47 @@ const char* nodeTypeName(uint8_t type) {
 }
 
 // heardUtc  key  advertTimestamp  type  lat  lon  L|-[F]  rssi  snr  hops  since  name
-// F: a favourite (Q336). since: a room's last post (Q342); a line from before it has no such field.
+namespace {
+
+// A node's permissions in its line (M7, Q422), a letter each, in this order.
+struct PermissionLetter {
+    uint8_t bit;
+    char letter;
+};
+constexpr PermissionLetter kPermissionLetters[] = {
+    {kPermTelemetry, 't'}, {kPermLocation, 'l'}, {kPermEnvironment, 'e'}, {kPermCli, 'c'}};
+
+// "L" or "-", "F" for a favourite, then the permissions' letters; false if it isn't that.
+bool parseMarks(const std::string& s, NodeRecord& n) {
+    if (s.empty() || (s[0] != 'L' && s[0] != '-')) return false;
+    n.hasLocation = s[0] == 'L';
+    size_t i = 1;
+    n.favourite = i < s.size() && s[i] == 'F';
+    if (n.favourite) ++i;
+    n.permissions = 0;
+    for (const PermissionLetter& p : kPermissionLetters)
+        if (i < s.size() && s[i] == p.letter) {
+            n.permissions |= p.bit;
+            ++i;
+        }
+    return i == s.size();
+}
+
+}  // namespace
+
+// L|-[F][t][l][e][c]: F a favourite (Q336); t, l, e, c the permissions (M7, Q422). A line without
+// permissions is as before them; an older firmware refuses one with some, and keeps the node's
+// earlier line or waits for its next advert. since: a room's last post (Q342); a line from before it
+// has no such field.
 std::string formatNodeLine(const NodeRecord& n) {
+    std::string marks(1, n.hasLocation ? 'L' : '-');
+    if (n.favourite) marks += 'F';
+    for (const PermissionLetter& p : kPermissionLetters)
+        if (n.permissions & p.bit) marks += p.letter;
     char head[200];
-    std::snprintf(head, sizeof head, "%lu\t%s\t%lu\t%u\t%ld\t%ld\t%c%s\t%d\t%.1f\t%u\t", (unsigned long)n.heardUtc,
+    std::snprintf(head, sizeof head, "%lu\t%s\t%lu\t%u\t%ld\t%ld\t%s\t%d\t%.1f\t%u\t", (unsigned long)n.heardUtc,
                   n.keyHex().c_str(), (unsigned long)n.advertTimestamp, n.type, (long)n.lat, (long)n.lon,
-                  n.hasLocation ? 'L' : '-', n.favourite ? "F" : "", n.rssi, n.snr, n.hops);
+                  marks.c_str(), n.rssi, n.snr, n.hops);
     char since[16];
     std::snprintf(since, sizeof since, "%lu\t", (unsigned long)n.syncSince);
     return head + std::string(since) + tidyText(n.name);
@@ -92,9 +127,8 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
         if (!number(f[10], since)) return false;
         f.erase(f.begin() + 10);
     }
-    if (f.size() != 11 || f[6].empty() || f[6].size() > 2) return false;
-    if (f[6].size() == 2 && f[6][1] != 'F') return false;
     NodeRecord n;
+    if (f.size() != 11 || !parseMarks(f[6], n)) return false;
     if (!PublicKey::fromHex(f[1], n.key)) return false;
     long long v[7];
     const int at[7] = {0, 2, 3, 4, 5, 7, 9};
@@ -108,8 +142,6 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
     n.lon = static_cast<int32_t>(v[4]);
     n.rssi = static_cast<int16_t>(v[5]);
     n.hops = static_cast<uint8_t>(v[6]);
-    n.hasLocation = f[6][0] == 'L';
-    n.favourite = f[6].size() == 2;
     n.name = f[10];
     n.syncSince = static_cast<uint32_t>(since);
     out = n;
