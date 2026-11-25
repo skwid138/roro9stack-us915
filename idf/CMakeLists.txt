@@ -29,8 +29,9 @@ idf_build_set_property(COMPILE_DEFINITIONS "${definitions}" APPEND)
 # Only main and what it requires.
 set(COMPONENTS main)
 
-# Warnings aren't errors (but return-type, below): ESP-IDF starts with -Werror (made -Werror=all in
-# project() by CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS).
+# Warnings aren't errors in ESP-IDF and the libraries (but return-type, below), only in our own code
+# (below): ESP-IDF starts with -Werror for everything (made -Werror=all in project() by
+# CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS).
 idf_build_replace_option_from_property(COMPILE_OPTIONS "-Werror" "")
 
 project(roro9stack)
@@ -92,4 +93,16 @@ set_property(TARGET mbedtls PROPERTY SOURCES "${sources}")
 foreach(name main roro_lib RadioLib libssh wireguard m5stack__m5unified m5stack__m5gfx)
     idf_component_get_property(lib ${name} COMPONENT_LIB)
     target_compile_options(${lib} PRIVATE -Werror=return-type $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++23>)
+endforeach()
+# Our own code (main, roro_lib) has no warning, and a new one stops the build (review W9). -Werror alone
+# isn't enough: ESP-IDF's -Wno-error=unused-variable and the like hold whatever comes after, so those are
+# made errors by name. Sign comparison too, which ESP-IDF turns off for everything (-Wno-sign-compare):
+# ours comes after it. Upstream MeshCore, built inside roro_lib, is kept out of it
+# (components/roro_lib/CMakeLists.txt); the libraries built from source above keep their warnings as
+# warnings.
+foreach(name main roro_lib)
+    idf_component_get_property(lib ${name} COMPONENT_LIB)
+    target_compile_options(${lib} PRIVATE -Werror -Werror=unused-function -Werror=unused-variable
+                           -Werror=unused-but-set-variable -Werror=deprecated-declarations -Werror=extra
+                           -Wsign-compare)
 endforeach()

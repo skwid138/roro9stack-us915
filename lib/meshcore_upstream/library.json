@@ -3,6 +3,6 @@
   "version": "1.10.0+81dbae5",
   "description": "Upstream MeshCore's protocol core (MIT, github.com/meshcore-dev/MeshCore), vendored unchanged at a pinned commit (ADR 0011, M4 Q293-Q295). port/ stands in for the libraries upstream builds with: rweather/Crypto, orlp/ed25519 and densaugeo/base64, on our SHA-256 and AES-128 and on libsodium. See README.md and PATCHES.md.",
   "build": {
-    "flags": ["-I port"]
+    "flags": ["-I port", "-w"]
   }
 }
