@@ -721,3 +721,599 @@ Upstream's behaviour above is what the app was written against. Ours keeps the f
 | HAS_CONNECTION, LOGOUT: upstream's keep-alive connections | Whether the room let us in since the mesh started; logging out forgets that here only | Upstream's companion no longer sends keep-alives; the room keeps its own list. |
 | A contacts list survives a disconnect | It ends with the connection | The next connection asks again. |
 | PUSH_CODE_LOG_RX_DATA for every packet heard | Not sent | Outside Q324. |
+
+---
+
+## CLI and telemetry (for M7)
+
+What upstream's companion firmware does, at the same pin, for the contact permission flags, remote commands (CLI) and telemetry: both as the node the app drives, and as the node another contact addresses. Nothing here is implemented by ours yet (section 8: our ADD_UPDATE_CONTACT takes only bit 0, SEND_TXT_MSG only `txt_type` 0, SELF_INFO byte 46 is 0).
+
+Further abbreviations, all at the pin unless stated:
+
+| Short | Path |
+|---|---|
+| `CRP.cpp` | `src/helpers/CommonRadioPrefs.cpp` |
+| `SensorManager.h`, `ESP32Board.h`, `TxtDataHelpers.h` | `src/helpers/…` |
+| `EnvSM.cpp` | `src/helpers/sensors/EnvironmentSensorManager.cpp` |
+| `Mesh.cpp`, `Utils.cpp` | `src/…` (identical in lib/meshcore_upstream) |
+| `repeater/MyMesh.cpp` | `examples/simple_repeater/MyMesh.cpp` |
+| `LPP.h`, `LPP.cpp` | `src/CayenneLPP.{h,cpp}` of **electroniccats/CayenneLPP 1.6.1**, the version upstream pins (`library.json:11`, `platformio.ini:27`) |
+
+`BCM.cpp` line numbers are upstream's. Our vendored copy carries three dev-branch fixes (lib/meshcore_upstream/PATCHES.md), so its lines run about 5–7 later, and its CLI reply buffer is already 169 bytes.
+
+**On-air datagrams.** Every on-air payload below is the *plaintext* before encryption. `createDatagram` (`Mesh.cpp:488-510`) sends `dest_hash(1) ‖ src_hash(1) ‖ MAC(2) ‖ AES-128-ECB(plaintext zero-padded to 16)`, the MAC being HMAC-SHA256 over the ciphertext, truncated to 2 bytes (`Utils.cpp:127-145`). Payload types: `REQ 0x00`, `RESPONSE 0x01`, `TXT_MSG 0x02`, `PATH 0x08` (`Packet.h:19-27`). A receiver only gets as far as `onPeerDataRecv` (`BCM.cpp:222-339`) if the sender is in its contacts (the src hash and MAC must match a contact's shared secret). **A node that isn't a contact gets no CLI and no telemetry from it, whatever the flags.**
+
+### Contact flags: what each permission allows
+
+The flags are the **permissions this node gives that contact**: the flags stored on node N for contact X say what X may ask N for. They are local: never sent on air, only stored (`DataStore.cpp:271, 305`) and exchanged with the app in the contact record (byte 34, §3.3) and ADD_UPDATE_CONTACT (§3.4). The app sets them on the contacts of *its own* radio. Inferred: the app's per-contact "telemetry" and "remote admin" toggles write these bits.
+
+| Bit | Accessor (`ContactInfo.h:29-33`) | Allows X to… | Checked at |
+|---|---|---|---|
+| `0x01` | `isFav()` | Nothing on air. The contact is never evicted when the table is full and overwrite-oldest is on. | `BCM.cpp:93` (only use of the bit) |
+| `0x02` | `isTelemBaseAllowed()` | Get this node's base telemetry (battery voltage, MCU temperature), **when `telemetry_mode_base` = 1** | `MyMesh.cpp:643-649` |
+| `0x04` | `isTelemLocAllowed()` | Get this node's location in the telemetry, when `telemetry_mode_loc` = 1, and only with base allowed too | `MyMesh.cpp:651-655` |
+| `0x08` | `isTelemEnvAllowed()` | Get this node's environment sensors, when `telemetry_mode_env` = 1, and only with base allowed too | `MyMesh.cpp:657-661` |
+| `0x10` | `isRemoteCLIAllowed()` | Run CLI commands on this node (`txt_type` 3) | `MyMesh.cpp:541` |
+
+- The telemetry check doesn't call the accessors. It shifts: `cp = contact.flags >> 1` ("LSB used as 'favourite' bit"), so `0x02/0x04/0x08` become `TELEM_PERM_BASE 0x01 / LOCATION 0x02 / ENVIRONMENT 0x04` (`SensorManager.h:6-8`).
+- Bits 5–7 are unused and stored as given.
+
+### The app sends a CLI command to another node
+
+**Request**: `CMD_SEND_TXT_MSG` (§3.8) with `txt_type` 1 (CLI data) or 3 (CLI command) (`MyMesh.cpp:1132-1177`, CLI branch `1149-1152`). The same frame as for text. What differs:
+
+| | Plain (0) | CLI (1, 3) |
+|---|---|---|
+| Timestamp on air | The app's (`[3..6]`) | **The radio's** `getCurrentTimeUnique()` (strictly increasing, `MeshCore.h:119-125`); the app's is ignored, "to avoid tripping replay protection" (`MyMesh.cpp:1150`) |
+| Sent by | `sendMessage` | `sendCommandData` (`BCM.cpp:492-516`) |
+| Text limit | 160, or 158 if `attempt > 3` | 160, whatever `attempt` |
+| `attempt > 3` | `00 <attempt>` appended | Nothing appended (only `attempt & 3` is sent) |
+| SENT `[2..5]` | Expected ACK | **0**: no ACK is expected, nothing is added to the ACK table, no SEND_CONFIRMED ever comes |
+| SENT `[1]`, `[6..9]` | Flood flag, timeout | The same. The timeout is that of one packet; the reply is the app's to wait for. |
+
+Errors are as for text: unknown prefix `01 02`, `txt_type` 2 or ≥ 4 `01 01`, text > 160 or no packet `01 03`.
+
+**On air**: `TXT_MSG`, flood (scoped, see SET_FLOOD_SCOPE_KEY below) if the contact's `out_path_len` is `0xFF`, otherwise direct by its path. Plaintext:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 4 | Timestamp uint32 LE (the radio's clock) |
+| 4 | 1 | `(txt_type << 2) \| (attempt & 3)`: `0x04` for CLI data, `0x0C` for a CLI command, attempt 0 |
+| 5 | n | Command text, no NUL (the receiver NUL-terminates; the AES padding is zeros) |
+
+**What the addressed node does with it** depends on its firmware:
+- **A companion** (next subsection) runs only `txt_type` 3, and only for a contact with bit `0x10`. `txt_type` 1 is never run: it is queued to its owner's app as CLI data (`BCM.cpp:258-261`, `MyMesh.cpp:533-536`).
+- **A repeater, room server or sensor** takes 0, 1 and 3 alike from an **admin** client (logged in with the admin password, `repeater/MyMesh.cpp:702`). It rejects a timestamp older than the client's last (`:709`). A timestamp equal to the last is a retry, answered with nothing (`:710, 735-736`). A `txt_type` 0 command is ACKed, the legacy form (`:717-730`). Inferred: the app sends repeater commands as `txt_type` 1, and 3 to a companion. The app's source isn't in this repo.
+
+**The reply on air** (`BCM.cpp:271-288`; repeater `repeater/MyMesh.cpp:741-756`): `TXT_MSG`, after `CLI_REPLY_DELAY_MILLIS` = 600 ms (`BCM.cpp:12`). It goes direct if the replier has a path to the sender, flood otherwise. **It never goes by PATH return**, so a CLI exchange teaches neither side a path. Plaintext: `<timestamp:4 LE> 04 <reply text>`.
+- Flags `0x04` = `TXT_TYPE_CLI_DATA << 2`, attempt 0.
+- The timestamp is the replier's `getCurrentTimeUnique()`, plus 1 if it equals the command's ("the two timestamps need to be different, in the CLI view").
+- No ACK is asked for or sent.
+- An empty reply sends nothing.
+
+**Handed to the app**: at the requester, a `txt_type` 1 message goes to `onCommandDataRecv`, which queues it like a text (`MyMesh.cpp:533-536`). That is `RESP_CODE_CONTACT_MSG_RECV_V3` (§3.7) with **`txt_type` = 1** at `[11]` and the replier's timestamp, plus a `PUSH_CODE_MSG_WAITING` (`83`). No ACK is returned and `lastmod` isn't touched (a plain text sets it, `BCM.cpp:240`). Inferred: the app tells a reply from a message by `txt_type` 1, and matches it to the command by the sender, or by the `xx|` prefix (below).
+
+**Worked example**: the app runs `ver` on Alice (prefix `abcdef012345`), a companion with our node's bit `0x10`, known path:
+```
+app → radio   02 03 00 88 3f 15 69 ab cd ef 01 23 45 76 65 72          SEND_TXT_MSG, CLI command, "ver" (app ts ignored)
+radio → app   06 00 00 00 00 00 f4 0a 00 00                            SENT: direct, ack 0, timeout 2804 ms
+on air →      01 41 15 69 0c 76 65 72                                  TXT_MSG plaintext: radio ts 0x69154101, 3<<2|0
+on air ←      02 41 15 69 04 76 31 2e 31 38 2e 30 20 28 42 75 69 6c 64 3a 20 31 35 20 4f 63 74 20 32 30 32 36 29
+              (Alice's ts 0x69154102, CLI data, "v1.18.0 (Build: 15 Oct 2026)")
+radio → app   83
+app → radio   0a
+radio → app   10 1d 00 00 ab cd ef 01 23 45 ff 01 02 41 15 69 76 31 2e 31 38 2e 30 20 28 42 75 69 6c 64 3a
+              20 31 35 20 4f 63 74 20 32 30 32 36 29                   CONTACT_MSG_RECV_V3, direct, txt_type 1
+```
+If Alice lacked bit `0x10`, the last three lines would not happen. Alice's own app would get `10 <snr> 00 00 <our prefix 6> <path_len> 03 01 41 15 69 76 65 72`, our command as a `txt_type` 3 message.
+
+**CMD_RUN_CLI_COMMAND (0x42, v14+) → RESP_CODE_CLI_REPLY (0x1D)** (`MyMesh.cpp:1118-1131`). This runs a command **on the app's own radio**, nothing on air.
+- Guard `len >= 3` (at least 2 text bytes; shorter is `01 01`). Request: `42 <command text, raw>`.
+- It calls the same `handleCommand` with `sender_timestamp` 0. Unknown commands reply `"Unknown command"`.
+- Reply: `1D <reply text>`, no NUL. Example: `42 76 65 72` → `1d 76 31 2e 31 38 2e 30 20 28 42 75 69 6c 64 3a 20 31 35 20 4f 63 74 20 32 30 32 36 29`.
+- Inferred: the app gates it on `FIRMWARE_VER_CODE >= 14`, so ours, at 10, won't be sent it.
+
+### A contact sends this node a CLI command
+
+Dispatch (`BCM.cpp:231-289`): `flags = data[4] >> 2`.
+
+| `txt_type` | Sender's bit `0x10` | What happens | ACK |
+|---|---|---|---|
+| 1 CLI data | any | Queued to the app: `CONTACT_MSG_RECV_V3` with `txt_type` 1 + `83` (`MyMesh.cpp:533-536`). Never run. | none |
+| 3 CLI command | set | `handleCommand(text, sender_timestamp, reply)` (`MyMesh.cpp:538-545`). `false` means `"Unknown command"` is appended. The reply is sent as above. **Nothing reaches the app**: the exchange is invisible to the owner. | none |
+| 3 CLI command | clear | Queued to the app as a `txt_type` 3 message, `83` pushed. `reply` stays empty, so nothing is sent back (`MyMesh.cpp:546`, `BCM.cpp:271-272`). The sender's app waits in vain. | none |
+
+Other points:
+- The companion has **no replay or retry check** of its own. `sender_timestamp` is passed in but nothing at this commit uses it. Only the mesh's seen-packet table drops an identical retransmission. Contrast the repeater's `last_timestamp` (above).
+- `markConnectionActive(from)` is called in both cases (keep-alive bookkeeping only).
+- The same `handleCommand` serves three callers: a remote command (`MyMesh.cpp:542`), `CMD_RUN_CLI_COMMAND` (`:1125`), and the USB serial "rescue" console (`:2239`). Whatever a handheld lets one of them do, the others can do too, unless the code tells them apart.
+
+**`handleCommand` parsing** (`MyMesh.cpp:2079-2211`):
+1. Leading spaces are skipped.
+2. **Prefix**: if `strlen > 4` and `command[2] == '|'`, the first 3 bytes (`xx|`) are copied to the start of the reply and stripped from the command. So `a1|ver` → `a1|v1.18.0 (Build: 15 Oct 2026)`, and an unknown `a1|foo` → `a1|Unknown command`.
+3. The radio settings are tried first (`CRP.cpp:31-232`); if one is changed, prefs are saved.
+4. Then the board's hook (`MeshCore.h:88`, default `false`). Some boards add commands: Heltec V4 `get/set radio.fem.rxgain`, others in `variants/*/…Board.h` (StationG3, TBeam1W, T096, HeltecTrackerV2, WioTrackerL1).
+5. Then the companion's own commands.
+
+Matching is exact (`strcmp`) for `get …` and by prefix (`memcmp`) for `set … `, except `get tx`, which also matches `get tx <anything>`.
+
+**Commands a companion answers at this commit** (ESP32 BLE build, no `ENABLE_WIFI_INTERFACE`). Replies are the exact strings; `%s`/`%d` are values.
+
+| Command | Reply | Effect |
+|---|---|---|
+| `reboot` | none (doesn't return) | `board.reboot()` |
+| `poweroff`, `shutdown` | none | `board.powerOff()` (ESP32: deep sleep) |
+| `set name <name>` | `OK` / `Error, bad chars` | `node_name` (31 bytes), saved; the BLE name follows at the next boot |
+| `get name` | `> <name>` | |
+| `set pin <n>` | `> pin is now %06d` | `ble_pin = atoi(n)`, saved, **no range check** (CMD_SET_DEVICE_PIN has one) |
+| `board` | Manufacturer name | |
+| `ver` | `v1.18.0 (Build: 15 Oct 2026)` | |
+| `get tz.offset` | `> %d` | |
+| `set tz.offset <h>` | `OK` / `Error, must be from -12 to +14` | Saved |
+| `get radio` | `> <freq>,<bw>,<sf>,<cr>` | |
+| `set radio <f>,<bw>,<sf>,<cr>` | `OK - reboot to apply` / `Error, invalid radio params` | Saved. Accepts 150–2500 MHz, 7–500 kHz, SF 5–12, CR 5–8. |
+| `get freq` | `> <freq>` | |
+| `get af` / `set af <x>` | `> %s` / `OK`, `ERROR: af must be 0-9` | Airtime factor |
+| `get dutycycle` / `set dutycycle <pct>` | `> %d.%d%` / `OK - %d.%d%`, `ERROR: dutycycle must be 1-100` | Sets af = 100/pct − 1 |
+| `get int.thresh` / `set int.thresh <n>` | `> %d` / `OK` | Interference threshold |
+| `get cad` / `set cad on\|off` | `> on\|off` / `OK` | |
+| `get radio.rxgain` / `set radio.rxgain on\|off` | `> on\|off` / `OK`, `Error: unsupported` | Applied at once |
+| `get tx` / `set tx <dBm>` | `> %d` / `OK` | **Applied at once** (`radio_driver.setTxPower`). No range check beyond `uint8_t`. |
+| `get rxdelay` / `set rxdelay <x>` | `> %s` / `OK`, `Error, must be 0-20` | |
+| `get agc.reset.interval` / `set agc.reset.interval <s>` | `> %d` / `OK - interval rounded to %d` | |
+| `get path.hash.mode` / `set path.hash.mode <0-2>` | `> %d` / `OK`, `Error, must be 0,1, or 2` | |
+| `get multi.acks` / `set multi.acks <n>` | `> %d` / `OK` | |
+| `get txdelay` / `set txdelay <x>` | `> %s` / `OK`, `Error, must be 0-2` | |
+| `get direct.txdelay` / `set direct.txdelay <x>` | `> %s` / `OK`, `Error, must be 0-2` | |
+| anything else | `Unknown command` | |
+
+With `ENABLE_WIFI_INTERFACE` (Wi-Fi companion builds) there are also these, `MyMesh.cpp:2132-2182`:
+- `set wifi.ssid <s>`, `set wifi.pwd <p>`, `set wifi.clear`, `set wifi.enabled <0|1>`
+- `get wifi.ssid`, `get wifi.enabled`, `get wifi.status`, `get wifi.ip`
+- **`get wifi.pwd`, which replies with the password** to any remote contact holding bit `0x10`.
+
+There is **no** `get status`, `clock`, `advert`, `neighbors`, `password` or `log` on a companion. Those are the repeater's `CommonCLI`.
+
+### Telemetry
+
+**Telemetry modes**: one per kind of data, kept in prefs (`NodePrefs.h:7-9, 26-28`):
+- `TELEM_MODE_DENY` 0 (the default).
+- `TELEM_MODE_ALLOW_FLAGS` 1: use the contact's bit.
+- `TELEM_MODE_ALLOW_ALL` 2: any contact.
+- A value of 3 is neither of the tested values, so it acts as deny.
+
+They are packed in SELF_INFO byte 46 as `(env << 4) | (loc << 2) | base` (`MyMesh.cpp:1101-1102`), and set by CMD_SET_OTHER_PARAMS byte 2 (below). For example, base = all, location = per contact, environment = deny gives `0x06`; all per-contact gives `0x15`.
+
+**Permission computed for a request** (`MyMesh.cpp:642-664`):
+```
+for each kind k in {base 0x01, location 0x02, environment 0x04}:
+    mode == 2 → allowed;  mode == 1 → allowed if (contact.flags >> 1) & k;  else denied
+permissions &= ~request[1]          // request byte 1 is an inverse mask: 0x00 asks for all, 0xFE for base only
+if !(permissions & 0x01) → no reply at all
+```
+Location and environment are worth nothing without base. A contact refused gets **no response**, not an error: its app times out. A fresh upstream node (all modes 0) answers nobody.
+
+**CMD_SEND_TELEMETRY_REQ (0x27) → RESP_CODE_SENT, later PUSH_CODE_TELEMETRY_RESPONSE** (`MyMesh.cpp:1680-1699`). Guard `len >= 36`; a length of exactly 4 is the self request (below); anything between is `01 01`.
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x27` |
+| 1 | 3 | Reserved, ignored |
+| 4 | 32 | Contact's full public key (32-byte match; `01 02` if unknown) |
+
+- Reply: `RESP_CODE_SENT` (§3.8 layout) with **`[2..5]` = the request tag**, not an ACK. A send failure is `01 03`.
+- `clearPendingReqs()` forgets any pending login, status, telemetry, discovery or binary request (`MyMesh.h:192-194`). Only one is outstanding at a time; a late answer to an older one comes as `PUSH_CODE_BINARY_RESPONSE` (below).
+
+**On air, the request** (`sendRequest(…, REQ_TYPE_GET_TELEMETRY_DATA, …)`, `BCM.cpp:690-715`): `REQ`, flood or direct as for text. Plaintext, 13 bytes:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 4 | Tag: the requester's `getCurrentTimeUnique()`, uint32 LE |
+| 4 | 1 | `REQ_TYPE_GET_TELEMETRY_DATA` = `0x03` (`MyMesh.h:76`) |
+| 5 | 1 | Inverse permission mask: `0x00` here (all permitted kinds) |
+| 6 | 3 | Reserved, 0 |
+| 9 | 4 | Random, to make the packet hash unique |
+
+**The answer** (`onContactRequest`, `MyMesh.cpp:639-688`, sent by `BCM.cpp:311-331`):
+- Plaintext `RESPONSE`: `<tag:4, the request's bytes 0..3 reflected> <CayenneLPP bytes>`.
+- If the request came **flood**, it is sent as a `PATH` return (`createPathReturn`, `Mesh.cpp:448-486`) carrying the response as its extra (type `0x01`). That teaches the requester a path to us.
+- Otherwise it goes direct by our path to the requester, or flood if we have none.
+- Delay: `SERVER_RESPONSE_DELAY` 300 ms (`BCM.cpp:4-6`).
+- Any other request type goes to `_listener->onUnhandledRequest`, which the companion's UI doesn't override (default 0), so **a companion answers no status (0x01) or other request**.
+
+The LPP buffer (`telemetry(MAX_PACKET_PAYLOAD - 4)`, `MyMesh.cpp:902`) is filled in this order:
+
+| # | When | Channel | LPP type | Size | Encoding | Source |
+|---|---|---|---|---|---|---|
+| 1 | always (base) | 1 (`TELEM_CHANNEL_SELF`) | `0x74` voltage | 2 | uint16 **big-endian**, 0.01 V, truncated | `board.getBattMilliVolts() / 1000.0f` |
+| 2 | `permissions & LOCATION` and the board's sensor manager has a GPS | 1 | `0x88` GPS | 9 | lat, lon int24 BE 0.0001°; alt int24 BE 0.01 m; truncated | `sensors.querySensors` (`EnvSM.cpp:684-699`: only while `gps_active`) |
+| 3 | `permissions & ENVIRONMENT` | 2, 3, … (one per sensor) | per sensor (e.g. `0x67` temperature, `0x68` humidity, `0x73` pressure) | | | `EnvSM.cpp:691-696` |
+| 4 | always (base), if not NaN | 1 | `0x67` temperature | 2 | int16 BE, 0.1 °C | `board.getMCUTemperature()`. ESP32: `temperatureRead()` averaged 4×, **whole degrees** (`ESP32Board.h:58-67`) |
+
+Notes:
+- LPP records are `<channel> <type> <value MSB first>` (`LPP.cpp:593-640, 847-873`; types and sizes `LPP.h:32-108`). LPP is **big-endian**, unlike the rest of this protocol.
+- Values are `value * multiplier`, truncated, not rounded. A negative value is encoded as two's complement in the field's width.
+- **Location needs a sensor manager.** The base `SensorManager::querySensors` adds nothing (`SensorManager.h:19`), so a board without one never sends a position, even to a contact holding `0x04`. The position isn't taken from `SET_ADVERT_LATLON`.
+- The MCU temperature is in the base set, not the environment set.
+- Inferred: the reply must fit `createDatagram` (`4 + LPP ≤ 167`), or nothing is sent.
+
+**PUSH_CODE_TELEMETRY_RESPONSE (0x8B)** (`MyMesh.cpp:739-749`). Pushed when a response's tag equals `pending_telemetry` and `len > 4`:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x8B` |
+| 1 | 1 | Reserved, 0 |
+| 2 | 6 | Responder's pubkey prefix |
+| 8 | rest | LPP bytes (the response minus its 4-byte tag; the tag isn't given to the app) |
+
+- A response arriving in a PATH is preceded by `PUSH_CODE_PATH_UPDATED` (`81 <key>`), because the path is stored first (`MyMesh.cpp:779-808` → `BCM.cpp:353-370`).
+- A response matching no pending tag is pushed as `8C 00 <whole response, tag included>` (`MyMesh.cpp:761-775`).
+
+**Self telemetry**: `27 00 00 00`, exactly 4 bytes (`MyMesh.cpp:1700-1719`). There's no SENT; the push comes at once: `8B 00 <own prefix 6> <LPP>`, in the order voltage, MCU temperature, then `querySensors(0xFF)`, every kind with no mode check. Inferred: the app uses it for its own device's telemetry page.
+
+**Worked example**: the app asks Alice. Alice's modes are base = 1, location = 1, environment = 0 (her SELF_INFO byte 46 = `0x05`), and she holds us with flags `0x06`, a GPS with a fix and a known path to us. All values are fake: 3950 mV; 12.345678, −7.654321, 100 m; MCU 41 °C; tag `0x69154100`.
+```
+app → radio   27 00 00 00 ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67 89
+              ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67 89                   36 bytes
+radio → app   06 00 00 41 15 69 f4 0a 00 00                                     SENT: direct, tag, 2804 ms
+on air →      00 41 15 69 03 00 00 00 00 5e 1f a2 c7                            REQ plaintext (13)
+on air ←      00 41 15 69 01 74 01 8b 01 88 01 e2 40 fe d5 01 00 27 10 01 67 01 9a
+              tag | ch1 voltage 395 | ch1 GPS 123456, −76543, 10000 | ch1 temp 410  (RESPONSE plaintext, 23)
+radio → app   8b 00 ab cd ef 01 23 45 01 74 01 8b 01 88 01 e2 40 fe d5 01 00 27 10 01 67 01 9a
+```
+- With flags `0x02` only, or location mode 0, Alice would send `00 41 15 69 01 74 01 8b 01 67 01 9a`.
+- With flags `0x00` (and base mode 1) she sends nothing.
+- Self request on a board with no sensors: `27 00 00 00` → `8b 00 11 22 33 44 55 66 01 74 01 8b 01 67 01 9a`.
+
+**CMD_SEND_BINARY_REQ (0x32)** (`MyMesh.cpp:1720-1740`) is upstream's general form, "can deprecate [TELEMETRY_REQ], in favour of" it.
+- Request: `32 <pubkey 32> <req_data…>`, guard `len >= 34`.
+- On air: `REQ` plaintext `<tag 4> <req_data>` (`BCM.cpp:663-688`). With `req_data = 03 00 00 00 00 <4 random>`, it is the telemetry request above.
+- The answer comes as `PUSH_CODE_BINARY_RESPONSE`: `8C 00 <tag 4> <LPP>` (`MyMesh.cpp:750-760`). The app matches it to SENT's tag.
+- Inferred: which of the two the app uses for telemetry wasn't checked; a node answering the on-air request serves both.
+
+### Other commands around these features
+
+| Command | Frame → reply | Why it matters here |
+|---|---|---|
+| `CMD_SET_OTHER_PARAMS` (0x26) | `26 <manual_add_contacts> [<telemetry modes> [<advert_loc_policy> [<multi_acks>]]]` → `00` always. **No length guard**: byte 1 is read even from a 1-byte frame. Byte 2 is split into the three 2-bit modes (`MyMesh.cpp:1488-1503`). | The app's telemetry settings write byte 2. Inferred: the app also sends it for the other fields, so a node keeping modes must not take byte 1 or 3 from it blindly. |
+| `CMD_GET_ADVERT_PATH` (0x2A) | `2A <reserved> <pubkey 32>`, guard `len >= 34`. Matched on 7 bytes against the last 16 adverts heard → `16 <recv_timestamp u32 LE> <path_len> <path count×size>`, or `01 02` (`MyMesh.cpp:1893-1913`, table `MyMesh.h:82-88, 289-290`) | Already answered by ours (section 8). Inferred: the app uses it to show how a node was heard, not to send CLI or telemetry; `01 02` only costs the display. |
+| `CMD_SET_FLOOD_SCOPE_KEY` (0x36, v8+) | `36 00 <key 16>`: scope override set. `36 00` (shorter than 18): override cleared. Both clear "unscoped" and reply `00`. `36 01` (v12+): "send unscoped", `00`. Anything else (`36` alone, `36 02`) is `01 01` (`MyMesh.cpp:1978-1988`). Not saved; reset at boot (`MyMesh.cpp:913-914`). | Every flood to a contact (text, CLI commands and replies, requests, telemetry answers) and to a channel goes through `sendFloodScoped` (`MyMesh.cpp:502-525`). Unscoped if "unscoped"; otherwise with the override key, else the default scope key (CMD_SET_DEFAULT_FLOOD_SCOPE). With a non-null key, `ROUTE_TYPE_TRANSPORT_FLOOD` with `codes[0]` derived from the key. Inferred: with no default scope set, answering `36 00` with `00` and sending unscoped is upstream's behaviour exactly. App v1.51.1 sends it at connect (docs/milestones/M6.md, step 3). |
+| `CMD_SEND_PATH_DISCOVERY_REQ` (0x34) | `34 00 <pubkey 32>`, guard `len >= 34` → SENT with the tag (`MyMesh.cpp:1651-1679`). On air: a **telemetry** request, forced flood, mask `0xFE` (base only): plaintext `<tag> 03 fe 00 00 00 <4 random>`. The answer comes back in a PATH; the requester pushes `8D 00 <prefix 6> <out_path_len> <out_path> <in_path_len> <in_path>` and sends no reciprocal path (`MyMesh.cpp:779-806`). | **Path discovery only works on nodes that answer base telemetry to the requester.** A node denying base telemetry is undiscoverable this way. |
+| `CMD_GET_CUSTOM_VARS` (0x28) / `CMD_SET_CUSTOM_VAR` (0x29) | `28` → `15 <name:value,…>` from the sensor manager, e.g. `gps:1`. `29 <name>:<value>` → `00` / `01 06` (`MyMesh.cpp:1853-1892`). | Where a board's GPS is switched on, hence whether location telemetry has anything to send. |
+| `CMD_SEND_STATUS_REQ` (0x1B) | `1B <pubkey 32>` → SENT; on air `REQ` type `0x01`; answered by repeaters and rooms with `PUSH_CODE_STATUS_RESPONSE` | A companion never answers it (above). |
+
+### Newer upstream
+
+Compared with `dev` at `ae283810` (2026-11-22), `FIRMWARE_VER_CODE` is still 14. The telemetry code (`onContactRequest`, `CMD_SEND_TELEMETRY_REQ`, the self request) and the send paths for CLI text are unchanged. What differs:
+- **The CLI reply buffer** in `onPeerDataRecv` is 169 bytes, not 166 (a reply with its `xx|` prefix overran it). We already carry this fix (PATCHES.md).
+- **`handleCommand` answers more**:
+  - The GPS commands of `CommonGpsPrefs.cpp`: `gps`, `gps on|off|once`, `gps period`, `gps firstfix`, `gps sync`, `gps fix_stats`, `gps guard|fence|ref`, `gps diag`. **`gps fix` replies with the position** (`"> Fix (%d sat): %.6f, %.6f"`) to any contact holding `0x10`.
+  - `get/set buzzer`, `get/set ble.name`, `get/set adc.multiplier`.
+  - `ui.*` display settings (with a display).
+  - `tz.offset` in quarter hours (float).
+- **`CMD_SEND_CHANNEL_TXT_MSG`** now has the `len >= 7` guard (quirk 2).
+
+---
+
+## From protocol v10 to v14 (the latest release, companion-v1.18.0)
+
+**The latest release is our pin.** Upstream tags each firmware separately (`companion-vX.Y.Z`, `repeater-…`, `room-server-…`). The newest companion release is **`companion-v1.18.0`**, published 2026-10-15 ("Companion Firmware v1.18.0"). The tag points to commit `81dbae592ffad40b4212bc0b37e82b38da08f4bc`, the same commit as the rest of this file and as lib/meshcore_upstream (GitHub compare: "identical"). It reports **`FIRMWARE_VER_CODE 14`** (`MyMesh.h:7`). So every `MyMesh.cpp:N` citation above is already a citation at the tag, and the frames above are v14's. What this section adds is what changed **between v10 and v14**: ours answers 10 (`kFirmwareVerCode`, section 8) and implements only the subset.
+
+Citations without a prefix are at the tag, as in the rest of the file. `v1.14.1 MyMesh.cpp:N` cites `companion-v1.14.1`, the last v10 release. Two more files are cited: `TKS.cpp` is `src/helpers/TransportKeyStore.cpp` at the tag, which **is not vendored in lib/meshcore_upstream**; `repeater/MyMesh.cpp` is as in the CLI section.
+
+### Which release brought which version
+
+`FIRMWARE_VER_CODE` was raised in four commits on `dev`. The releases below are the first tag that carries each bump.
+
+| Ver | Bump commit (date) | First release (date) | What came with it |
+|---|---|---|---|
+| 10 | – | `companion-v1.14.0` (2026-03-06), `v1.14.1` (2026-03-20) | DEVICE_INFO byte 81 `path_hash_mode`, CMD_SET_PATH_HASH_MODE (61) |
+| 11 | `d2fdd6fa` (2026-04-15) | `companion-v1.15.0` (2026-04-19) | Channel datagrams: CMD_SEND_CHANNEL_DATA (62), RESP_CODE_CHANNEL_DATA_RECV (27). A default flood scope: CMD_SET/GET_DEFAULT_FLOOD_SCOPE (63/64), RESP_CODE_DEFAULT_FLOOD_SCOPE (28). |
+| 12 | `69793263` (2026-05-07) | `companion-v1.16.0` (2026-06-06) | CMD_SET_FLOOD_SCOPE_KEY's second form, `36 01`: "send unscoped" |
+| 13 | `d9df8307` (2026-06-01) | `companion-v1.16.0` | CMD_SEND_ANON_REQ to a node that isn't a contact, through 8 transient contact slots |
+| 14 | `afb969cc` (2026-08-21) | `companion-v1.18.0` (2026-10-15) | CMD_RUN_CLI_COMMAND (66) → RESP_CODE_CLI_REPLY (29); `txt_type` 3 (CLI command) sent by SEND_TXT_MSG and run when received |
+
+Also in these releases, with no version bump:
+- CMD_SEND_RAW_PACKET (65), `c588540b`, 2026-05-13, first released in v1.16.0.
+- `MAX_FRAME_SIZE` went from 172 to 176, "+4 for transport codes (region scoping)", in v1.16.0 (`BSI.h:5`; v1.14.1 had 172). Ours already uses 176.
+- The 6-byte on-air ACK (below), in v1.16.0.
+- The MCU temperature in telemetry, in v1.17.0.
+- The `8C` push for unhandled responses (`b204f9a1`, 2026-09-24), in v1.18.0.
+- `companion-v1.17.0`/`v1.17.1` (2026-08-09/14) define the same codes as v1.16.0.
+
+### What the app's version and ours change
+
+**`app_target_ver`** (DEVICE_QUERY byte 1) is tested in one place only, at v10 and at v14 alike: `>= 3` selects the `_V3` message frames (`MyMesh.cpp:443, 561`; `v1.14.1 MyMesh.cpp` the same). No v11–v14 feature looks at it. APP_START's bytes 1–7 are still "reserved" and ignored (`MyMesh.cpp:1076-1117`).
+
+**`FIRMWARE_VER_CODE`** gates nothing in the firmware: every v11–v14 command is answered whatever version the app announces. The version gates are therefore the **app's**, read from DEVICE_INFO byte 1. Inferred: the app's source isn't public. The version comments in the firmware are `// v14+` on 66 and 29 (`MyMesh.cpp:68, 104, 1118`), `// ver 12+` on `36 01` (`:1986`), and `// FIRMWARE_VER_CODE 13+` on ANON_REQ to a non-contact (`:1603`). An app that is told 14 should be expected to send any of these.
+
+### (a) Frames: what changed between v10 and v14
+
+**None of the frames ours already sends changed layout.** At both tags, DEVICE_INFO, SELF_INFO, the contact record, the `_V3` message frames, SENT, SEND_CONFIRMED, CHANNEL_INFO and LOGIN_SUCCESS are built by the same code (the `MyMesh.cpp` diff between the tags touches none of their bytes). v11–v14 **added no field** to DEVICE_INFO or SELF_INFO: DEVICE_INFO stays 82 bytes, with `path_hash_mode` (v10) as its last field.
+
+What changed is the values and meanings below:
+
+| Frame | Change since v10 | Gate | Cite |
+|---|---|---|---|
+| DEVICE_INFO `[1]` | `14` | – | `MyMesh.h:7` |
+| DEVICE_INFO `[80]` | Still "client repeat". It now comes from `repeat.disable_fwd == 0`, and is **off by default** (`setRepeatEn(false)`). The byte means the same. | – | `MyMesh.cpp:1073, 935` |
+| `CONTACTS_START` `[1..4]` | The count excludes the 8 transient slots (`getNumContacts() = num_contacts - 8`). The stream starts at slot 8, so a transient contact is never listed. | v13 | `BCM.h:177`, `BCM.cpp:975-984`, `MyMesh.cpp:1250` |
+| `CONTACT_MSG_RECV_V3` `[11]` | A new `txt_type` value can arrive: **3**, a CLI command from a contact that lacks our bit `0x10` (CLI section). `txt_type` 1 now arrives without the PATH return v10 sent with it (`v1.14.1 BCM.cpp:232-240`). | v14 | `MyMesh.cpp:538-547`, `BCM.cpp:258-288` |
+| `CHANNEL_MSG_RECV_V3` | The same, but a slot with an **empty name** no longer receives (v10 matched null-key traffic to it) | – (mesh layer) | `BCM.cpp:401` |
+| `RESP_CODE_CHANNEL_DATA_RECV` (0x1B) | New, queued like a message (below). It counts as a channel frame when the queue overflows. | v11 | `MyMesh.cpp:219-222, 601-637` |
+| SEND_CONFIRMED `[1..4]` | Unchanged, 4 bytes. On air, a plain DM's ACK is now **6 bytes**: the 4-byte code, the extended attempt byte, then 1 random byte. A receiver compares only the first 4. | – (mesh layer) | `BCM.cpp:243-257`, `MyMesh.cpp:425` |
+| `PUSH_CODE_BINARY_RESPONSE` (0x8C) | Also pushed for a response that matches no pending request (below) | v1.18.0 | `MyMesh.cpp:761-775` |
+| Telemetry LPP | The MCU temperature (ch 1, `0x67`) follows the voltage in every telemetry answer, and in the self request | v1.17.0 | `MyMesh.cpp:672-675, 1703-1706` |
+
+### (b) Commands added or changed since v10
+
+The new codes since v10 are only **62, 63, 64, 65 and 66**. **50, 55, 56, 57, 58, 59, 60 and 61 were already defined at v10** (`v1.14.1 MyMesh.cpp:9-68`). They are outside our subset, and are given here because the move to v14 brings them in scope. For each one: where its code lives, then the frames.
+
+#### CMD_SEND_CHANNEL_DATA (62, 0x3E, v11) → OK / ERR
+`MyMesh.cpp:1198-1237`, sender `BCM.cpp:539-568`.
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x3E` |
+| 1 | 1 | `channel_idx` |
+| 2 | 1 | `path_len`: `0xFF` = flood, otherwise an encoded path length (§2.5) |
+| 3 | `count*size` | The path, **only if `path_len != 0xFF`** |
+| next | 2 | `data_type` uint16 LE. `0x0000` reserved (refused); `0xFFFF` = `DATA_TYPE_DEV`, "for experimenting" (`TxtDataHelpers.h`) |
+| next | rest | Payload, at most `MAX_GROUP_DATA_LENGTH` = 184 − 16 − 3 = **165** bytes (`MeshCore.h:21`) |
+
+Checks, in this order:
+1. `len < 4`: **ERR 06**.
+2. An invalid `path_len` that isn't `0xFF` (hash size 4, or more than 64 bytes): **ERR 06**.
+3. `channel_idx` out of range: **ERR 02**. An empty in-range slot is accepted, as for text (quirk 7).
+4. `data_type == 0`: **ERR 06**.
+5. Payload over 165 bytes: **ERR 06**.
+6. No packet: **ERR 03**.
+7. Otherwise **OK**.
+
+The path bytes are copied without checking that the frame holds them (quirk 2).
+
+On air: `GRP_DATA` (0x06): `channel hash(1) ‖ MAC(2) ‖ AES(plaintext)`. Plaintext: `<data_type 2 LE> <data_len 1> <data>`, **with no timestamp**, unlike GRP_TXT (`Packet.h:25`, `Mesh.cpp:540-558`). With `0xFF` it floods scoped (`sendFloodScoped(channel)`); otherwise it goes direct by the given path. Nothing is echoed back to the app.
+
+Received (`BCM.cpp:431-448` → `MyMesh.cpp:601-637`):
+- It is dropped if the plaintext is under 3 bytes, if `data_len` is more than what follows, or if `data_len > MAX_CHANNEL_DATA_LENGTH` = 176 − 9 = 167 (`MyMesh.cpp:106`).
+- Otherwise `RESP_CODE_CHANNEL_DATA_RECV` is queued, and `83` is pushed if connected:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x1B` |
+| 1 | 1 | SNR × 4, int8 |
+| 2 | 2 | Reserved, 0 |
+| 4 | 1 | `channel_idx` (`findChannelIdx`) |
+| 5 | 1 | `path_len`: encoded, if received flood; `0xFF` if direct |
+| 6 | 2 | `data_type` uint16 LE |
+| 8 | 1 | `data_len` |
+| 9 | n | Data |
+
+Worked example: channel 1, flood, `DATA_TYPE_DEV`, payload `68 69`:
+```
+app → radio   3e 01 ff ff ff 68 69                         SEND_CHANNEL_DATA
+radio → app   00
+on air        ff ff 02 68 69                               GRP_DATA plaintext (padded to 16, encrypted)
+--- the same datagram received by a node with that channel in slot 1, 2 hops, SNR 7.25 ---
+radio → app   83
+app → radio   0a
+radio → app   1b 1d 00 00 01 02 ff ff 02 68 69             CHANNEL_DATA_RECV
+```
+The direct form, 2 hops by `5a 7c`, is `3e 01 02 5a 7c ff ff 68 69`.
+
+#### CMD_SET_DEFAULT_FLOOD_SCOPE (63, 0x3F, v11) → OK / ERR 06, and CMD_GET_DEFAULT_FLOOD_SCOPE (64, 0x40, v11) → RESP_CODE_DEFAULT_FLOOD_SCOPE (28, 0x1C)
+`MyMesh.cpp:1989-2014`. Prefs `default_scope_name[31]`, `default_scope_key[16]` (`NodePrefs.h`), saved.
+
+SET (guard `len >= 1`):
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x3F` |
+| 1 | 31 | Scope name, NUL-terminated within the 31 bytes |
+| 32 | 16 | Scope key (a `TransportKey`) |
+
+- `len >= 48`: `n = strlen(&frame[1])`. If `1 <= n <= 30`, the name (`strcpy`) and the key are stored, and the reply is **OK**. Otherwise (empty, or no NUL in the 31 bytes) the reply is **ERR 06**. `strlen` isn't bounded: a name without a NUL runs into the key bytes.
+- `len < 48`, `3F` alone included: name and key are zeroed ("default scope to null"), and the reply is **OK**.
+
+GET (no guard): `1C` (1 byte) when the name is empty. Otherwise `1C <name 31> <key 16>`, 48 bytes. The name bytes after its NUL are whatever the pref holds (`strcpy` over an older, longer name leaves its tail), so parse up to the first NUL.
+
+What the scope does (`MyMesh.cpp:491-525`). Every flood sent through `sendFloodScoped` (text, CLI, requests, telemetry answers, channel text and data) picks its scope like this:
+1. If "unscoped" was asked (`36 01`), it is a plain flood.
+2. Otherwise it uses the override key (`36 00 <key>`), or, when that key is null, the default key.
+3. A null key gives a plain flood.
+4. A non-null key gives `ROUTE_TYPE_TRANSPORT_FLOOD` with `codes[0] = HMAC-SHA256(key, payload_type(1) ‖ payload)`, truncated to 2 bytes (`0000` becomes `0001`, `FFFF` becomes `FFFE`), and `codes[1] = 0` (`TKS.cpp:4-18`).
+
+**New since v10**: `SEND_SELF_ADVERT 07 01` floods with the **default** key (not the override). At v10 it was always unscoped (`MyMesh.cpp:1305-1309`; `v1.14.1 MyMesh.cpp:1133`).
+
+A build may set the default scope: the name is `DEFAULT_FLOOD_SCOPE_NAME`, and the key is the first 16 bytes of `SHA256("#" + name)` (`getAutoKeyFor`, `MyMesh.cpp:969-976`, `TKS.cpp:37-50`). Inferred: the app derives a hashtag region's key the same way.
+
+Worked example: scope "test", key `SHA256("#test")[0..15]`:
+```
+app → radio   3f 74 65 73 74 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+              9c d8 fc f2 2a 47 33 3b 59 1d 96 a2 b8 48 b7 3f                            48 bytes
+radio → app   00
+app → radio   40
+radio → app   1c 74 65 73 74 00 … 00 9c d8 fc f2 2a 47 33 3b 59 1d 96 a2 b8 48 b7 3f    48 bytes
+app → radio   3f                                                                          clears it
+radio → app   00
+app → radio   40
+radio → app   1c
+```
+
+#### CMD_SET_FLOOD_SCOPE_KEY (54, 0x36): the `01` form (v12)
+`MyMesh.cpp:1978-1988`.
+- `36 01` sets `send_unscoped` and replies **OK**: every scoped flood goes unscoped, whatever the keys.
+- `36 00 [<key 16>]` clears it again (and sets or clears the override, as before).
+- Not saved; reset at boot (`:914`).
+- At v10 only the `00` form existed, and `36 01` was `01 01` (`v1.14.1 MyMesh.cpp:1785`).
+
+Example: `36 01` → `00`.
+
+#### CMD_SEND_ANON_REQ (57, 0x39): to a node that isn't a contact (v13)
+`MyMesh.cpp:1599-1629`; transient slots `BCM.cpp:72-106, 151-154, 882-890`; never saved: `save_filter`, `MyMesh.cpp:2065-2071`.
+
+Request: `39 <pubkey 32> <data ≥ 1 byte>` (guard `len > 33`).
+
+- **A contact** (full-key match): sent as at v10.
+- **Not a contact** (v13+): a transient contact `{key, type ADV_TYPE_NONE, out_path_len 0, lastmod now}` goes into one of the **8 reserved slots** (the oldest by `lastmod`; no `CONTACT_DELETED` push). `out_path_len 0` means **zero-hop direct**: only a node in radio range hears it. If no slot can be had, the reply is **ERR 03**. At v10 any unknown key got **ERR 02** (`v1.14.1 MyMesh.cpp:1440`).
+- On air (`BCM.cpp:638-661`): `ANON_REQ` (0x07), `dest_hash(1) ‖ our pubkey(32) ‖ MAC(2) ‖ AES(<tag 4> <data>)`. The tag is our `getCurrentTimeUnique()`.
+- Reply: `RESP_CODE_SENT` `06 <flood> <tag 4> <timeout 4>`, or ERR 03 if the send failed. `pending_req = tag`; the answer comes as `8C 00 <tag> …` (below). The answer is decrypted through the transient slot, because `searchPeersByHash` scans every slot (`BCM.cpp:203-211`).
+- A later advert from that node clears its transient slot, and the normal add follows (`BCM.cpp:151-154`).
+
+What `data` means is the server's business (`repeater/MyMesh.cpp:55-57, 571-621`):
+- `data[0]` = 0 or ≥ 0x20: a login password.
+- `data[0]` = `01` regions, `02` owner, `03` basic (clock). Each is followed by `<reply_path_len> <reply_path>`, and is answered only if the request came **direct**.
+- The answer is `<tag 4> <server clock 4>`, followed by: for regions, their names; for owner, `"<name>\n<owner>"`; for basic, a features byte (`0x80` forwarding off, `0x01`/`0x03` a UART/ESP-NOW bridge).
+
+Worked example: the basic request to a neighbouring repeater, not a contact. All values are fake:
+```
+app → radio   39 <key 32> 03 00                            BASIC, reply path: zero hop
+radio → app   06 00 05 41 15 69 f4 01 00 00                SENT: direct, tag 0x69154105, 500 ms
+radio → app   8c 00 05 41 15 69 10 41 15 69 00             tag, repeater clock 0x69154110, features 0
+```
+
+#### CMD_SEND_BINARY_REQ (50, 0x32) → SENT, later PUSH_CODE_BINARY_RESPONSE (0x8C)
+`MyMesh.cpp:1720-1740`, `BCM.cpp:663-688`, answer `MyMesh.cpp:750-760`. Unchanged since v10.
+- Request: `32 <pubkey 32> <req_data ≥ 1>` (guard `len >= 34`).
+- Unknown key: **ERR 02**. `req_data` over 168 bytes, or no packet: **ERR 03**.
+- On air: `REQ` plaintext `<tag 4> <req_data>`, flood scoped or direct.
+- Reply: SENT with the tag; `clearPendingReqs()`; `pending_req = tag`.
+- A RESPONSE whose tag matches, longer than 4 bytes, gives `8C 00 <tag 4> <response after its tag>`. It is preceded by `81 <key>` if the answer came in a PATH.
+
+`req_data[0]` is a request type the **server** defines (`repeater/MyMesh.cpp:46-51`): `01` status, `02` keep-alive, `03` telemetry (the CLI section's layout), `05` ACL, `06` neighbours, `07` owner info. Inferred from meshcore_py `packets.py`: sensors also take `08`/`09` (subscribe/unsubscribe). The answer layouts are the repeater's, not part of this protocol. A companion answers only `03` (CLI section).
+
+Example: a repeater's status: `32 <key 32> 01` → `06 00 <tag 4> <timeout 4>`, later `8c 00 <tag 4> <status bytes…>`.
+
+**The unhandled response** (`MyMesh.cpp:761-775`, v1.18.0): a RESPONSE that matches no pending login, status, telemetry or request, or that has only its tag, is pushed as `8C 00 <the whole response>`. The whole response **starts with its tag**, so the layout is the same as a matched one: `8C 00 <tag 4> <rest>`. It can be just `8C 00 <tag>`. The app tells the two apart only by whether it knows the tag. At v10 such a response was dropped.
+
+#### CMD_SEND_CONTROL_DATA (55, 0x37, v8) → OK / ERR 03; PUSH_CODE_CONTROL_DATA (0x8E)
+`MyMesh.cpp:2015-2022`, push `:810-830`, receive filter `Mesh.cpp:70-76`, `createControlData` `Mesh.cpp:621-635`. Unchanged since v10.
+- Request: `37 <payload ≥ 1>`. The guard is `len >= 2` **and** `payload[0] & 0x80`; otherwise the reply is `01 01`.
+- On air: `CONTROL` (0x0B), sent **zero-hop** (`ROUTE_TYPE_DIRECT`, path 0). Reply **OK**, or **ERR 03** without a packet.
+- Received: only a direct, zero-hop `CONTROL` packet with bit 7 of `payload[0]` set is taken. If connected, `8E <snr×4 int8> <rssi int8> <path_len> <payload>` is pushed, with the last packet's SNR and RSSI and `path_len` 0. It is **not queued**: lost if the app isn't connected.
+
+The one use so far, node discovery (`repeater/MyMesh.cpp:789-844`; types `MyMesh.h:79-80`):
+- Request payload: `8x <type filter> <tag 4> [<since 4>]`.
+  - `x` bit 0 = "prefix only".
+  - Filter bit `1 << ADV_TYPE_*`: `0x04` for repeaters.
+- Answer payload: `9t <snr×4 as heard> <tag 4> <pubkey 32, or 8 if prefix only>`, `t` = the answerer's ADV_TYPE.
+- Repeaters answer when the filter asks for them, unless they are hidden or not forwarding. They are rate-limited and add a random delay.
+- **A companion does not answer** (it only pushes).
+
+Example: discover repeaters, tag `0x44332211`:
+```
+app → radio   37 80 04 11 22 33 44
+radio → app   00
+radio → app   8e 1d b5 00 92 28 11 22 33 44 <repeater pubkey 32>     SNR 7.25, RSSI −75, it heard us at 10 dB
+```
+
+#### CMD_GET_STATS (56, 0x38, v8) → RESP_CODE_STATS (24, 0x18)
+`MyMesh.cpp:1914-1964`. Request `38 <type>`, guard `len >= 2`. A type other than 0–2 gives **ERR 06**. Unchanged since v10.
+
+| Type | Reply | Size |
+|---|---|---|
+| `00` core | `18 00 <batt_mv u16> <uptime_s u32> <err_flags u16> <outbound queue u8>` | 11 |
+| `01` radio | `18 01 <noise_floor int16> <last_rssi int8> <last_snr×4 int8> <tx_air_s u32> <rx_air_s u32>` | 14 |
+| `02` packets | `18 02 <recv> <sent> <sent_flood> <sent_direct> <recv_flood> <recv_direct> <recv_errors>`, each u32 | 30 |
+
+- All little-endian.
+- `err_flags`: `ERR_EVENT_FULL 0x01`, `CAD_TIMEOUT 0x02`, `STARTRX_TIMEOUT 0x04` (`Dispatcher.h:110-112, 139`).
+- The uptime is the millisecond clock / 1000.
+- The airtimes and the flood/direct counters are the Dispatcher's (`Dispatcher.h:183-189`). `recv`, `sent`, `recv_errors`, the noise floor and the last RSSI/SNR are the radio driver's.
+
+Example: `38 00` → `18 00 6e 0f 10 0e 00 00 00 00 00` (3950 mV, 1 h, no errors, empty queue). `38 01` → `18 01 8c ff b5 1d 2c 01 00 00 10 0e 00 00` (−116 dBm, −75 dBm, 7.25 dB, 300 s TX, 3600 s RX).
+
+#### CMD_SET_AUTOADD_CONFIG (58, 0x3A) → OK; CMD_GET_AUTOADD_CONFIG (59, 0x3B) → RESP_CODE_AUTOADD_CONFIG (25, 0x19)
+`MyMesh.cpp:2023-2035`, bits `:147-151`, use `:304-340`. Unchanged since v10.
+- SET: `3A <config> [<max_hops>]`. There is **no guard**: byte 1 is read even from a 1-byte frame. `max_hops` is capped at 64. Saved; always **OK**.
+- GET: `3B` → `19 <config> <max_hops>` (3 bytes).
+- `config` bits:
+  - `0x01` overwrite the oldest non-favourite when full. This applies always.
+  - `0x02` chat, `0x04` repeater, `0x08` room, `0x10` sensor. These auto-add bits matter only when `manual_add_contacts` bit 0 is set (SELF_INFO byte 47, SET_OTHER_PARAMS byte 1).
+- `max_hops`: 0 = no limit, 1 = direct only, N = up to N−1 hops.
+
+Example: `3b` → `19 1f 00` (all types, overwrite-oldest, no hop limit).
+
+#### CMD_GET_ALLOWED_REPEAT_FREQ (60, 0x3C) → RESP_ALLOWED_REPEAT_FREQ (26, 0x1A)
+`MyMesh.cpp:1032-1040, 2036-2044`.
+- `3C` (no guard) → `1A` + n × `<lower u32 LE kHz> <upper u32 LE kHz>`.
+- These are the frequencies at which SET_RADIO_PARAMS' optional byte 11 (`repeat`, v9+) is accepted; another one gives ERR 06 (`:1434-1440`).
+- **Changed since v10**: the EU point is 869495 kHz, not 869000 (`v1.14.1 MyMesh.cpp:918`). A build can replace the list (`ALLOWED_REPEAT_FREQ_RANGE`).
+
+Default reply (25 bytes): `1a 68 9b 06 00 68 9b 06 00 77 44 0d 00 77 44 0d 00 f0 01 0e 00 f0 01 0e 00` (433000, 869495, 918000).
+
+#### CMD_SET_PATH_HASH_MODE (61, 0x3D, v10) → OK / ERR 06
+`MyMesh.cpp:1504-1511`.
+- `3D 00 <mode>`, guard `[1] == 0 && len >= 3`; any other form gives `01 01`.
+- `mode >= 3`: **ERR 06**. Otherwise it is saved, and the reply is **OK**.
+- Every flood this node starts then uses `mode + 1`-byte path hashes (`sendFlood(…, path_hash_mode + 1)`, `:491-500`). DEVICE_INFO byte 81 reports it.
+
+Example: `3d 00 01` → `00` (2-byte hashes).
+
+#### CMD_SEND_RAW_PACKET (65, 0x41, v1.16.0) → OK / ERR
+`MyMesh.cpp:2045-2058`, parser `Dispatcher.cpp:149-189`.
+- `41 <priority> <raw packet>`, guard `len >= 4`.
+- The raw packet is a whole MeshCore packet as on air: `<header> [<transport codes 4>, if the route type has them] <path_len> <path> <payload>`.
+- It is refused with **ERR 06** if the payload version is > 1, the path mode is 3, the path overruns, or the payload is over 184. With no packet free: **ERR 03**.
+- Otherwise `sendPacket(pkt, priority, 0)` sends it **as is**: no seen-table mark, no path building, no scope. Reply **OK**.
+
+Example: a zero-hop direct `RAW_CUSTOM` (header `(0x0F << 2) | 0x02` = `0x3E`): `41 00 3e 00 de ad be ef` → `00`.
+
+#### CMD_RUN_CLI_COMMAND (66, 0x42, v14) → RESP_CODE_CLI_REPLY (29, 0x1D)
+See "CLI and telemetry" above (`MyMesh.cpp:1118-1131`, `handleCommand` `:2079-2211`). In short:
+- `42 <text ≥ 2 bytes>` → `1D <reply text>`, no NUL. The reply is at most 165 bytes (`reply_buf[166]`, `MyMesh.h`).
+- Nothing goes on air.
+
+Example with a prefix: `42 61 31 7c 67 65 74 20 6e 61 6d 65` (`a1|get name`) → `1d 61 31 7c 3e 20 41 6c 69 63 65` (`a1|> Alice`).
+
+#### CMD_SEND_TXT_MSG (2): `txt_type` 3 (v14)
+At v10, `txt_type` 3 got `01 01`: only 0 and 1 were taken (`v1.14.1 MyMesh.cpp:1008`). At v14 it is sent like 1, with `sendCommandData(…, txt_type, …)`, and the radio's timestamp is used (`MyMesh.cpp:1142-1152`). The frames are in "CLI and telemetry" above.
+
+### (c) Responses and pushes added or changed since v10
+
+| Code | Name | Layout | Since | Answer to / when |
+|---|---|---|---|---|
+| 24 `0x18` | RESP_CODE_STATS | Above (11 / 14 / 30 bytes) | v8 | GET_STATS |
+| 25 `0x19` | RESP_CODE_AUTOADD_CONFIG | `19 <config> <max_hops>` | v10 | GET_AUTOADD_CONFIG |
+| 26 `0x1A` | RESP_ALLOWED_REPEAT_FREQ | `1A (<lo u32> <hi u32>)*` | v9 | GET_ALLOWED_REPEAT_FREQ |
+| 27 `0x1B` | RESP_CODE_CHANNEL_DATA_RECV | `1B <snr×4> 00 00 <chan> <path_len> <type u16> <len> <data>` | **v11** | SYNC_NEXT_MESSAGE (queued) |
+| 28 `0x1C` | RESP_CODE_DEFAULT_FLOOD_SCOPE | `1C`, or `1C <name 31> <key 16>` | **v11** | GET_DEFAULT_FLOOD_SCOPE |
+| 29 `0x1D` | RESP_CODE_CLI_REPLY | `1D <text>` | **v14** | RUN_CLI_COMMAND |
+| `0x8C` | PUSH_CODE_BINARY_RESPONSE | `8C 00 <tag 4> <data>` | before v10; **also for unhandled responses since v1.18.0** | BINARY_REQ, ANON_REQ, any stray RESPONSE |
+| `0x8E` | PUSH_CODE_CONTROL_DATA | `8E <snr×4> <rssi> <path_len> <payload>` | v8 | Zero-hop CONTROL packets heard |
+| `0x83` | PUSH_CODE_MSG_WAITING | `83` | – | Also after a queued `1B` (v11) |
+
+No error code was added: the codes are still 1–6 (§2.4).
+
+### Mesh layer or protocol only
+
+The mesh library needed is **the one we have**: the release is our pin. Every primitive below is in lib/meshcore_upstream already (`sendGroupData`, `sendAnonReq`, `sendRequest`, the transient slots, `sendCommandData(txt_type)`, `onCLICommandRecv`, `createControlData`, `tryParsePacket`, the Dispatcher's counters, 6-byte ACKs), with **one exception**: the scope's `TransportKey` (`TKS.cpp`) is not vendored. Adding it means taking `src/helpers/TransportKeyStore.{h,cpp}` at the same pin, not a newer library.
+
+"Mesh layer" below means work in `lib/mesh` (`MeshNode`, whose overrides are empty for these today: `onCLICommandRecv`, `onCommandDataRecv`, `onContactRequest`), not a library bump.
+
+| Item | Needs | Why |
+|---|---|---|
+| DEVICE_INFO `[1]` = 14; the other frames | Protocol only | No layout changed |
+| `CONTACTS_START` count | Protocol only | Ours lists the node list, which has no transient slots |
+| SET_FLOOD_SCOPE_KEY `36 01` / `36 00` | Protocol only, while no scope is used. With a non-null key: **mesh layer** (transport-coded floods, `TKS.cpp`). | Answering `00` and flooding unscoped is upstream's exact behaviour with no keys |
+| SET/GET_DEFAULT_FLOOD_SCOPE (63/64 → 28) | Protocol only to store and answer. Using it: **mesh layer**, as above. | |
+| SEND_CHANNEL_DATA (62), CHANNEL_DATA_RECV (27) | **Mesh layer** | Our channel sends don't go through `BaseChatMesh` (`mesh_node.cpp:100`); GRP_DATA must be sent, and received into the queue |
+| RUN_CLI_COMMAND (66 → 29) | Protocol + the device's own commands; no mesh | Nothing on air |
+| SEND_TXT_MSG `txt_type` 1/3; CLI replies; CLI commands received | **Mesh layer** | `sendCommandData`, `onCommandDataRecv`, `onCLICommandRecv` |
+| SEND_BINARY_REQ (50) → `8C` | **Mesh layer** | `sendRequest(data)`, and RESPONSEs matched by tag (`onContactResponse` today serves the login only) |
+| Unhandled RESPONSE → `8C 00 …` | **Mesh layer** | The same hook |
+| SEND_ANON_REQ (57) to a non-contact | **Mesh layer** | `sendAnonReq` plus a transient peer. The 8 slots must stay off the node list (Q326). |
+| SEND_CONTROL_DATA (55), `8E` | **Mesh layer** | Zero-hop CONTROL out; `onControlDataRecv` in |
+| GET_STATS (56) | **Mesh layer** (data only) | Dispatcher counters exist; the radio's counters, noise floor and last RSSI/SNR come from our LoRa driver |
+| SET/GET_AUTOADD_CONFIG (58/59) | Protocol only | Ours adds every node heard, and evicts the oldest non-favourite: GET can answer fixed values; SET can be refused or ignored |
+| GET_ALLOWED_REPEAT_FREQ (60) | Protocol only | Ours doesn't repeat. Inferred: `1A` with no pairs tells the app there is nothing to offer. |
+| SET_PATH_HASH_MODE (61) | **Mesh layer**, or refuse it | Changes the hash size of every flood we start |
+| SEND_RAW_PACKET (65) | **Mesh layer** | `tryParsePacket` + `sendPacket`. It puts arbitrary bytes on air: refuse it unless a use appears. |
+| 6-byte ACKs, empty slots ignored | Mesh layer, **already done** | They are in the library at the pin |
+
+### What the app relies on (inferred)
+
+The official app's source isn't public, so this list is inferred:
+- **At connect**, app v1.51.1 told 10 sent DEVICE_QUERY, APP_START, SET_DEVICE_TIME, GET_CONTACTS, GET_CHANNEL (one past the 8 slots too), SET_FLOOD_SCOPE_KEY `36 00`, SYNC_NEXT_MESSAGE, GET_CONTACT_BY_KEY and GET_ADVERT_PATH (docs/milestones/M6.md, steps 3–4).
+- **Told 14**, it may also send `36 01` (v12) and GET_DEFAULT_FLOOD_SCOPE (v11) at connect, if it shows a region setting. Unverified: the phone's log is the check.
+- **Behind screens, not at connect**: RUN_CLI_COMMAND (a device console), BINARY_REQ, ANON_REQ and CONTROL_DATA (repeater status, neighbours and discovery), GET_STATS (a statistics page), GET/SET_AUTOADD_CONFIG (contact settings), and GET_ALLOWED_REPEAT_FREQ (the radio settings, with repeat). Each `01 01` should cost only its screen, as GET_ADVERT_PATH's did. Not checked.
