@@ -149,6 +149,10 @@ _Avoid_: identity, SSH key file, certificate
 Serving the SD card as a web page to a browser on the same network, for as long as the Storage App's Share screen is open, to whoever typed the code that screen shows.
 _Avoid_: file server, web server, FTP, upload mode
 
+**USB Drive**:
+The SD card offered to a computer over the USB cable, as a drive, for as long as the Storage App's USB Drive screen is open. Meanwhile the card is out for the firmware; USB serial is off from then until the next restart.
+_Avoid_: mass storage, MSC, USB mode, Sharing (that is the card served to a browser)
+
 **Screenshot**:
 The screen as a PNG in `/screenshots`, taken with Fn+p on any screen or the Shell's `screenshot`. Not the Debug Console's `screenshot`, which sends the screen to a PC.
 _Avoid_: capture (a **Capture** is radio packets), screen grab
