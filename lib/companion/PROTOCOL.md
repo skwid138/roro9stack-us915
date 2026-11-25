@@ -695,20 +695,26 @@ The "contacts since" watermark is **app-side**: the app remembers the `END_OF_CO
 
 ---
 
-## 8. Where ours differs (lib/companion, M6)
+## 8. Where ours differs (lib/companion, M6 and M7)
 
-Upstream's behaviour above is what the app was written against. Ours keeps the frames identical and differs only where the device's own rules (M6, Q320–Q327) or a quirk call for it. `test/test_companion` checks each point.
+Upstream's behaviour above is what the app was written against. Ours answers protocol 14, as upstream at our pin (M7, Q421), keeps the frames identical, and differs only where the device's own rules (M6, Q320–Q327; M7, Q420–Q441) or a quirk call for it. `test/test_companion` checks each point.
 
 | Upstream | Ours | Why |
 |---|---|---|
-| `FIRMWARE_VER_CODE` 14 | 10: DEVICE_INFO with every field up to v10 | The commands added after v10 are outside Q324; answering 14 would invite the app to use them. To be checked against the app in step 4. |
 | DEVICE_INFO's PIN: the saved one, often 0 | Always 0 | The PIN is random, shown on the device, never set from the app (Q322). |
 | The app's contacts: its own table, auto-add configurable | The node list (24), every node heard (Q326); `manual_add_contacts` 0 | One node, two screens (Q320). |
-| ADD_UPDATE_CONTACT: adds a contact or replaces every field of one | For a node in the list, only the favourite flag (bit 0 of `flags`, offset 34) is taken, `00`; the same flag (another change) or an unknown key: `01 01` | The node list is the contacts (Q326); a favourite stays on it when it's full, as upstream's (Q336). |
+| ADD_UPDATE_CONTACT: adds a contact or replaces every field of one | For a node in the list, only its flags (offset 34, bits 0–4: the favourite and the four permissions) are taken, `00`; bits 5–7 are ignored; the same flags (another change) or an unknown key: `01 01`. A device without permissions yet takes the favourite alone | The node list is the contacts (Q326); a favourite stays on it when it's full, as upstream's (Q336); the permissions are what the node may ask of this device (Q422). |
+| Telemetry modes: three settings, SELF_INFO byte 46, set by SET_OTHER_PARAMS, which stores whatever it is sent and always answers `00` (it reads byte 1 even from a 1-byte frame) | Fixed: byte 46 is `0x05` (base and location by each node's flags, environment never). SET_OTHER_PARAMS is `00` only when every byte it carries is what SELF_INFO says (manual add 0, modes `0x05`, the position policy as the device's, multi-acks 0), `01 01` otherwise, and for `26` alone | No new Settings rows (Q423). |
+| SET_AUTOADD_CONFIG: stored, always `00` (byte 1 read even from a 1-byte frame) | `00` only for `3A 1F` or `3A 1F 00`, what GET answers; `01 01` otherwise, and for `3A` alone | The device adds every node heard and overwrites the oldest non-favourite (Q326, Q437). |
+| SET_PATH_HASH_MODE, SEND_RAW_PACKET | `01 01` | A setting of every flood the device starts, and any bytes on the air with nothing to check them (Q440). |
+| SET_FLOOD_SCOPE_KEY, SET_DEFAULT_FLOOD_SCOPE: floods are scoped by them | Stored and answered as upstream (the default by the device, on flash; the override and "unscoped" until the Bluetooth session ends), but every flood goes unscoped. GET_DEFAULT_FLOOD_SCOPE's name is zero-padded | Scoping for real is a later step (Q439). Upstream's name keeps the stale tail of a longer one. |
+| SEND_CHANNEL_DATA: the path and data type read past a short frame | `01 06` when the frame doesn't hold them, checked after the path length and before the channel | Quirk 2. |
+| RUN_CLI_COMMAND: upstream's `handleCommand`, the radio settings included | The device's own commands: the read-only set, `set name`, the time zone and `reboot` (Q431); `01 01` from a device without them | Settings stays the place for the radio, Wi-Fi, the PIN and the key. |
+| Commands are answered at once: the contacts are loaded at boot, before the app can connect | After a start, the commands that name or list nodes (2, 4, 9, 13, 15, 26, 30, 39, 42, 50, 57) wait until the node list is read back from the card, and every command behind one waits too; at most 4 wait, a fifth is `01 04`. A disconnect drops them | So GET_CONTACT_BY_KEY doesn't answer "not found" for a node the card holds (Q441). The app sends one command and waits for its reply. |
 | SET_ADVERT_NAME, SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the name, the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
 | REMOVE_CONTACT, SEND_CHANNEL_TXT_MSG shorter than their fields: read past the frame | `01 06` (illegal argument) | Quirk 2: refused rather than read from stale bytes. |
-| SEND_TXT_MSG: `txt_type` 0, 1 or 3; the app retries with `attempt` 1, 2… | Plain text only (`01 01` otherwise); a retry (same contact prefix, same timestamp) gets the first SENT again and nothing is sent | Remote commands are M7. Our node makes its own 3 attempts (M5, Q311), and SEND_CONFIRMED carries the attempt-0 ACK code the first SENT gave. |
-| SENT's timeout: one attempt's | The device's, for all its attempts | So the app doesn't retry while the node still is. |
+| SEND_TXT_MSG: `txt_type` 0, 1 or 3; the app retries plain text with `attempt` 1, 2…, and a text over 158 bytes is refused from attempt 4 | `txt_type` 0, 1 or 3 too (2 or 4 and up: `01 01`, before the recipient is looked up). Plain text: a retry (same contact prefix, same timestamp) gets the first SENT again and nothing is sent, and 160 bytes whatever the attempt. CLI (1, 3) as upstream: each is sent anew, SENT's code 0 | Our node makes its own 3 attempts (M5, Q311), and SEND_CONFIRMED carries the attempt-0 ACK code the first SENT gave; it appends no attempt byte. A command goes with the device's clock, so a resend is a new command (Q427). |
+| SENT's timeout: one attempt's | The device's, for all its attempts, for plain text | So the app doesn't retry while the node still is. |
 | SET_DEVICE_TIME: never backwards | The device decides | The phone's time is a clock among GNSS and Wi-Fi time (Q325). |
 | Message frames made when a message arrives, in the app version of that moment | Made when the app syncs it, in the version it last gave | Quirk 8: a message received before the first DEVICE_QUERY still reaches a V3 app as V3. |
 | Offline queue full: the oldest channel message goes, or the new one if all are private | The oldest goes, whatever it is | Q327. |

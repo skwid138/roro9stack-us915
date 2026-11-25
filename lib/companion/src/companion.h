@@ -23,7 +23,7 @@ constexpr size_t kQueue = 16;  // messages waiting for the phone (Q327)
 constexpr size_t kMaxChannels = MAX_GROUP_CHANNELS;  // Public and 7 more, as the device follows them (mesh_tables.h)
 constexpr size_t kMaxContacts = MAX_CONTACTS;  // the node list (Q326)
 constexpr size_t kMaxText = 160;  // upstream's MAX_TEXT_LEN
-constexpr uint8_t kFirmwareVerCode = 10;  // the protocol version we answer with: DEVICE_INFO's fields up to v10
+constexpr uint8_t kFirmwareVerCode = 14;  // upstream's latest release, which is our pin (M7, Q421)
 
 enum Cmd : uint8_t {
     kAppStart = 1,
@@ -49,7 +49,23 @@ enum Cmd : uint8_t {
     kGetContactByKey = 30,
     kGetChannel = 31,
     kSetChannel = 32,
+    kSetOtherParams = 38,
+    kSendTelemetryReq = 39,
     kGetAdvertPath = 42,
+    kSendBinaryReq = 50,
+    kSetFloodScopeKey = 54,
+    kSendControlData = 55,
+    kGetStats = 56,
+    kSendAnonReq = 57,
+    kSetAutoaddConfig = 58,
+    kGetAutoaddConfig = 59,
+    kGetAllowedRepeatFreq = 60,
+    kSetPathHashMode = 61,
+    kSendChannelData = 62,
+    kSetDefaultFloodScope = 63,
+    kGetDefaultFloodScope = 64,
+    kSendRawPacket = 65,
+    kRunCliCommand = 66,
 };
 
 enum Resp : uint8_t {
@@ -70,6 +86,12 @@ enum Resp : uint8_t {
     kChannelMsgRecvV3 = 17,
     kChannelInfo = 18,
     kAdvertPath = 22,
+    kStats = 24,
+    kAutoaddConfig = 25,
+    kAllowedRepeatFreq = 26,
+    kChannelDataRecv = 27,
+    kDefaultFloodScope = 28,
+    kCliReply = 29,
 };
 
 enum Push : uint8_t {
@@ -79,7 +101,25 @@ enum Push : uint8_t {
     kPushMsgWaiting = 0x83,
     kPushLoginSuccess = 0x85,
     kPushLoginFail = 0x86,
+    kPushTelemetryResponse = 0x8B,
+    kPushBinaryResponse = 0x8C,
+    kPushControlData = 0x8E,
 };
+
+// A private message's kind (upstream's TXT_TYPE_*).
+enum TxtType : uint8_t { kTxtPlain = 0, kTxtCliData = 1, kTxtSigned = 2, kTxtCliCommand = 3 };
+
+// A node's flags in its contact record: the favourite, and what this device lets that node ask of it (Q422).
+enum ContactFlag : uint8_t {
+    kFlagFavourite = 0x01,
+    kFlagTelemetryBase = 0x02,  // the battery and the chip's temperature
+    kFlagTelemetryLocation = 0x04,  // the position too, with base
+    kFlagTelemetryEnvironment = 0x08,  // never answered: no such sensor (Q423)
+    kFlagRemoteCli = 0x10,
+};
+constexpr uint8_t kContactFlags = 0x1F;  // the bits the app may set; upstream uses no others
+// SELF_INFO's telemetry modes, fixed (Q423): base and location by each node's flags, environment never.
+constexpr uint8_t kTelemetryModes = 0x05;
 
 // Byte 1 of an error reply.
 enum class Err : uint8_t { None = 0, Unsupported = 1, NotFound = 2, TableFull = 3, BadState = 4, FileIo = 5, IllegalArg = 6 };
@@ -91,7 +131,7 @@ struct Contact {
     PublicKey key;
     std::string name;
     uint8_t type = 1;  // ADV_TYPE_*: 1 chat, 2 repeater, 3 room server, 4 sensor
-    uint8_t flags = 0;
+    uint8_t flags = 0;  // ContactFlag: the favourite and the node's permissions
     uint8_t pathLen = kPathUnknown;  // upstream's encoded path length, or kPathUnknown
     uint8_t path[64] = {};
     uint32_t advertTimestamp = 0;  // by the node's clock
@@ -128,11 +168,32 @@ struct ChannelSlot {
     uint8_t secret[16] = {};
 };
 
-// A private message from the app (CMD_SEND_TXT_MSG), once the device took it.
+// A private message or a request from the app, once the device took it.
 struct Sending {
-    uint32_t id = 0;  // the device's name for it, in delivered()
+    // A message: the device's name for it, in delivered(). A request: its tag, which SENT gives the app and
+    // binaryResponse() takes back.
+    uint32_t id = 0;
     bool flood = false;  // no route known: sent to every repeater
-    uint32_t timeoutMs = 0;  // how long the app should wait for delivered() before it gives up
+    uint32_t timeoutMs = 0;  // how long the app should wait for delivered() (or the answer) before it gives up
+};
+
+// GET_STATS's counters (Q436), from the device's LoRa driver and mesh.
+struct Statistics {
+    uint32_t uptimeS = 0;
+    uint16_t errFlags = 0;  // as upstream's Dispatcher: 0x01 event queue full, 0x02 CAD timeout, 0x04 RX start timeout
+    uint8_t queued = 0;  // packets waiting to go out
+    int16_t noiseFloor = 0;  // dBm
+    int8_t lastRssi = 0;  // dBm
+    float lastSnr = 0;  // dB
+    uint32_t txAirS = 0, rxAirS = 0;  // airtime since the start
+    uint32_t recv = 0, sent = 0, sentFlood = 0, sentDirect = 0, recvFlood = 0, recvDirect = 0, recvErrors = 0;
+};
+
+// A flood scope (Q439): a region's name, and the key its floods would carry. Stored and answered only: every
+// flood still goes unscoped.
+struct FloodScope {
+    std::string name;  // at most 30 bytes; "" for none
+    uint8_t key[16] = {};
 };
 
 // What the protocol needs from the device. Every refusal is the device's: the protocol only answers.
@@ -168,6 +229,35 @@ class Device {
     virtual Err setTime(uint32_t utc) = 0;  // the phone's clock (Q325)
     virtual uint16_t batteryMv() = 0;
     virtual void storageKb(uint32_t& used, uint32_t& total) = 0;
+
+    // M7, step 1 (Q420-Q441). Each refuses until the device offers it, so the app is answered as before.
+    // A node's flags (ContactFlag), its favourite and its permissions; by default the favourite alone is taken.
+    virtual Err setPermissions(const PublicKey& key, uint8_t flags);
+    // A command (txtType kTxtCliData or kTxtCliCommand) to the node whose key starts with the 6 bytes given,
+    // by the device's clock, with no ACK (Q427).
+    virtual Err sendCli(const uint8_t[6], uint8_t /*txtType*/, const std::string&, Sending&) { return Err::Unsupported; }
+    // Requests: out.id is their tag. Telemetry and binary requests go to a node on the list; an anonymous one
+    // to any node, one off the list through a transient slot (Q434).
+    virtual Err requestTelemetry(const PublicKey&, Sending&) { return Err::Unsupported; }
+    virtual Err binaryRequest(const PublicKey&, const uint8_t*, size_t, Sending&) { return Err::Unsupported; }
+    virtual Err anonRequest(const PublicKey&, const uint8_t*, size_t, Sending&) { return Err::Unsupported; }
+    // The device's own telemetry, CayenneLPP (Q425).
+    virtual Err selfTelemetry(std::vector<uint8_t>& /*lpp*/) { return Err::Unsupported; }
+    // Data on a channel slot (Q433), by flood when pathLen is kPathUnknown, else by the path given (upstream's
+    // encoded length, then its bytes).
+    virtual Err sendChannelData(size_t /*index*/, uint8_t /*pathLen*/, const uint8_t* /*path*/, uint16_t /*dataType*/,
+                                const uint8_t* /*data*/, size_t /*len*/) {
+        return Err::Unsupported;
+    }
+    virtual Err sendControl(const uint8_t* /*payload*/, size_t) { return Err::Unsupported; }  // one hop (Q435)
+    virtual Err statistics(Statistics&) { return Err::Unsupported; }
+    // The phone's command, run on the device (Q431). The reply is the device's, "Unknown command" included.
+    virtual Err runCli(const std::string& /*command*/, std::string& /*reply*/) { return Err::Unsupported; }
+    // The default flood scope, kept on flash (Q439).
+    virtual FloodScope defaultScope() { return {}; }
+    virtual Err setDefaultScope(const FloodScope&) { return Err::Unsupported; }
+    // False after a start until the node list is read back from the card (Q441): commands about nodes wait.
+    virtual bool contactsReady() { return true; }
 };
 
 // Where frames go: one call is one notification.
@@ -189,15 +279,23 @@ struct Received {
     // gets it as signed (txt_type 2), the author before the text.
     bool roomPost = false;
     uint8_t author[4] = {};
+    // A private one's kind otherwise (Q427, Q428): kTxtCliData for a command's reply, kTxtCliCommand for a
+    // command from a node not allowed to run it.
+    uint8_t txtType = kTxtPlain;
     std::string text;  // a channel one as sent: "Name: what they wrote"
+    // Channel data (channelDataHeard(), Q433): bytes of this type, in `text`.
+    bool data = false;
+    uint16_t dataType = 0;
 };
 
 class Companion {
    public:
     Companion(Device& device, Sink& sink) : device_(device), sink_(sink) {}
 
-    // A frame from the app. Every one gets its reply now, except GET_CONTACTS's records: poll() sends them.
+    // A frame from the app. Every one gets its reply now, except GET_CONTACTS's records (poll() sends them),
+    // and those about nodes while the node list isn't read yet: contactsReadyNow() answers them, in order (Q441).
     void handle(const uint8_t* frame, size_t len);
+    void contactsReadyNow();
     // One frame of a contact list being sent, if one is; false when there was nothing to send. The link
     // calls it when it can take another notification.
     bool poll();
@@ -216,6 +314,25 @@ class Companion {
     // with each start and a new message's delivered() must not reach it. The app's retry is sent again.
     void failed(uint32_t id);
     void loginResult(const PublicKey& key, bool ok, uint8_t permissions);  // a room's answer (Q339)
+    // Answers to the app's requests (Q426, Q434), pushed while it is connected: telemetry from the node with
+    // this key; a binary or anonymous request's by its tag; and a response that matched no request, whole, its
+    // own tag first (upstream's v1.18.0).
+    void telemetryResponse(const PublicKey& key, const uint8_t* lpp, size_t len);
+    void binaryResponse(uint32_t tag, const uint8_t* data, size_t len);
+    void strayResponse(const uint8_t* response, size_t len);
+    // Channel data heard (Q433): queued as a message is. pathLen as Received's.
+    void channelDataHeard(uint8_t channelIndex, uint8_t pathLen, float snr, uint16_t dataType, const uint8_t* data,
+                          size_t len);
+    // Control data heard one hop away (Q435): to a connected app only, never queued.
+    void controlHeard(float snr, int8_t rssi, uint8_t pathLen, const uint8_t* payload, size_t len);
+
+    // SET_FLOOD_SCOPE_KEY's, kept while Bluetooth runs, so until the next start (Q439): stored only, nothing is
+    // scoped on air.
+    struct ScopeOverride {
+        bool unscoped = false;
+        uint8_t key[16] = {};  // zeros: none, the default scope's
+    };
+    const ScopeOverride& floodScope() const { return scope_; }
 
     size_t waiting() const { return queue_.size(); }
     uint8_t appVersion() const { return appVersion_; }
@@ -242,8 +359,23 @@ class Companion {
     void deviceInfo();
     void startContacts(uint32_t since);
     void contactFrame(const Contact& c);
+    void dispatch(const uint8_t* frame, size_t len);
     void sendTxt(const uint8_t* frame, size_t len);
+    void sendCli(uint8_t txtType, const uint8_t* prefix, const std::string& text);
+    void sent(bool flood, uint32_t tagOrAck, uint32_t timeoutMs);
+    void requestSent(Err e, const Sending& s);
+    void addUpdateContact(const uint8_t* frame);
+    void telemetryRequest(const uint8_t* frame, size_t len);
+    void channelData(const uint8_t* frame, size_t len);
+    void getStats(uint8_t type);
+    void floodScopeKey(const uint8_t* frame, size_t len);
+    void setDefaultScope(const uint8_t* frame, size_t len);
+    void getDefaultScope();
+    void otherParams(const uint8_t* frame, size_t len);
+    void runCli(const uint8_t* frame, size_t len);
+    void telemetry(const PublicKey& key, const uint8_t* lpp, size_t len);
     void syncNext();
+    void channelDataFrame(const Received& m);
 
     Device& device_;
     Sink& sink_;
@@ -268,6 +400,10 @@ class Companion {
     Stats stats_;
     uint8_t command_ = 0;  // the one being handled
     Refusal lastRefusal_;
+    ScopeOverride scope_;
+    // Commands waiting for the node list, in the app's order (Q441). The app waits for each reply before it
+    // sends the next, so a few are enough.
+    std::vector<std::vector<uint8_t>> held_;
 };
 
 }  // namespace roro::companion
