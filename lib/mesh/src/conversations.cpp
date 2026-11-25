@@ -54,7 +54,7 @@ std::string Conversations::heard(const DirectMessage& message, const std::string
     return open ? "" : message.nodeName + " (private): " + message.text;
 }
 
-void Conversations::sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc) {
+ChannelMessage Conversations::sentChannel(size_t channel, uint32_t id, const std::string& text, uint32_t utc) {
     ChannelMessage m;
     m.channel = static_cast<uint8_t>(channel);
     m.own = true;
@@ -64,6 +64,7 @@ void Conversations::sentChannel(size_t channel, uint32_t id, const std::string& 
     m.text = text;
     history_.add(m);
     if (channel < channels_.size()) write(channelPath(channels_[channel]), formatMessageLine(m));
+    return m;
 }
 
 void Conversations::sentDirect(const PublicKey& node, const std::string& name, uint32_t id, const std::string& text,

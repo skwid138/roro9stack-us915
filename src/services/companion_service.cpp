@@ -300,7 +300,9 @@ Err CompanionService::sendDirect(const uint8_t prefix[6], uint32_t, const std::s
 Err CompanionService::sendChannel(size_t slot, const std::string& text) {
     int index = slots().indexOf(slot);
     if (index < 0) return Err::NotFound;  // an empty slot: never another channel's
+    sendingForApp_ = true;  // its own message, which it shows already: not handed back to it
     std::string why = mesh_.sendChannel(static_cast<size_t>(index), text);
+    sendingForApp_ = false;
     if (why.empty()) return Err::None;
     console.printf("bluetooth: the app's channel message not sent: %s\n", why.c_str());
     return Err::BadState;
@@ -331,8 +333,10 @@ void CompanionService::storageKb(uint32_t& used, uint32_t& total) {
     total = s.present ? static_cast<uint32_t>(s.totalBytes / 1024) : 0;
 }
 
+// What the device hears on a channel, and what it sends there itself from its own Mesh App, "name: text"
+// as a message heard from it would be; not what the app sent, which the app shows already.
 void CompanionService::meshChannelMessage(const mesh::ChannelMessage& m) {
-    if (m.own) return;
+    if (m.own && sendingForApp_) return;
     int slot = slots().slotOf(m.channel);  // the slot it's in now, which it keeps while queued
     if (slot < 0) return;
     companion::Received r;

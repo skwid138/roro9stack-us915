@@ -121,6 +121,7 @@ class CompanionService : public Service, private companion::Device, private comp
     };
     companion::SlotMap& slots();  // bound to the device's channels as they are now
     std::unique_ptr<Session> session_;
+    bool sendingForApp_ = false;  // in sendChannel: the channel message on its way is the app's own
 };
 
 }  // namespace roro
