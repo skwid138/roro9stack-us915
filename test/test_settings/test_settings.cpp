@@ -282,8 +282,8 @@ void test_a_stored_pair_out_of_order_keeps_screen_off_when_it_can() {
     loadsAs(&d5, &bad, 5, 60);
 }
 
-// The console's `normal` (src/main.cpp) sets dim 30, off 60, dim 30: one at a time, each checked
-// against the other's current value. That reaches 30 s / 60 s from every pair Settings allows.
+// The console's `normal` (src/console_commands.cpp) sets dim 30, off 60, dim 30: one at a time, each
+// checked against the other's current value. That reaches 30 s / 60 s from every pair Settings allows.
 void test_dim_30_off_60_dim_30_reaches_30_60_from_every_pair() {
     const int32_t dims[] = {5, 10, 15, 29, 30, 31, 59, 60, 120, 300, 599, 600};
     const int32_t offs[] = {10, 11, 30, 31, 60, 61, 120, 300, 600, 601, 1800, 3600};

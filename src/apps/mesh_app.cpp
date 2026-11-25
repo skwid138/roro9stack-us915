@@ -132,7 +132,7 @@ bool MeshApp::onChannelsKey(const KeyEvent& e) {
             open(View::Messages);
         } else {
             const auto& threads = mesh_.direct().threads();
-            if (static_cast<size_t>(i - channels) < threads.size()) openDirect(threads[i - channels].peer);
+            if (static_cast<size_t>(i - channels) < threads.size()) openDirect(threads[i - channels].node);
         }
     } else if (e.key == Key::Char && (e.ch == 'a' || e.ch == 'A')) {
         if (mesh_.channels().size() >= mesh::kMaxChannels) say("8 channels at most, Public included");
@@ -392,7 +392,7 @@ void MeshApp::drawChannels(Canvas& c) {
         [&](int i) {
             if (i < n) return mesh::channelValue(list[i], mesh_.unread(i));
             int unread = threads[i - n].unread;
-            return unread ? std::to_string(unread) + " new" : std::string(isRoom(threads[i - n].peer) ? "room" : "private");
+            return unread ? std::to_string(unread) + " new" : std::string(isRoom(threads[i - n].node) ? "room" : "private");
         });
 }
 

@@ -320,13 +320,13 @@ void MessageHistory::putKept(Kept& kept) {
 
 void DirectHistory::add(const PublicKey& node, const std::string& name, ChannelMessage m, bool unread) {
     auto it = threads_.begin();
-    while (it != threads_.end() && it->peer != node) ++it;
+    while (it != threads_.end() && it->node != node) ++it;
     Thread t;
     if (it != threads_.end()) {
         t = std::move(*it);
         threads_.erase(it);
     } else {
-        t.peer = node;
+        t.node = node;
     }
     if (!name.empty()) t.name = name;
     bytes_ += m.text.size();
@@ -361,7 +361,7 @@ DirectHistory::Kept DirectHistory::takeKept() {
 
 bool DirectHistory::putRestored(const Kept& kept, const PublicKey& node, const std::string& name, ChannelMessage& m) {
     for (const Thread& t : kept.threads)
-        if (t.peer == node) {
+        if (t.node == node) {
             for (const ChannelMessage& k : t.messages)
                 if (sameAsCard(k, m)) return false;
             break;
@@ -379,7 +379,7 @@ void DirectHistory::putKept(Kept& kept) {
         int unread = t.unread;
         bool any = !t.messages.empty();
         while (!t.messages.empty()) {
-            add(t.peer, t.name, std::move(t.messages.front()), false);
+            add(t.node, t.name, std::move(t.messages.front()), false);
             t.messages.pop_front();
         }
         if (any) threads_.front().unread = unread;
@@ -403,13 +403,13 @@ bool DirectHistory::update(uint32_t id, MessageState state, const ChannelMessage
 
 const DirectHistory::Thread* DirectHistory::find(const PublicKey& node) const {
     for (const Thread& t : threads_)
-        if (t.peer == node) return &t;
+        if (t.node == node) return &t;
     return nullptr;
 }
 
 void DirectHistory::markRead(const PublicKey& node) {
     for (Thread& t : threads_)
-        if (t.peer == node) t.unread = 0;
+        if (t.node == node) t.unread = 0;
 }
 
 int DirectHistory::totalUnread() const {

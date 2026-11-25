@@ -6,7 +6,8 @@
 
 // The console's commands, as one table (architecture review, finding #2): their names, the words they take
 // after them, whether they run in Safe Mode, and what `help` prints. Over USB serial, the Debug Console and
-// the Shell alike. src/main.cpp runs them, one `case` for each Cmd: the compiler then says when one has none.
+// the Shell alike. src/console_commands.cpp runs them, one `case` for each Cmd: the compiler then says when
+// one has none.
 // site/tools/gen_dev_docs.py reads kCommandHelp and the Safe Mode flags from command_table.cpp.
 namespace roro::debug {
 
