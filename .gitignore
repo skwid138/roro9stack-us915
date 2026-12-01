@@ -1,6 +1,7 @@
 .pio/
 .vscode/
 *.pyc
+.claude/
 
 # Private signing keys never belong in the repository (ADR 0003)
 *key.pem
