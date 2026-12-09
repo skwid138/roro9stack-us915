@@ -92,8 +92,11 @@ bool MeshApp::onKey(const KeyEvent& e) {
         case View::Node:
             if (e.key == Key::Up) nodeTop_ = std::max(0, nodeTop_ - 1);
             else if (e.key == Key::Down) nodeTop_++;
+            else if (e.key == Key::Char && (e.ch == 'r' || e.ch == 'R') && node_.type == 2 && administer_)
+                administer_(node_.key);  // Q467: Repeater Admin, logged in to it
             else if (e.key == Key::Char && (e.ch == 'm' || e.ch == 'M')) {  // a private conversation (M5)
-                if (node_.type != 1 && node_.type != 3) say("Only chat nodes and rooms take messages");
+                if (node_.type == 2) say("A repeater takes commands: r administers it");
+                else if (node_.type != 1 && node_.type != 3) say("Only chat nodes and rooms take messages");
                 else openDirect(node_.key);
             }
             else if (e.key == Key::Back || e.key == Key::Select) open(View::Nodes);
@@ -170,6 +173,11 @@ bool MeshApp::isRoom(const meshcore::PublicKey& key) const {
     return false;
 }
 
+bool MeshApp::isRepeater(const meshcore::PublicKey& key) const {
+    mesh::NodeRecord n;
+    return mesh_.node(key, n) && n.type == 2;
+}
+
 void MeshApp::askPassword() {
     password_.setText("");
     view_ = View::Password;
@@ -209,6 +217,9 @@ bool MeshApp::onMessagesKey(const KeyEvent& e) {
         return true;
     }
     if (e.key == Key::Char && e.ctrl && (e.ch == 'l' || e.ch == 'L') && direct_ && isRoom(nodeKey_)) return askPassword(), true;
+    // A repeater's conversation holds the commands sent to it (Q427, Q474): Repeater Admin from here (Q467).
+    if (e.key == Key::Char && e.ctrl && (e.ch == 'a' || e.ch == 'A') && direct_ && administer_ && isRepeater(nodeKey_))
+        return administer_(nodeKey_), true;
     if (e.key == Key::Char && e.ctrl && (e.ch == 'r' || e.ch == 'R')) {
         const mesh::DirectHistory::Thread* t = direct_ ? mesh_.direct().find(nodeKey_) : nullptr;
         const mesh::ChannelMessage* failed = nullptr;
@@ -285,6 +296,7 @@ void MeshApp::help(std::vector<KeyHelp>& out) const {
         case View::Password: keys::add(out, keys::kMeshPassword); break;
         case View::Messages:
             if (direct_ && isRoom(nodeKey_)) keys::add(out, keys::kMeshRoom);
+            else if (direct_ && isRepeater(nodeKey_)) keys::add(out, keys::kMeshRepeater);
             else if (direct_) keys::add(out, keys::kMeshDirect);
             else keys::add(out, keys::kMeshChannel);
             break;
@@ -296,7 +308,11 @@ void MeshApp::help(std::vector<KeyHelp>& out) const {
 
 const char* MeshApp::helpTitle() const {
     switch (view_) {
-        case View::Messages: return !direct_ ? "Mesh: a channel" : isRoom(nodeKey_) ? "Mesh: a room" : "Mesh: a private conversation";
+        case View::Messages:
+            return !direct_                ? "Mesh: a channel"
+                   : isRoom(nodeKey_)      ? "Mesh: a room"
+                   : isRepeater(nodeKey_)  ? "Mesh: a repeater's commands"
+                                           : "Mesh: a private conversation";
         case View::Password: return "Mesh: a room's password";
         case View::Nodes: return "Mesh: the nodes";
         case View::Node: return "Mesh: a node";

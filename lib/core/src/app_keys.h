@@ -278,7 +278,82 @@ inline constexpr KeyHelp kMeshNodes[] = {
 inline constexpr KeyHelp kMeshNode[] = {
     {"; .", "scroll"},
     {"m", "a private conversation with it, or its room"},
+    {"r", "a repeater: administer it (Repeater Admin)"},
     {"Enter", "back to the nodes"},
+};
+
+// mesh-repeater: Mesh, a repeater's conversation (M7 step 2, Q467)
+inline constexpr KeyHelp kMeshRepeater[] = {
+    {"alt ; .", "older, newer"},
+    {"ctrl a", "administer it: Repeater Admin"},
+};
+
+// rptadm: Repeater Admin, the repeaters (M7 step 2, Q467)
+inline constexpr KeyHelp kRptAdm[] = {
+    {"; .", "up, down"},
+    {"Enter", "log in: the saved password, or asked"},
+    {"p", "log in with a password typed"},
+};
+
+// rptadm-password: Repeater Admin, the password
+inline constexpr KeyHelp kRptAdmPassword[] = {
+    {"Enter", "log in: kept if the repeater says yes"},
+    {"`", "back"},
+};
+
+// rptadm-groups: Repeater Admin, the groups
+inline constexpr KeyHelp kRptAdmGroups[] = {
+    {"; .", "up, down"},
+    {"Enter", "open the group: its values are read"},
+    {"l", "log in again, with a password typed"},
+    {"`", "back to the repeaters"},
+};
+
+// rptadm-rows: Repeater Admin, a group
+inline constexpr KeyHelp kRptAdmRows[] = {
+    {"; .", "up, down"},
+    {"Enter", "change it, run it, or open the page"},
+    {"i", "RptAdmHelp: what it does"},
+    {"r", "read the group again"},
+    {"`", "back to the groups"},
+};
+
+// rptadm-choice: Repeater Admin, a value
+inline constexpr KeyHelp kRptAdmChoice[] = {
+    {"; .", "up, down"},
+    {"Enter", "send it (a Danger one asks first)"},
+    {"i", "RptAdmHelp: what it does"},
+};
+
+// rptadm-value: Repeater Admin, a value typed
+inline constexpr KeyHelp kRptAdmValue[] = {
+    {"Enter", "check it, then send it"},
+};
+
+// rptadm-page: Repeater Admin, a page
+inline constexpr KeyHelp kRptAdmPage[] = {
+    {"; .", "scroll"},
+    {"r", "ask again"},
+    {"m", "more neighbours"},
+};
+
+// rptadm-trace: Repeater Admin, Trace
+inline constexpr KeyHelp kRptAdmTrace[] = {
+    {"Enter", "a trace to the repeater and back"},
+};
+
+// rptadm-console: Repeater Admin, the Console
+inline constexpr KeyHelp kRptAdmConsole[] = {
+    {"type, Enter", "send the command"},
+    {"Fn ; .", "commands you typed before"},
+    {"alt ; .", "scroll back, forward"},
+    {"`", "back to the groups"},
+};
+
+// rptadm-help: Repeater Admin, RptAdmHelp
+inline constexpr KeyHelp kRptAdmHelp[] = {
+    {"; .", "scroll"},
+    {"i  Enter", "close it"},
 };
 
 // mesh-add: Mesh, a channel to follow

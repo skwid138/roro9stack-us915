@@ -72,6 +72,7 @@
 #include "services/mesh_service.h"
 #include "services/companion_service.h"
 #include "apps/mesh_app.h"
+#include "apps/repeater_admin_app.h"
 #include "platform/sodium_random.h"
 #include "services/player_service.h"
 #include "services/storage_service.h"
@@ -304,7 +305,15 @@ void setup() {
     device.apps->registerFolder({"network", "Network", icons::folder_network});
     device.apps->registerFolder({"local", "Local", icons::folder_local});
     device.apps->registerFolder({"system", "System", icons::folder_system});
-    device.apps->registerApp({"mesh", "Mesh", false, new MeshApp(*device.meshService, device.settings, *device.clockService, *device.gnssService), icons::mesh, "radio"});
+    // Repeater Admin (M7 step 2, Q467): in the launcher, and from a repeater in the Mesh App.
+    auto* repeaterAdmin = new RepeaterAdminApp(*device.meshService);
+    AppManager* apps = device.apps;
+    device.apps->registerApp({"mesh", "Mesh", false, new MeshApp(*device.meshService, device.settings, *device.clockService, *device.gnssService,
+                                                                 [repeaterAdmin, apps](const meshcore::PublicKey& key) {
+                                                                     repeaterAdmin->administer(key);
+                                                                     apps->open("repeater-admin");
+                                                                 }), icons::mesh, "radio"});
+    device.apps->registerApp({"repeater-admin", "Repeater Admin", false, repeaterAdmin, icons::repeater_admin, "radio"});
     device.apps->registerApp({"lora", "LoRa Scanner", false, new LoraScannerApp(*device.radioService, *device.loraCapture, device.settings, *device.clockService), icons::lora, "radio"});
     device.apps->registerApp({"gnss", "GNSS", false, new GnssApp(*device.gnssService, device.settings, *device.storageService), icons::gnss, "radio"});
     device.apps->registerApp({"irc", "IRC", false, new IrcApp(*device.irc, *device.clockService, device.bus), icons::irc, "network"});

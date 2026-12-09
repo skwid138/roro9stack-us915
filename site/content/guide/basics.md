@@ -44,7 +44,7 @@ The home screen shows four folders, **Radio**, **Network**, **Local** and **Syst
 
 | Folder | Its Apps |
 |---|---|
-| Radio | [Mesh](/guide/mesh/), [LoRa Scanner](/guide/lora-scanner/), [GNSS](/guide/gnss/) |
+| Radio | [Mesh](/guide/mesh/), [Repeater Admin](/guide/repeater-admin/), [LoRa Scanner](/guide/lora-scanner/), [GNSS](/guide/gnss/) |
 | Network | [IRC](/guide/irc/), [SSH](/guide/ssh/), [Gemini](/guide/gemini/), [Wi-Fi Tools](/guide/wifi-tools/) |
 | Local | [Notes](/guide/notes/), [Storage](/guide/storage/), [Games](/guide/games/), [LED](/guide/led/) |
 | System | [Settings](/guide/settings/), [System](/guide/system/), [Shell](/guide/shell/) |

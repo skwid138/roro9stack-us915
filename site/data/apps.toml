@@ -18,6 +18,15 @@ alt = "The Mesh App's channels, Sending: Public, #roro-test, roro-private and a 
 guide = "/guide/mesh/"
 
 [[app]]
+tag = "Repeater Admin"
+group = "Radio"
+title = "Administer your MeshCore repeater"
+text = "Log in to a repeater from the keyboard and read its status, neighbours, access list, owner and telemetry. Every command it takes in groups, with its default, presets, a value typed and checked, and RptAdmHelp on each. A trace out and back, and a Console for the rest."
+fact = "A Danger command asks first, Cancel first"
+icon = 1
+guide = "/guide/repeater-admin/"
+
+[[app]]
 tag = "LoRa Scanner"
 group = "Radio"
 title = "See what is on the air"

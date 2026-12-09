@@ -29,6 +29,7 @@ constexpr size_t kScp = 89 * 1024;         // the copy over SFTP: a 200 KB uploa
 constexpr size_t kMeshStart = 28 * 1024;   // the node made and the card read back; running, it holds 18
 constexpr size_t kBluetooth = 50 * 1024;   // held while it runs, the stack's; a phone connecting adds about 4
 constexpr size_t kFileApp = 6 * 1024;      // Storage or Notes opening (3), and their list as it grows
+constexpr size_t kRepeaterAdmin = 6 * 1024;  // Repeater Admin open (M7 step 2): its menu, pages and Console; estimated, measure it
 // Older, not measured again with the commands above.
 constexpr size_t kInstall = 72 * 1024;     // an install, with its 7 KB task: 65 in it (2026-11-20, from 94.4 free: 22.5 left), the connection, the install's buffers (about 8) and full 16 KB records
 constexpr size_t kTlsStatic = 52 * 1024;   // a TLS connection before ADR 0006's dynamic buffers (ADR 0009): what carrying a download on is still counted from

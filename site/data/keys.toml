@@ -320,7 +320,104 @@ title = "Mesh, a node"
 rows = [
     ["; .", "scroll"],
     ["m", "a private conversation with it, or its room"],
+    ["r", "a repeater: administer it (Repeater Admin)"],
     ["Enter", "back to the nodes"],
+]
+
+[[scope]]
+id = "mesh-repeater"
+title = "Mesh, a repeater's conversation (M7 step 2, Q467)"
+rows = [
+    ["alt ; .", "older, newer"],
+    ["ctrl a", "administer it: Repeater Admin"],
+]
+
+[[scope]]
+id = "rptadm"
+title = "Repeater Admin, the repeaters (M7 step 2, Q467)"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "log in: the saved password, or asked"],
+    ["p", "log in with a password typed"],
+]
+
+[[scope]]
+id = "rptadm-password"
+title = "Repeater Admin, the password"
+rows = [
+    ["Enter", "log in: kept if the repeater says yes"],
+    ["`", "back"],
+]
+
+[[scope]]
+id = "rptadm-groups"
+title = "Repeater Admin, the groups"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "open the group: its values are read"],
+    ["l", "log in again, with a password typed"],
+    ["`", "back to the repeaters"],
+]
+
+[[scope]]
+id = "rptadm-rows"
+title = "Repeater Admin, a group"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "change it, run it, or open the page"],
+    ["i", "RptAdmHelp: what it does"],
+    ["r", "read the group again"],
+    ["`", "back to the groups"],
+]
+
+[[scope]]
+id = "rptadm-choice"
+title = "Repeater Admin, a value"
+rows = [
+    ["; .", "up, down"],
+    ["Enter", "send it (a Danger one asks first)"],
+    ["i", "RptAdmHelp: what it does"],
+]
+
+[[scope]]
+id = "rptadm-value"
+title = "Repeater Admin, a value typed"
+rows = [
+    ["Enter", "check it, then send it"],
+]
+
+[[scope]]
+id = "rptadm-page"
+title = "Repeater Admin, a page"
+rows = [
+    ["; .", "scroll"],
+    ["r", "ask again"],
+    ["m", "more neighbours"],
+]
+
+[[scope]]
+id = "rptadm-trace"
+title = "Repeater Admin, Trace"
+rows = [
+    ["Enter", "a trace to the repeater and back"],
+]
+
+[[scope]]
+id = "rptadm-console"
+title = "Repeater Admin, the Console"
+rows = [
+    ["type, Enter", "send the command"],
+    ["Fn ; .", "commands you typed before"],
+    ["alt ; .", "scroll back, forward"],
+    ["`", "back to the groups"],
+]
+
+[[scope]]
+id = "rptadm-help"
+title = "Repeater Admin, RptAdmHelp"
+rows = [
+    ["; .", "scroll"],
+    ["i  Enter", "close it"],
 ]
 
 [[scope]]

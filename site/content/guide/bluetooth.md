@@ -41,6 +41,9 @@ The app's **Configure your device** wizard fails at some steps (the device keeps
 | **Channels** | The device's channel list, Public first: the app can add, change and leave channels |
 | **Messages** | Channel and private messages, with **delivered** on private ones, as from the Mesh App |
 | **Rooms** | Logs in to a room server and posts, as the [Mesh App](/guide/mesh/#rooms) does; a password that works is kept on the device |
+| **Repeaters** | Logs in to a repeater as its admin and opens the app's admin screens: see [a repeater from the app](#a-repeater-from-the-app) |
+| **Trace path**, **Discover path** | A trace along a path and back, with the SNR of each hop; a path discovery, by flood, which finds the way to a node and back |
+| **RX log** | Every packet the device hears, as it hears it, while the app is connected |
 | **Advert** | Sends the device's advert |
 | **Time** | The phone's clock sets the device's when neither Wi-Fi nor a GNSS fix has, so the device can send with neither |
 | **Remote admin** of another node | Commands (`ver`, `status`, a repeater's `neighbors`...) go to that node, if it allows the device. The command and the reply also show in that node's conversation in the [Mesh App](/guide/mesh/), the command as yours (`$ ver`), the reply as the node's: not unread, and no Notification |
@@ -52,6 +55,18 @@ The app's **Configure your device** wizard fails at some steps (the device keeps
 What it **can't** do: change the device's position or radio settings (Settings owns them), or reach its key, which leaves the device by USB only. It can change the device's **Name** (1 to 31 bytes from the app), as Settings would: it goes out in the next advert. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
 
 **Messages wait for the phone:** while it is away, the device keeps the last **16** messages it receives for it, and the app gets them when it connects again. A private message sent to the device while the phone is away is still marked delivered at once: the device received it.
+
+## A repeater from the app
+
+The app administers a MeshCore repeater through the device, as [Repeater Admin](/guide/repeater-admin/) does on the device itself:
+
+1. In the app, open the repeater's contact and log in with its **admin password**. The app's admin screens open once the repeater says yes; the password is then **kept on the device**, as a room's, for [Repeater Admin](/guide/repeater-admin/) too.
+2. **Status**, **Neighbours**, **Access list**, **Owner info** and **Telemetry** fill from the repeater's answers.
+3. Its **command line** sends commands (`ver`, `get radio`...): each command and its reply also show in the repeater's conversation in the [Mesh App](/guide/mesh/#a-repeater), a password written `****`.
+
+**A wrong password gets no answer at all**, as from MeshCore's own firmware: the app's wait ends on its own. **Without the real time**, the device refuses the login and every request to a repeater (the app says **Bad State**), since the repeater would drop them as replays: let Wi-Fi, a GNSS fix or the phone set the clock first. A successful admin login makes the repeater a **favourite**, so a full node list doesn't drop it.
+
+**Trace path** goes along the path you give and comes back with the SNR each hop heard it at. **Discover path** asks a node by flood, within the [10% airtime limit](/guide/mesh/#rules-it-keeps), and shows the way there and back without changing the route the device keeps. The **RX log** lists every packet heard while the app is connected, and costs no airtime; when Bluetooth can't keep up, packets are left out of it, never the app's answers.
 
 ## The device console
 
