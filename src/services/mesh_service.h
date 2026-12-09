@@ -49,6 +49,13 @@ class MeshObserver {
     virtual void meshControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
         (void)snr, (void)rssi, (void)payload, (void)len;
     }
+    // M7 step 2: a trace back (Q479), a path discovery's answer (Q479), and every packet heard while the RX log
+    // is on (Q480).
+    virtual void meshTrace(const mesh::TraceResult& trace) { (void)trace; }
+    virtual void meshPathDiscovered(const mesh::DiscoveredPath& path) { (void)path; }
+    virtual void meshRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
+        (void)snr, (void)rssi, (void)raw, (void)len;
+    }
 };
 
 // The MeshCore mesh, listening (docs/milestones/M4.md, ADR 0011). While Settings > Mesh is on (the
@@ -130,6 +137,32 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     std::string sendChannelData(size_t channel, uint8_t pathLen, const uint8_t* path, uint16_t dataType,
                                 const uint8_t* data, size_t len);
     std::string sendControl(const uint8_t* payload, size_t len);
+    // M7 step 2, for the phone's app: a status request (Q478), a trace and a path discovery (Q479), as the
+    // requests above. The RX log (Q480): every packet heard to the observer's meshRawPacket, while on.
+    std::string requestStatus(const meshcore::PublicKey& node, mesh::Sent& out);
+    std::string sendTrace(uint32_t tag, uint32_t authCode, uint8_t flags, const uint8_t* hashes, size_t len, mesh::Sent& out);
+    std::string discoverPath(const meshcore::PublicKey& node, mesh::Sent& out);
+    void setRawLog(bool on);
+
+    // The Repeater Admin App (M7 step 2, Q467-Q475): one repeater at a time. While `admin` is set, what the App
+    // sends that repeater is answered to it, not to the phone's app: its login, its commands' replies (matched by
+    // their `xx|` prefix), its requests' and its traces' answers (by their tags). Each send says "" or why not;
+    // without real time a repeater would drop it as a replay, and it isn't sent (Q465).
+    void setAdmin(MeshObserver* admin, const meshcore::PublicKey* repeater);
+    std::string adminLogin(const meshcore::PublicKey& node, const std::string& password = "");
+    // A command (txt_type 1, as the phone's app sends it): `shown` is what the conversation writes, without its
+    // prefix and its passwords masked (Q473, Q474).
+    std::string adminCli(const meshcore::PublicKey& node, const std::string& text, const std::string& shown, mesh::Sent& out);
+    enum class AdminAsk : uint8_t { Status, Telemetry, Binary };
+    std::string adminRequest(const meshcore::PublicKey& node, AdminAsk ask, const uint8_t* data, size_t len, mesh::Sent& out);
+    // Out and back by `hashes` (Q479): its tag is made here.
+    std::string adminTrace(uint8_t flags, const uint8_t* hashes, size_t len, mesh::Sent& out);
+    // A password the node took (a new admin password, Q473), kept for the next login as a room's (Q463).
+    bool keepPassword(const meshcore::PublicKey& node, const std::string& password);
+    // How long one packet's answer from this node may take, as upstream's SENT says (its route, or a flood).
+    uint32_t answerTimeoutMs(const meshcore::PublicKey& node) const;
+    // "" once the device's clock is real, otherwise why administering waits (Q465).
+    std::string realTime() const;
     // The counts for the app's statistics (Q436): the node's, zeros while the mesh is off; the radio's.
     mesh::Stats nodeStats() const { return node_ ? node_->stats() : mesh::Stats{}; }
     float noiseFloor() const { return radio_.noiseFloor(); }
@@ -142,7 +175,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     bool forget(const meshcore::PublicKey& key);  // until its next advert
     bool forgetRoute(const meshcore::PublicKey& key);  // the next message to it floods
 
-    // Rooms, as a client (M6, Q339–Q342). A room's posts come as private messages from it, "author: text".
+    // Rooms, as a client (M6, Q339–Q342), and repeaters and sensors logged in to (M7 step 2, Q462). A room's
+    // posts come as private messages from it, "author: text".
     enum class RoomState : uint8_t { Out, LoggingIn, In, Refused };
     RoomState roomState(const meshcore::PublicKey& key) const;  // since the mesh started
     bool roomPasswordKept(const meshcore::PublicKey& key) const;
@@ -189,6 +223,9 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     void onChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
                        size_t len) override;
     void onControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override;
+    void onTrace(const mesh::TraceResult& trace) override;
+    void onPathDiscovered(const mesh::DiscoveredPath& path) override;
+    void onRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) override;
     // mesh::CardSink: a conversation's line, to the card
     void append(const std::string& path, const std::string& line) override { storage_.appendLine(path, line); }
     std::string nameOf(const meshcore::PublicKey& key) const;  // the Node's name from the node list, "" when it isn't on it
@@ -272,6 +309,23 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     };
     std::vector<Room> rooms_;  // those logged in to, or tried, since the mesh started
     Room* roomOf(const meshcore::PublicKey& key);
+    bool rawLog_ = false;  // the RX log is on (Q480), kept for the next start of the node
+    // The commands sent lately, the phone's and the App's (Q473, Q474): a reply is matched to its command by its
+    // prefix (or the node's last one), so its password is masked in the conversation, and the App's reply goes to
+    // the App alone, its prefix left out.
+    struct CliSent {
+        meshcore::PublicKey key;
+        std::string text;  // as sent, prefix included
+        bool fromApp;
+    };
+    std::vector<CliSent> cliSent_;
+    const CliSent* cliSentFor(const mesh::DirectMessage& reply) const;
+    void rememberCli(const meshcore::PublicKey& key, const std::string& text, bool fromApp);
+    MeshObserver* admin_ = nullptr;  // the Repeater Admin App, while it administers adminKey_
+    meshcore::PublicKey adminKey_;
+    bool adminLogin_ = false;  // the login on its way is the App's
+    std::vector<uint32_t> adminTags_;  // its requests' and traces' tags, the last few
+    bool adminTag(uint32_t tag, bool take);
 };
 
 }  // namespace roro

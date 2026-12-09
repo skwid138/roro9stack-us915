@@ -16,6 +16,7 @@
 #include "mesh_view.h"
 #include "platform/console.h"
 #include "radio_plan.h"
+#include "repeater_catalog.h"
 #include "platform/clock.h"
 #include "platform/sys.h"
 #include "platform/card.h"
@@ -92,6 +93,7 @@ void MeshService::enable(uint32_t nowMs) {
     ::mesh::LocalIdentity own;
     keyed_ = storedIdentity(own);
     node_->begin(keyed_ ? &own : nullptr);
+    node_->setRawLog(rawLog_);  // the phone may be connected already (Q480)
     channelText_.clear();
     applyChannels();
     readSeq_ = radio_.received();  // from now on
@@ -548,10 +550,22 @@ void MeshService::onDirectMessage(const mesh::DirectMessage& message) {
 
 // A node's reply to a command the phone sent it (Q427): in its conversation, never unread and no Notification;
 // or a command from a node not allowed to run one here (Q428): for the phone only, and said on the console.
+// The reply of a command sent from the Repeater Admin App goes to the App alone (Q474), without its prefix in the
+// conversation; a password in it is masked there whoever asked (Q473).
 void MeshService::onCliMessage(const mesh::DirectMessage& message) {
     if (message.txtType == 1) {
-        conversations_.commandReply(message);
+        const CliSent* sent = cliSentFor(message);
+        bool fromApp = sent && sent->fromApp;
+        mesh::DirectMessage shown = message;
+        shown.text = rpt::maskReply(sent ? std::string_view(sent->text) : std::string_view(), message.text);
+        std::string_view prefix, rest;
+        if (fromApp && rpt::splitPrefix(shown.text, prefix, rest)) shown.text = std::string(rest);
+        conversations_.commandReply(shown);
         ++revision_;
+        if (fromApp) {  // the App's, even when it has closed since: never the phone's
+            if (admin_ && message.node == adminKey_) admin_->meshDirectMessage(message);
+            return;
+        }
     } else {
         console.printf("mesh: a command from %s, not allowed commands here: %s\n", message.nodeName.c_str(),
                        message.text.c_str());
@@ -576,9 +590,35 @@ size_t MeshService::onTelemetryRequest(const mesh::NodeRecord& node, uint8_t kin
     return n;
 }
 
+// An answer to the Repeater Admin App's request goes to the App alone, by its tag (Q474).
 void MeshService::onResponse(const meshcore::PublicKey& node, uint32_t tag, mesh::ResponseKind kind,
                              const uint8_t* data, size_t len) {
+    if (adminTag(tag, true)) {
+        if (admin_) admin_->meshResponse(node, tag, kind, data, len);
+        return;
+    }
     if (observer_) observer_->meshResponse(node, tag, kind, data, len);
+}
+
+void MeshService::onTrace(const mesh::TraceResult& trace) {
+    if (adminTag(trace.tag, true)) {
+        if (admin_) admin_->meshTrace(trace);
+        return;
+    }
+    if (observer_) observer_->meshTrace(trace);
+}
+
+void MeshService::onPathDiscovered(const mesh::DiscoveredPath& path) {
+    if (observer_) observer_->meshPathDiscovered(path);
+}
+
+void MeshService::onRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
+    if (observer_) observer_->meshRawPacket(snr, rssi, raw, len);
+}
+
+void MeshService::setRawLog(bool on) {
+    rawLog_ = on;
+    if (node_) node_->setRawLog(on);
 }
 
 // Bytes, not text (Q433): for the phone's app only, never in the Mesh App.
@@ -651,10 +691,15 @@ void MeshService::forgetRoomPassword(const meshcore::PublicKey& key) {
     settings_.setString(Setting::MeshRooms, p.text());
 }
 
+// A room's answer is a Notification (M6); a repeater's or a sensor's isn't (the App or the phone shows it), and
+// the Repeater Admin App's own login is answered to the App alone.
 void MeshService::onLogin(const mesh::LoginResult& result) {
     Room* r = roomOf(result.key);
+    bool forApp = adminLogin_ && result.key == adminKey_;
+    if (forApp) adminLogin_ = false;
+    bool room = result.nodeType == 3 || result.nodeType == 0;
     std::string name = nameOf(result.key);
-    if (name.empty()) name = "the room";
+    if (name.empty()) name = room ? "the room" : "the repeater";
     if (r) {
         r->state = result.ok ? RoomState::In : RoomState::Refused;
         if (result.ok && !r->password.empty()) {  // the password that worked is kept (Q341)
@@ -664,8 +709,14 @@ void MeshService::onLogin(const mesh::LoginResult& result) {
         r->password.clear();
     }
     ++revision_;
-    notify(name + (result.ok ? ": logged in" : ": the password was refused"));
-    if (observer_) observer_->meshLogin(result);
+    if (room) notify(name + (result.ok ? ": logged in" : ": the password was refused"));
+    else
+        console.printf("mesh: %s: %s\n", name.c_str(), !result.ok ? "the login was refused" : result.admin ? "logged in as admin" : "logged in");
+    if (forApp) {
+        if (admin_) admin_->meshLogin(result);
+    } else if (observer_) {
+        observer_->meshLogin(result);
+    }
 }
 
 void MeshService::onSendUpdate(const mesh::SendUpdate& update) {
@@ -749,9 +800,127 @@ std::string MeshService::sendCli(const meshcore::PublicKey& node, uint8_t txtTyp
     std::string why = sendable();
     if (!why.empty()) return why;
     if (!node_->sendCli(node, txtType, text, out, &why)) return why.empty() ? "not sent" : why;
-    conversations_.commandSent(node, nameOf(node), text, utc());
+    conversations_.commandSent(node, nameOf(node), rpt::maskCommand(text), utc());  // Q473
+    rememberCli(node, text, false);
     ++revision_;
     return "";
+}
+
+std::string MeshService::requestStatus(const meshcore::PublicKey& node, mesh::Sent& out) {
+    std::string why = sendable();
+    if (why.empty() && !node_->requestStatus(node, out, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+std::string MeshService::sendTrace(uint32_t tag, uint32_t authCode, uint8_t flags, const uint8_t* hashes, size_t len,
+                                   mesh::Sent& out) {
+    std::string why = sendable();
+    if (why.empty() && !node_->sendTrace(tag, authCode, flags, hashes, len, out, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+std::string MeshService::discoverPath(const meshcore::PublicKey& node, mesh::Sent& out) {
+    std::string why = sendable();
+    if (why.empty() && !node_->discoverPath(node, out, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+// The Repeater Admin App (Q467-Q475).
+void MeshService::setAdmin(MeshObserver* admin, const meshcore::PublicKey* repeater) {
+    admin_ = admin;
+    if (repeater && *repeater != adminKey_) {
+        adminKey_ = *repeater;
+        adminLogin_ = false;
+    }
+    if (!admin) adminLogin_ = false;
+}
+
+std::string MeshService::realTime() const {
+    if (const_cast<MeshService*>(this)->utc()) return "";
+    return "No real time yet: the repeater would drop it as a replay. Wi-Fi, a GNSS fix or the phone sets the clock";
+}
+
+std::string MeshService::adminLogin(const meshcore::PublicKey& node, const std::string& password) {
+    std::string why = node_ ? realTime() : "the mesh is off";
+    if (why.empty()) why = login(node, password);
+    if (why.empty()) adminLogin_ = node == adminKey_;
+    return why;
+}
+
+std::string MeshService::adminCli(const meshcore::PublicKey& node, const std::string& text, const std::string& shown,
+                                  mesh::Sent& out) {
+    std::string why = node_ ? realTime() : "the mesh is off";
+    if (why.empty()) why = sendable();
+    if (!why.empty()) return why;
+    if (!node_->sendCli(node, 1, text, out, &why)) return why.empty() ? "not sent" : why;
+    conversations_.commandSent(node, nameOf(node), shown, utc());
+    rememberCli(node, text, true);
+    ++revision_;
+    return "";
+}
+
+std::string MeshService::adminRequest(const meshcore::PublicKey& node, AdminAsk ask, const uint8_t* data, size_t len,
+                                      mesh::Sent& out) {
+    std::string why = node_ ? realTime() : "the mesh is off";
+    if (why.empty()) why = sendable();
+    if (!why.empty()) return why;
+    bool ok = ask == AdminAsk::Status      ? node_->requestStatus(node, out, &why)
+              : ask == AdminAsk::Telemetry ? node_->requestTelemetry(node, out, &why)
+                                           : node_->binaryRequest(node, data, len, out, &why);
+    if (!ok) return why.empty() ? "not sent" : why;
+    adminTags_.push_back(out.tag);
+    if (adminTags_.size() > 8) adminTags_.erase(adminTags_.begin());
+    return "";
+}
+
+std::string MeshService::adminTrace(uint8_t flags, const uint8_t* hashes, size_t len, mesh::Sent& out) {
+    std::string why = sendable();
+    if (!why.empty()) return why;
+    uint32_t tag = 0, auth = 0;
+    esp_fill_random(&tag, sizeof tag);
+    esp_fill_random(&auth, sizeof auth);
+    if (!node_->sendTrace(tag, auth, flags, hashes, len, out, &why)) return why.empty() ? "not sent" : why;
+    adminTags_.push_back(tag);
+    if (adminTags_.size() > 8) adminTags_.erase(adminTags_.begin());
+    return "";
+}
+
+bool MeshService::adminTag(uint32_t tag, bool take) {
+    auto it = std::find(adminTags_.begin(), adminTags_.end(), tag);
+    if (it == adminTags_.end()) return false;
+    if (take) adminTags_.erase(it);
+    return true;
+}
+
+bool MeshService::keepPassword(const meshcore::PublicKey& node, const std::string& password) {
+    mesh::NodePasswords p(settings_.getString(Setting::MeshRooms));
+    return p.set(node, password) && settings_.setString(Setting::MeshRooms, p.text());
+}
+
+uint32_t MeshService::answerTimeoutMs(const meshcore::PublicKey& node) const {
+    lora::RadioSettings m = lora::meshSettings();
+    uint32_t air = lora::airtimeMs(MAX_TRANS_UNIT, m.sf, m.bwKHz, m.cr, m.preamble);
+    mesh::Route r;
+    if (route(node, r) && r.len != 0xFF) return 500 + (6 * air + 250) * ((r.len & 63) + 1);
+    return 500 + 16 * air;
+}
+
+void MeshService::rememberCli(const meshcore::PublicKey& key, const std::string& text, bool fromApp) {
+    cliSent_.push_back({key, text, fromApp});
+    if (cliSent_.size() > 8) cliSent_.erase(cliSent_.begin());
+}
+
+// The command a reply answers: the one with its prefix, or the node's last.
+const MeshService::CliSent* MeshService::cliSentFor(const mesh::DirectMessage& reply) const {
+    std::string_view prefix, rest;
+    bool prefixed = rpt::splitPrefix(reply.text, prefix, rest);
+    const CliSent* last = nullptr;
+    for (const CliSent& c : cliSent_) {
+        if (c.key != reply.node) continue;
+        if (prefixed && c.text.size() > 2 && std::string_view(c.text).substr(0, 3) == reply.text.substr(0, 3)) return &c;
+        last = &c;
+    }
+    return last;
 }
 
 // The requests below: "" when it went; why not otherwise, never "" for one that didn't.

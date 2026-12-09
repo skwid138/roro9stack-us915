@@ -99,6 +99,11 @@ class CompanionService : public Service, private companion::Device, private comp
     companion::FloodScope defaultScope() override;
     companion::Err setDefaultScope(const companion::FloodScope& scope) override;
     bool contactsReady() override { return mesh_.nodesRead(); }
+    // M7 step 2 (Q478, Q479)
+    companion::Err statusRequest(const meshcore::PublicKey& key, companion::Sending& out) override;
+    companion::Err tracePath(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* hashes, size_t len,
+                             companion::Sending& out) override;
+    companion::Err discoverPath(const meshcore::PublicKey& key, companion::Sending& out) override;
     // companion::Sink
     void send(const uint8_t* frame, size_t len) override;
     // MeshObserver
@@ -113,6 +118,9 @@ class CompanionService : public Service, private companion::Device, private comp
     void meshChannelData(uint8_t channel, float snr, uint8_t pathLen, uint16_t dataType, const uint8_t* data,
                          size_t len) override;
     void meshControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override;
+    void meshTrace(const mesh::TraceResult& trace) override;
+    void meshPathDiscovered(const mesh::DiscoveredPath& path) override;
+    void meshRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) override;
 
     uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;
     void logLink();

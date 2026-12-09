@@ -90,6 +90,7 @@ void CompanionService::tick(uint32_t nowMs) {
     if (!link_.running()) return;
     if (!settings_.getBool(Setting::Bluetooth)) {  // off: at once, and its memory back (on again takes a restart)
         mesh_.setObserver(nullptr);
+        mesh_.setRawLog(false);
         if (wasReady_) session_->companion.connected(false);
         wasReady_ = false;
         link_.end();
@@ -113,6 +114,7 @@ void CompanionService::tick(uint32_t nowMs) {
         wasReady_ = ready;
         session_->out.clear();
         session_->companion.connected(ready);
+        mesh_.setRawLog(ready);  // the RX log only while the app is connected (Q480)
         console.printf("bluetooth: %s\n", ready ? "the app is connected" : "the app went away");
     }
     // The node list read back after a start (Q441): the commands held for it are answered now.
@@ -171,7 +173,10 @@ void CompanionService::logLink() {
 }
 
 void CompanionService::send(const uint8_t* frame, size_t len) {
-    if (session_->out.size() >= kOutQueue) {
+    // The RX log (Q480) is dropped when the queue is half full, as upstream drops it when full: so that it never
+    // takes the place of an answer the app waits for.
+    bool rxLog = len && frame[0] == companion::kPushLogRxData;
+    if (session_->out.size() >= (rxLog ? kOutQueue / 2 : kOutQueue)) {
         outDropped_++;
         return;
     }
@@ -382,12 +387,22 @@ void CompanionService::meshChannelMessage(const mesh::ChannelMessage& m) {
     session_->companion.received(r);
 }
 
+// Upstream's 14-byte answer, rooms too (Q464): the is-admin byte, the server's clock, its permissions and firmware
+// level, 0 from an old server's "OK".
 void CompanionService::meshLogin(const mesh::LoginResult& result) {
-    session_->companion.loginResult(result.key, result.ok, result.permissions);
+    companion::LoginAnswer a;
+    a.key = result.key;
+    a.ok = result.ok;
+    a.admin = result.admin;
+    a.permissions = result.permissions;
+    a.serverClock = result.serverClock;
+    a.firmwareLevel = result.firmwareLevel;
+    session_->companion.loginAnswer(a);
 }
 
-// Rooms (Q339): the app's password is tried, and kept if the room says yes (Q341). Logged in or not is
-// the Mesh Service's, since the mesh started; logging out only forgets that (the room keeps its list).
+// Rooms (Q339), repeaters and sensors (Q462): the app's password is tried, and kept if the node says yes (Q341,
+// Q463). Without real time a repeater's is refused, `01 04` (Q465): the Mesh Service says so. Logged in or not is
+// the Mesh Service's, since the mesh started; logging out only forgets that (the node keeps its list).
 Err CompanionService::login(const meshcore::PublicKey& key, const std::string& password, companion::Sending& out) {
     mesh::NodeRecord room;
     if (!mesh_.node(key, room)) return Err::NotFound;
@@ -596,7 +611,7 @@ void CompanionService::meshResponse(const meshcore::PublicKey& node, uint32_t ta
         case mesh::ResponseKind::Binary:
         case mesh::ResponseKind::Anon: return session_->companion.binaryResponse(tag, data, len);
         case mesh::ResponseKind::Unmatched: return session_->companion.strayResponse(data, len);
-        case mesh::ResponseKind::Status: return;  // nothing asks for one here yet: wired in M7 step 2's item 4
+        case mesh::ResponseKind::Status: return session_->companion.statusResponse(node, data, len);  // Q478
     }
 }
 
@@ -610,6 +625,50 @@ void CompanionService::meshChannelData(uint8_t channel, float snr, uint8_t pathL
 // Zero hop always (Q435): no path.
 void CompanionService::meshControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
     session_->companion.controlHeard(snr, static_cast<int8_t>(std::clamp<int>(rssi, -128, 127)), 0, payload, len);
+}
+
+// M7 step 2: the status (Q478), a trace and a path discovery (Q479), as the other requests: refused by the Mesh
+// Service without real time or while Listening, `01 04`.
+Err CompanionService::statusRequest(const meshcore::PublicKey& key, companion::Sending& out) {
+    mesh::NodeRecord node;
+    if (!mesh_.node(key, node)) return Err::NotFound;
+    mesh::Sent sent;
+    return requestSent("status request", mesh_.requestStatus(key, sent), sent, out);
+}
+
+Err CompanionService::tracePath(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* hashes, size_t len,
+                                companion::Sending& out) {
+    mesh::Sent sent;  // SENT gives the app its own tag back (the protocol's)
+    return requestSent("trace", mesh_.sendTrace(tag, auth, flags, hashes, len, sent), sent, out);
+}
+
+Err CompanionService::discoverPath(const meshcore::PublicKey& key, companion::Sending& out) {
+    mesh::NodeRecord node;
+    if (!mesh_.node(key, node)) return Err::NotFound;
+    mesh::Sent sent;
+    return requestSent("path discovery", mesh_.discoverPath(key, sent), sent, out);
+}
+
+void CompanionService::meshTrace(const mesh::TraceResult& t) {
+    companion::TraceData d;
+    d.tag = t.tag;
+    d.authCode = t.authCode;
+    d.flags = t.flags;
+    d.hashLen = t.hashLen;
+    std::memcpy(d.hashes, t.hashes, sizeof d.hashes);
+    d.snrCount = t.snrCount;
+    std::memcpy(d.snrs, t.snrs, sizeof d.snrs);
+    d.lastSnr = t.lastSnr;
+    session_->companion.traceData(d);
+}
+
+void CompanionService::meshPathDiscovered(const mesh::DiscoveredPath& p) {
+    session_->companion.pathDiscovered(p.node, p.outLen, p.out, p.inLen, p.in);
+}
+
+// The RX log (Q480): only while the app is connected, as the Mesh Service is told (setRawLog).
+void CompanionService::meshRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
+    session_->companion.rxLog(snr, static_cast<int8_t>(std::clamp<int>(static_cast<int>(std::lround(rssi)), -128, 127)), raw, len);
 }
 
 void CompanionService::printStatus(Out& out) const {
