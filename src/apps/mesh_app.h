@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,8 +24,10 @@ namespace roro {
 // the Mesh Service, which listens whether the App is open or not; nothing here transmits.
 class MeshApp : public App {
    public:
-    MeshApp(MeshService& mesh, Settings& settings, ClockService& clock, GnssService& gnss)
-        : mesh_(mesh), settings_(settings), clock_(clock), gnss_(gnss) {}
+    // `administer`: opens Repeater Admin on a repeater (M7 step 2, Q467).
+    using Administer = std::function<void(const meshcore::PublicKey&)>;
+    MeshApp(MeshService& mesh, Settings& settings, ClockService& clock, GnssService& gnss, Administer administer = nullptr)
+        : mesh_(mesh), settings_(settings), clock_(clock), gnss_(gnss), administer_(std::move(administer)) {}
     void onEnter() override;
     void onExit() override;
     bool onKey(const KeyEvent& e) override;
@@ -44,6 +47,7 @@ class MeshApp : public App {
     bool onMessagesKey(const KeyEvent& e);
     void openDirect(const meshcore::PublicKey& key);  // a room logs in first (Q339)
     bool isRoom(const meshcore::PublicKey& key) const;
+    bool isRepeater(const meshcore::PublicKey& key) const;
     void askPassword();
     bool onPasswordKey(const KeyEvent& e);
     void drawPassword(Canvas& c);
@@ -63,6 +67,7 @@ class MeshApp : public App {
     Settings& settings_;
     ClockService& clock_;
     GnssService& gnss_;
+    Administer administer_;
     View view_ = View::Channels;
     ListModel channels_{kListRows};
     ListModel nodes_{kListRows};
