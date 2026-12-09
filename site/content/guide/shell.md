@@ -43,7 +43,7 @@ Type a command and press <kbd>Enter</kbd>. `help` lists them all; the [command r
 
 Type an App's name **with a capital letter** to open it, without going back to the Launcher:
 
-`Irc`  `Wifi`  `Gnss`  `Gemini`  `Lora`  `Mesh`  `Storage`  `Notes`  `Ssh`  `System`  `Settings`
+`Irc`  `Wifi`  `Gnss`  `Gemini`  `Lora`  `Mesh`  `Repeater`  `Storage`  `Notes`  `Ssh`  `System`  `Settings`
 
 The capital is the difference: every command is in small letters, every App starts with a capital. <kbd>Tab</kbd> completes them too.
 

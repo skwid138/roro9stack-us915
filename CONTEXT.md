@@ -44,6 +44,26 @@ _Avoid_: DM (in docs), private message
 A MeshCore room server: a Node that keeps the messages posted to it for the Nodes that log in with its password, and sends each one what was posted while it was away. The device is a member of Rooms, not a server (M7). In the Mesh App a Room is a conversation of its own, each post read as "author: text"; the device keeps each Room's password, and logs in when the Room is opened.
 _Avoid_: chat room, group
 
+**Repeater**:
+A MeshCore Node that passes the mesh's packets on, and takes no messages. Its owner administers it from afar, with an **Admin login**, from **Repeater Admin** or the MeshCore app through the device (M7).
+_Avoid_: relay, router, node (alone, when the kind matters)
+
+**Admin login**:
+Logging in to a **Repeater** with its admin password, which lets the device read and change its settings. The repeater answers a wrong password with nothing at all. The password that worked is kept on the device with the **Rooms**' (12 in all), and nothing is sent to a Repeater until the device has the real time, since it would drop it as a replay. An admin login makes the Repeater a favourite of the node list. A guest login (the guest password, often none) gets its status, neighbours, owner and base telemetry only.
+_Avoid_: session, connection, sign-in
+
+**Access list**:
+The Nodes a **Repeater** keeps with their rights there: admin, read-only, or guest (guests aren't saved). Only a Node in it can be heard by the Repeater; an **Admin login** puts the device in it, and an admin's `setperm` changes it. Not the device's own **Permissions**.
+_Avoid_: ACL (in docs), contacts, allow list
+
+**Repeater Admin**:
+The App that administers a **Repeater** from the device: it lists the Repeaters of the node list, logs in, and shows the Repeater's settings in groups, each row with its value, its default, presets and a value typed, its **RptAdmHelp**, and a confirmation for a Danger command; pages for its status, neighbours, **Access list**, owner and telemetry, a trace, and a Console for any command. Its exchanges are written in the Repeater's conversation in the Mesh App.
+_Avoid_: remote admin (the MeshCore app's name for the same), repeater settings, CLI app
+
+**RptAdmHelp**:
+The popup that `i` opens on a row of **Repeater Admin** (the owner's name for it): the command the row sends, the values it takes and its default, what it does, and what it changes on the **Repeater** (saved, after a restart, for a while, Danger).
+_Avoid_: tooltip, help panel (the **Help panel** lists keys)
+
 **Permissions**:
 What a Node may ask of this device (M7): its telemetry (the battery's voltage and the chip's temperature), its position too (only while the GNSS has a Fix), and a few read-only commands (CLI: `ver`, `status`...). None at first; given per Node from the MeshCore app, and kept with the Node on the SD card. A Node without them gets no answer.
 _Avoid_: rights, ACL, admin
@@ -280,6 +300,8 @@ _Avoid_: telnet, remote shell, Debug Build (there is one firmware)
 - A **Tunnel** rides on the **Wi-Fi Service**'s connection and ends with it; the next connection starts it afresh.
 - **Sharing** lasts as long as its screen: leaving the **Storage App** ends it.
 - A **Node** may be in several **Channels**. A **Direct Message** targets exactly one **Node**. A **Room** is a **Node** too: its posts reach only those logged in to it.
+- A **Repeater** is a **Node**; **Repeater Admin** administers one at a time, after an **Admin login** that puts the device in its **Access list**. **Rooms** and **Repeaters** share one store of passwords.
+- **Permissions** are what other **Nodes** may ask of this device; a **Repeater**'s **Access list** is what the device may ask of it.
 
 ## Flagged ambiguities
 

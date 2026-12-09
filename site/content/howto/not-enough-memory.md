@@ -35,6 +35,7 @@ Measured on the device on 2026-11-23. "To start" is the free memory it waits for
 | The [mesh](/guide/mesh/) starting | 28 KB | 18 KB | 38 KB |
 | A note open in the editor | 21 KB | 19 KB | one free block of about 16 KB |
 | Storage or Notes opening | 3 KB | 1 KB | 16 KB |
+| [Repeater Admin](/guide/repeater-admin/) open | | a few KB, estimated, not measured yet; nothing once you leave it | 16 KB |
 | [Bluetooth](/guide/bluetooth/), with or without the phone | | 50 KB | 60 KB, at the start (a restart) |
 | A LoRa capture, or the LoRa Scanner open | | 7 KB, for its list of 32 packets | |
 | The VPN tunnel | | under 2 KB | |

@@ -87,6 +87,14 @@ A **room** is a MeshCore room server: it keeps the posts of the members who log 
 
 The header says whether you are **in**, **logging in**, **refused**, or **not in**; <kbd>Ctrl</kbd> + <kbd>l</kbd> asks for the password again. The device remembers the time of the last post it received, with the room's node, so after a restart the room only sends what is newer. The [MeshCore app](/guide/bluetooth/) logs in to rooms through the device too.
 
+## A repeater
+
+A **repeater** passes the mesh's packets on; it takes no messages, but its owner administers it, from afar, once logged in with its admin password. [Repeater Admin](/guide/repeater-admin/) does that from the device: <kbd>r</kbd> on a repeater's node page opens it on that repeater, and so does <kbd>Ctrl</kbd> + <kbd>a</kbd> in its conversation.
+
+A repeater's **conversation** holds the commands sent to it, from Repeater Admin or the [MeshCore app](/guide/bluetooth/), each as yours (`$ get tx`), and its replies as its own: not unread, and no Notification. A password in a command or a reply is written `****`.
+
+**Rooms and repeaters share one store of passwords**: 12 nodes at most, each kept once the node says yes to it, never shown again. A room's is used each time the room is opened; a repeater's each time Repeater Admin logs in to it. Logging in to a repeater needs the real time first (Wi-Fi, a GNSS fix or the phone): a repeater drops what is stamped earlier than the last it saw from the device.
+
 ## What is kept, and where
 
 Everything heard and sent goes to the SD card, in `/mesh/`, as **plain text**: `nodes.log` for the nodes, a file per channel, and `dm-<key>.log` per private conversation. Anyone holding the card can read them. Removing a channel stops following it; what it had stays on the card.
@@ -117,4 +125,4 @@ When memory is short (the VPN, IRC and an SSH session all open, say), the mesh w
 
 What <kbd>Fn</kbd> + <kbd>h</kbd> shows on these screens. These tables are generated from the firmware's own lists, so they are always the current ones.
 
-{{ keys(scopes=["mesh", "mesh-channel", "mesh-direct", "mesh-nodes", "mesh-node", "mesh-add"]) }}
+{{ keys(scopes=["mesh", "mesh-channel", "mesh-direct", "mesh-room", "mesh-repeater", "mesh-nodes", "mesh-node", "mesh-add"]) }}
