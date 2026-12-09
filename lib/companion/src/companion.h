@@ -45,15 +45,18 @@ enum Cmd : uint8_t {
     kExportPrivateKey = 23,
     kImportPrivateKey = 24,
     kSendLogin = 26,
+    kSendStatusReq = 27,
     kHasConnection = 28,
     kLogout = 29,
     kGetContactByKey = 30,
     kGetChannel = 31,
     kSetChannel = 32,
+    kSendTracePath = 36,
     kSetOtherParams = 38,
     kSendTelemetryReq = 39,
     kGetAdvertPath = 42,
     kSendBinaryReq = 50,
+    kSendPathDiscoveryReq = 52,
     kSetFloodScopeKey = 54,
     kSendControlData = 55,
     kGetStats = 56,
@@ -102,8 +105,12 @@ enum Push : uint8_t {
     kPushMsgWaiting = 0x83,
     kPushLoginSuccess = 0x85,
     kPushLoginFail = 0x86,
+    kPushStatusResponse = 0x87,
+    kPushLogRxData = 0x88,
+    kPushTraceData = 0x89,
     kPushTelemetryResponse = 0x8B,
     kPushBinaryResponse = 0x8C,
+    kPushPathDiscoveryResponse = 0x8D,
     kPushControlData = 0x8E,
 };
 
@@ -214,8 +221,8 @@ class Device {
     // The last advert's path of the node whose key starts with these 7 bytes; false if none was heard.
     virtual bool advertPath(const uint8_t prefix[7], AdvertPath& out) = 0;
     virtual Err setFavourite(const PublicKey& key, bool on) = 0;  // a node's, kept on the list when it's full (Q336)
-    // Rooms (M6, Q339): a login on its way (its answer comes by loginResult()), whether one let us in,
-    // and forgetting that it did.
+    // Logins (M6, Q339; any node from M7 step 2, Q462): one on its way (its answer comes by loginAnswer()),
+    // whether one let us in, and forgetting that it did.
     virtual Err login(const PublicKey& key, const std::string& password, Sending& out) = 0;
     virtual bool loggedIn(const PublicKey& key) = 0;
     virtual void logout(const PublicKey& key) = 0;
@@ -262,6 +269,40 @@ class Device {
     virtual Err setDefaultScope(const FloodScope&) { return Err::Unsupported; }
     // False after a start until the node list is read back from the card (Q441): commands about nodes wait.
     virtual bool contactsReady() { return true; }
+
+    // M7 step 2 (Q462-Q480). login() above takes any node from now on (Q462); without real time, a login or
+    // request to a repeater or sensor is refused with BadState (Q465).
+    // A repeater's or room's status (Q478): out.id is the tag; the answer comes by statusResponse().
+    virtual Err statusRequest(const PublicKey&, Sending&) { return Err::Unsupported; }
+    // A trace (Q479): the app's tag and auth code, its flags (hash size) and the hashes, out and back. Always
+    // direct; SENT gives the app its own tag back, with out.timeoutMs; the answer by traceData().
+    virtual Err tracePath(uint32_t /*tag*/, uint32_t /*auth*/, uint8_t /*flags*/, const uint8_t* /*hashes*/, size_t,
+                          Sending&) {
+        return Err::Unsupported;
+    }
+    // A path discovery (Q479), always by flood: out.id is the tag; the answer by pathDiscovered().
+    virtual Err discoverPath(const PublicKey&, Sending&) { return Err::Unsupported; }
+};
+
+// A login's answer (Q464), as upstream's 14-byte LOGIN_SUCCESS carries it.
+struct LoginAnswer {
+    PublicKey key;
+    bool ok = false;
+    bool admin = false;
+    uint8_t permissions = 0;  // the server's ACL permissions
+    uint32_t serverClock = 0;  // 0 from an old server
+    uint8_t firmwareLevel = 0;
+};
+
+// A trace that came back (Q479), for PUSH_CODE_TRACE_DATA.
+struct TraceData {
+    uint32_t tag = 0, authCode = 0;
+    uint8_t flags = 0;
+    uint8_t hashLen = 0;
+    uint8_t hashes[64] = {};
+    uint8_t snrCount = 0;
+    int8_t snrs[64] = {};  // x4
+    float lastSnr = 0;
 };
 
 // Where frames go: one call is one notification.
@@ -317,7 +358,9 @@ class Companion {
     // One that failed, or was on its way when the mesh stopped: let go, as the node's ids start again
     // with each start and a new message's delivered() must not reach it. The app's retry is sent again.
     void failed(uint32_t id);
-    void loginResult(const PublicKey& key, bool ok, uint8_t permissions);  // a room's answer (Q339)
+    // A login's answer as M6 gave it (Q339): loginAnswer() with the server's ACL permissions (role in bits 0-1,
+    // 3 admin) and nothing else known. Kept until the wiring calls loginAnswer().
+    void loginResult(const PublicKey& key, bool ok, uint8_t permissions);
     // Answers to the app's requests (Q426, Q434), pushed while it is connected: telemetry from the node with
     // this key; a binary or anonymous request's by its tag; and a response that matched no request, whole, its
     // own tag first (upstream's v1.18.0).
@@ -329,6 +372,19 @@ class Companion {
                           size_t len);
     // Control data heard one hop away (Q435): to a connected app only, never queued.
     void controlHeard(float snr, int8_t rssi, uint8_t pathLen, const uint8_t* payload, size_t len);
+
+    // M7 step 2, pushed while the app is connected, never queued. A login's answer in upstream's 14-byte form,
+    // or 86 for a refusal by answer (Q464); a wrong password gets no answer, so no call.
+    void loginAnswer(const LoginAnswer& answer);
+    // A status (Q478): 87 00 <key prefix 6> <the stats after the tag>.
+    void statusResponse(const PublicKey& key, const uint8_t* stats, size_t len);
+    void traceData(const TraceData& trace);  // 89 (Q479); dropped when longer than a frame, as upstream
+    // A path discovery's answer (Q479): 8D, the paths as upstream's encoded lengths and bytes; dropped when a
+    // length isn't valid.
+    void pathDiscovered(const PublicKey& key, uint8_t outLen, const uint8_t* out, uint8_t inLen, const uint8_t* in);
+    // A packet heard, as received (Q480): 88; one over 173 bytes isn't pushed, as upstream. The link drops what
+    // it can't take.
+    void rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len);
 
     // SET_FLOOD_SCOPE_KEY's, kept while Bluetooth runs, so until the next start (Q439): stored only, nothing is
     // scoped on air.
@@ -370,6 +426,7 @@ class Companion {
     void requestSent(Err e, const Sending& s);
     void addUpdateContact(const uint8_t* frame);
     void telemetryRequest(const uint8_t* frame, size_t len);
+    void tracePath(const uint8_t* frame, size_t len);
     void channelData(const uint8_t* frame, size_t len);
     void getStats(uint8_t type);
     void floodScopeKey(const uint8_t* frame, size_t len);

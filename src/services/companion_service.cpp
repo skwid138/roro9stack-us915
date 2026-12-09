@@ -596,6 +596,7 @@ void CompanionService::meshResponse(const meshcore::PublicKey& node, uint32_t ta
         case mesh::ResponseKind::Binary:
         case mesh::ResponseKind::Anon: return session_->companion.binaryResponse(tag, data, len);
         case mesh::ResponseKind::Unmatched: return session_->companion.strayResponse(data, len);
+        case mesh::ResponseKind::Status: return;  // nothing asks for one here yet: wired in M7 step 2's item 4
     }
 }
 

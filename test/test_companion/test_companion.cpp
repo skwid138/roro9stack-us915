@@ -82,10 +82,12 @@ struct FakeDevice : Device {
         return Err::NotFound;
     }
     std::vector<std::string> logins;  // the passwords given
-    std::vector<PublicKey> in;  // rooms logged in to
+    std::vector<PublicKey> in;  // nodes logged in to
+    Err loginErr = Err::None;  // BadState: no real time yet (Q465)
     Err login(const PublicKey& key, const std::string& password, Sending& out) override {
         for (auto& n : nodes)
             if (n.key == key) {
+                if (loginErr != Err::None) return loginErr;
                 logins.push_back(password);
                 out.flood = true;
                 out.timeoutMs = 9000;
@@ -261,6 +263,38 @@ struct M7Device : FakeDevice {
     }
     bool ready = true;
     bool contactsReady() override { return ready; }
+
+    // M7 step 2 (Q478, Q479): the status request and path discovery to a node on the list, by the request's
+    // tag; a trace with the app's own. Without real time each is BadState (Q465), as the device refuses it.
+    bool realTime = true;
+    std::vector<PublicKey> statuses, discoveries;
+    Err statusRequest(const PublicKey& key, Sending& out) override {
+        Err e = request(key, nullptr, 0, out, false);
+        if (e == Err::None && !realTime) return Err::BadState;
+        if (e == Err::None) statuses.push_back(key);
+        return e;
+    }
+    Err discoverPath(const PublicKey& key, Sending& out) override {
+        Err e = request(key, nullptr, 0, out, false);
+        if (e == Err::None && !realTime) return Err::BadState;
+        if (e == Err::None) discoveries.push_back(key);
+        return e;
+    }
+    struct Trace {
+        uint32_t tag, auth;
+        uint8_t flags;
+        Bytes hashes;
+    };
+    std::vector<Trace> traces;
+    Err tracePath(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* hashes, size_t len,
+                  Sending& out) override {
+        if (sendErr != Err::None) return sendErr;
+        traces.push_back({tag, auth, flags, Bytes(hashes, hashes + len)});
+        out.id = 0xdeadbeef;  // not the app's: SENT must give the app its own tag
+        out.flood = true;  // nor this: a trace is direct
+        out.timeoutMs = 3010;
+        return Err::None;
+    }
 };
 
 struct Frames : Sink {
@@ -756,8 +790,11 @@ void test_rooms_login_and_posts() {  // M6, Q339
     Bytes has = {kHasConnection};
     has.insert(has.end(), room.key.data(), room.key.data() + 32);
     assertFrame(hex("00"), r.ask(has));
-    r.c.loginResult(room.key, true, 1);
-    assertFrame(hex("85 01 ab cd ef 01 23 45"), r.sink.last());
+    // M6's call, upstream's 14-byte answer from M7 step 2 (Q464): an admin, nothing else known.
+    r.c.loginResult(room.key, true, 3);
+    assertFrame(hex("85 01 ab cd ef 01 23 45 00 00 00 00 03 00"), r.sink.last());
+    r.c.loginResult(room.key, true, 1);  // read-only
+    assertFrame(hex("85 00 ab cd ef 01 23 45 00 00 00 00 01 00"), r.sink.last());
     r.c.loginResult(room.key, false, 1);
     assertFrame(hex("86 00 ab cd ef 01 23 45"), r.sink.last());
     Bytes out = {kLogout};
@@ -1339,6 +1376,281 @@ void test_at_most_four_commands_wait_for_the_card() {
     TEST_ASSERT_TRUE(r.sink.out.empty());
 }
 
+// ---- M7 step 2: administering a repeater (Q460-Q480) ----
+
+namespace {
+
+Bytes repeat(uint8_t byte, size_t n) { return Bytes(n, byte); }
+
+Bytes cat(Bytes a, const Bytes& b) {
+    a.insert(a.end(), b.begin(), b.end());
+    return a;
+}
+
+}  // namespace
+
+void test_a_login_goes_to_any_node() {  // Q462, Q465
+    Rig r;
+    Contact repeater = alice();
+    repeater.type = 2;
+    Contact sensor = alice();
+    sensor.type = 4;
+    sensor.key.bytes[0] = 0x5a;
+    r.dev.nodes = {repeater, sensor};
+    assertFrame(hex("06 01 ab cd ef 01 28 23 00 00"), r.ask(withKey(kSendLogin, repeater.key, hex("70 77"))));
+    assertFrame(hex("06 01 5a cd ef 01 28 23 00 00"), r.ask(withKey(kSendLogin, sensor.key)));  // no password
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.logins.size());
+    TEST_ASSERT_EQUAL_STRING("pw", r.dev.logins[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("", r.dev.logins[1].c_str());
+    // Without real time the device refuses it: the repeater would drop it as a replay (Q465).
+    r.dev.loginErr = Err::BadState;
+    assertFrame(hex("01 04"), r.ask(withKey(kSendLogin, repeater.key, hex("70 77"))));
+    TEST_ASSERT_EQUAL_UINT8(kSendLogin, r.c.lastRefusal().command);
+    Contact stranger = alice();
+    stranger.key.bytes[0] = 0x11;
+    assertFrame(hex("01 02"), r.ask(withKey(kSendLogin, stranger.key)));
+}
+
+void test_the_login_answer_is_upstreams_14_bytes() {  // Q464
+    Rig r;
+    LoginAnswer a;
+    a.key = alice().key;
+    a.ok = true;
+    a.admin = true;
+    a.permissions = 3;
+    a.serverClock = 0x69154110;
+    a.firmwareLevel = 2;
+    r.sink.out.clear();
+    r.c.loginAnswer(a);  // the reference's worked example, with Alice's key
+    assertFrame(hex("85 01 ab cd ef 01 23 45 10 41 15 69 03 02"), r.sink.last());
+    a.admin = false;  // a guest
+    a.permissions = 0;
+    r.c.loginAnswer(a);
+    assertFrame(hex("85 00 ab cd ef 01 23 45 10 41 15 69 00 02"), r.sink.last());
+    a.ok = false;  // a refusal by answer: 86, never with the admin byte
+    a.admin = true;
+    r.c.loginAnswer(a);
+    assertFrame(hex("86 00 ab cd ef 01 23 45"), r.sink.last());
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    r.c.connected(false);
+    r.sink.out.clear();
+    a.ok = true;
+    r.c.loginAnswer(a);
+    r.c.loginResult(a.key, true, 3);
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+    TEST_ASSERT_EQUAL_size_t(0, r.c.waiting());  // not queued
+}
+
+void test_a_status_request_is_sent_and_its_answer_pushed() {  // Q478
+    Rig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    r.dev.tag = 0x69154107;
+    // The reference's example: direct, the request's tag, 2804 ms.
+    assertFrame(hex("06 00 07 41 15 69 f4 0a 00 00"), r.ask(withKey(kSendStatusReq, a.key)));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.statuses.size());
+    TEST_ASSERT_TRUE(r.dev.statuses[0] == a.key);
+    r.sink.out.clear();
+    Bytes stats = hex("6e 0f 00 00 8c ff b5 ff");
+    r.c.statusResponse(a.key, stats.data(), stats.size());
+    assertFrame(hex("87 00 ab cd ef 01 23 45 6e 0f 00 00 8c ff b5 ff"), r.sink.last());
+    Bytes repeaterStats = repeat(0x42, 56);  // a repeater's whole struct: 64 bytes in all
+    r.c.statusResponse(a.key, repeaterStats.data(), repeaterStats.size());
+    assertFrame(cat(hex("87 00 ab cd ef 01 23 45"), repeaterStats), r.sink.last());
+
+    Bytes shortKey = withKey(kSendStatusReq, a.key);
+    shortKey.pop_back();
+    assertFrame(hex("01 01"), r.ask(shortKey));
+    Contact b = a;
+    b.key.bytes[0] ^= 1;
+    assertFrame(hex("01 02"), r.ask(withKey(kSendStatusReq, b.key)));
+    r.dev.realTime = false;
+    assertFrame(hex("01 04"), r.ask(withKey(kSendStatusReq, a.key)));
+    TEST_ASSERT_EQUAL_UINT8(kSendStatusReq, r.c.lastRefusal().command);
+    OldRig old;
+    old.dev.nodes.push_back(a);
+    assertFrame(hex("01 01"), old.ask(withKey(kSendStatusReq, a.key)));
+
+    r.c.connected(false);
+    r.sink.out.clear();
+    r.c.statusResponse(a.key, stats.data(), stats.size());
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+}
+
+void test_a_trace_is_sent_with_the_apps_tag() {  // Q479
+    Rig r;
+    // The reference's example: one repeater 5a, out and back.
+    assertFrame(hex("06 00 04 03 02 01 c2 0b 00 00"), r.ask(hex("24 04 03 02 01 00 00 00 00 00 5a 5a")));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.traces.size());
+    TEST_ASSERT_EQUAL_HEX32(0x01020304, r.dev.traces[0].tag);
+    TEST_ASSERT_EQUAL_HEX32(0, r.dev.traces[0].auth);
+    TEST_ASSERT_EQUAL_HEX8(0, r.dev.traces[0].flags);
+    assertFrame(hex("5a 5a"), r.dev.traces[0].hashes);
+    // 2-byte hashes and an auth code.
+    assertFrame(hex("06 00 04 03 02 01 c2 0b 00 00"), r.ask(hex("24 04 03 02 01 aa bb cc dd 01 5a 11 7c 22")));
+    TEST_ASSERT_EQUAL_HEX32(0xddccbbaa, r.dev.traces[1].auth);
+    TEST_ASSERT_EQUAL_HEX8(1, r.dev.traces[1].flags);
+    assertFrame(hex("5a 11 7c 22"), r.dev.traces[1].hashes);
+    // 64 hashes are taken, 1 or 2 bytes each.
+    Bytes head = hex("24 04 03 02 01 00 00 00 00");
+    TEST_ASSERT_EQUAL_HEX8(kSent, r.ask(cat(cat(head, hex("00")), repeat(0x5a, 64)))[0]);
+    TEST_ASSERT_EQUAL_HEX8(kSent, r.ask(cat(cat(head, hex("01")), repeat(0x5a, 128)))[0]);
+    TEST_ASSERT_EQUAL_size_t(4, r.dev.traces.size());
+}
+
+void test_a_traces_guards_are_upstreams() {  // Q479
+    Rig r;
+    Bytes head = hex("24 04 03 02 01 00 00 00 00");
+    assertFrame(hex("01 01"), r.ask(cat(head, hex("00"))));  // no hash
+    assertFrame(hex("01 01"), r.ask(hex("24 04 03 02 01")));
+    assertFrame(hex("01 06"), r.ask(cat(head, hex("01 5a 11 7c"))));  // not whole 2-byte hashes
+    assertFrame(hex("01 06"), r.ask(cat(head, hex("02 5a 11 7c 22 33 44"))));  // nor 4-byte ones
+    assertFrame(hex("01 06"), r.ask(cat(cat(head, hex("00")), repeat(0x5a, 65))));  // 65 hashes
+    assertFrame(hex("01 06"), r.ask(cat(cat(head, hex("01")), repeat(0x5a, 130))));
+    TEST_ASSERT_EQUAL_UINT8(kSendTracePath, r.c.lastRefusal().command);
+    TEST_ASSERT_TRUE(r.dev.traces.empty());
+    r.dev.sendErr = Err::TableFull;  // no packet to be had
+    assertFrame(hex("01 03"), r.ask(cat(head, hex("00 5a 5a"))));
+    OldRig old;
+    assertFrame(hex("01 01"), old.ask(cat(head, hex("00 5a 5a"))));
+}
+
+void test_trace_data_is_pushed_as_upstream() {  // Q479
+    Rig r;
+    TraceData t;
+    t.tag = 0x01020304;
+    t.hashLen = 2;
+    t.hashes[0] = t.hashes[1] = 0x5a;
+    t.snrCount = 2;
+    t.snrs[0] = 28;
+    t.snrs[1] = 24;
+    t.lastSnr = 7.5f;
+    r.sink.out.clear();
+    r.c.traceData(t);  // the reference's example: SNR 7, 6, then 7.5 dB here
+    assertFrame(hex("89 00 02 00 04 03 02 01 00 00 00 00 5a 5a 1c 18 1e"), r.sink.last());
+    // 2-byte hashes: a hop, so an SNR, per hash.
+    TraceData u;
+    u.tag = 0x01020304;
+    u.authCode = 0xddccbbaa;
+    u.flags = 1;
+    u.hashLen = 4;
+    memcpy(u.hashes, hex("5a 11 7c 22").data(), 4);
+    u.snrCount = 2;
+    u.snrs[0] = -40;
+    u.snrs[1] = 12;
+    u.lastSnr = -2.25f;
+    r.c.traceData(u);
+    assertFrame(hex("89 00 04 01 04 03 02 01 aa bb cc dd 5a 11 7c 22 d8 0c f7"), r.sink.last());
+    // 64 one-byte hashes: 141 bytes, which a frame holds.
+    TraceData full;
+    full.hashLen = 64;
+    full.snrCount = 64;
+    r.c.traceData(full);
+    TEST_ASSERT_EQUAL_size_t(141, r.sink.last().size());
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    full.hashLen = 65;  // more than the device keeps: not pushed
+    r.c.traceData(full);
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    r.c.connected(false);
+    r.c.traceData(t);
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    TEST_ASSERT_EQUAL_size_t(0, r.c.waiting());
+}
+
+void test_a_path_discovery_is_sent_by_flood_and_its_answer_pushed() {  // Q479
+    Rig r;
+    Contact a = alice();  // a path known: discovery goes by flood all the same
+    r.dev.nodes.push_back(a);
+    r.dev.tag = 0x69154108;
+    Bytes ask = withKey(kSendPathDiscoveryReq, a.key);
+    ask.insert(ask.begin() + 1, 0);
+    assertFrame(hex("06 01 08 41 15 69 f4 0a 00 00"), r.ask(ask));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.discoveries.size());
+    TEST_ASSERT_TRUE(r.dev.discoveries[0] == a.key);
+
+    r.sink.out.clear();
+    Bytes out = hex("5a 7c"), in = hex("5a 11");
+    r.c.pathDiscovered(a.key, 2, out.data(), 0x41, in.data());  // out 2 hops, back 1 hop of 2 bytes
+    assertFrame(hex("8d 00 ab cd ef 01 23 45 02 5a 7c 41 5a 11"), r.sink.last());
+    r.c.pathDiscovered(a.key, 0, nullptr, 0, nullptr);  // a neighbour, both ways
+    assertFrame(hex("8d 00 ab cd ef 01 23 45 00 00"), r.sink.last());
+    Bytes longest = repeat(0x33, 64);
+    r.c.pathDiscovered(a.key, 0x60, longest.data(), 0x3f, longest.data());  // 32 hops of 2 bytes, 63 of 1
+    Bytes back(longest.begin(), longest.end() - 1);
+    assertFrame(cat(cat(cat(hex("8d 00 ab cd ef 01 23 45 60"), longest), hex("3f")), back), r.sink.last());
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    // A length that isn't valid drops it, as upstream: a 4-byte hash, or more than 64 bytes.
+    r.c.pathDiscovered(a.key, 0xc1, longest.data(), 0, nullptr);
+    r.c.pathDiscovered(a.key, 0, nullptr, kPathUnknown, longest.data());
+    r.c.pathDiscovered(a.key, 0x61, longest.data(), 0, nullptr);
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    r.c.connected(false);
+    r.c.pathDiscovered(a.key, 2, out.data(), 0x41, in.data());
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    r.c.connected(true);
+
+    Bytes reserved = ask;
+    reserved[1] = 1;
+    assertFrame(hex("01 01"), r.ask(reserved));
+    Bytes shortKey = ask;
+    shortKey.pop_back();
+    assertFrame(hex("01 01"), r.ask(shortKey));
+    Bytes unknown = ask;
+    unknown[2] ^= 1;
+    assertFrame(hex("01 02"), r.ask(unknown));
+    r.dev.realTime = false;
+    assertFrame(hex("01 04"), r.ask(ask));
+    TEST_ASSERT_EQUAL_UINT8(kSendPathDiscoveryReq, r.c.lastRefusal().command);
+    OldRig old;
+    old.dev.nodes.push_back(a);
+    assertFrame(hex("01 01"), old.ask(ask));
+}
+
+void test_the_rx_log_goes_only_to_a_connected_app() {  // Q480
+    Rig r;
+    Bytes raw = hex("11 00 de ad be ef");
+    r.sink.out.clear();
+    r.c.rxLog(7.25f, -75, raw.data(), raw.size());
+    assertFrame(hex("88 1d b5 11 00 de ad be ef"), r.sink.last());
+    Bytes most = repeat(0x77, 173);  // a whole frame
+    r.c.rxLog(-3.5f, -120, most.data(), most.size());
+    assertFrame(cat(hex("88 f2 88"), most), r.sink.last());
+    Bytes over = repeat(0x77, 174);  // not cut: not pushed
+    r.c.rxLog(-3.5f, -120, over.data(), over.size());
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    r.c.connected(false);
+    r.c.rxLog(7.25f, -75, raw.data(), raw.size());
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    TEST_ASSERT_EQUAL_size_t(0, r.c.waiting());  // never queued
+}
+
+// The status request and path discovery name a node, so they wait for the node list as 50 does (Q441); a
+// trace names none, but behind a held command it waits too.
+void test_status_and_discovery_wait_for_the_card() {
+    Rig r;
+    r.dev.ready = false;
+    Contact a = alice();
+    Bytes discover = withKey(kSendPathDiscoveryReq, a.key);
+    discover.insert(discover.begin() + 1, 0);
+    TEST_ASSERT_TRUE(r.ask(withKey(kSendStatusReq, a.key)).empty());
+    TEST_ASSERT_TRUE(r.ask(discover).empty());
+    TEST_ASSERT_TRUE(r.ask(hex("24 04 03 02 01 00 00 00 00 00 5a 5a")).empty());
+    r.dev.nodes.push_back(a);
+    r.dev.ready = true;
+    r.sink.out.clear();
+    r.c.contactsReadyNow();
+    TEST_ASSERT_EQUAL_size_t(3, r.sink.out.size());
+    assertFrame(hex("06 00 00 41 15 69 f4 0a 00 00"), r.sink.out[0]);
+    assertFrame(hex("06 01 00 41 15 69 f4 0a 00 00"), r.sink.out[1]);
+    assertFrame(hex("06 00 04 03 02 01 c2 0b 00 00"), r.sink.out[2]);
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.statuses.size());
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.discoveries.size());
+
+    Rig t;  // nothing held: a trace is sent at once
+    t.dev.ready = false;
+    TEST_ASSERT_EQUAL_HEX8(kSent, t.ask(hex("24 04 03 02 01 00 00 00 00 00 5a 5a"))[0]);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_and_short_frames_get_unsupported);
@@ -1399,5 +1711,14 @@ int main(int, char**) {
     RUN_TEST(test_path_hash_mode_and_raw_packets_are_refused);
     RUN_TEST(test_node_list_commands_wait_for_the_card);
     RUN_TEST(test_at_most_four_commands_wait_for_the_card);
+    RUN_TEST(test_a_login_goes_to_any_node);
+    RUN_TEST(test_the_login_answer_is_upstreams_14_bytes);
+    RUN_TEST(test_a_status_request_is_sent_and_its_answer_pushed);
+    RUN_TEST(test_a_trace_is_sent_with_the_apps_tag);
+    RUN_TEST(test_a_traces_guards_are_upstreams);
+    RUN_TEST(test_trace_data_is_pushed_as_upstream);
+    RUN_TEST(test_a_path_discovery_is_sent_by_flood_and_its_answer_pushed);
+    RUN_TEST(test_the_rx_log_goes_only_to_a_connected_app);
+    RUN_TEST(test_status_and_discovery_wait_for_the_card);
     return UNITY_END();
 }

@@ -63,15 +63,24 @@ bool namesNodes(uint8_t command) {
         case kResetPath:
         case kRemoveContact:
         case kSendLogin:
+        case kSendStatusReq:
         case kGetContactByKey:
         case kGetAdvertPath:
         case kSendTelemetryReq:
         case kSendBinaryReq:
+        case kSendPathDiscoveryReq:
         case kSendAnonReq:
             return true;
         default:
             return false;
     }
+}
+
+// The bytes of a path of upstream's encoded length (PROTOCOL.md 2.5): hashes of 1 to 3 bytes, 64 bytes at
+// most. False for a length that isn't valid.
+bool pathBytes(uint8_t pathLen, size_t& bytes) {
+    bytes = static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
+    return (pathLen >> 6) != 3 && bytes <= 64;
 }
 
 }  // namespace
@@ -182,7 +191,9 @@ void Companion::dispatch(const uint8_t* f, size_t len) {
         case kAddUpdateContact:
             if (len < 36) break;
             return addUpdateContact(f);
-        case kSendLogin: {  // 1A <key 32> <password>: SENT, its tag the key's first 4 bytes, as upstream
+        // 1A <key 32> <password>: SENT, its tag the key's first 4 bytes, as upstream. Any node (Q462): a room, a
+        // repeater or a sensor; the device refuses what it can't log in to, BadState without real time (Q465).
+        case kSendLogin: {
             if (len < 33) break;
             Sending s;
             std::string password(reinterpret_cast<const char*>(f + 33), len - 33);
@@ -261,6 +272,19 @@ void Companion::dispatch(const uint8_t* f, size_t len) {
         }
         case kSendTelemetryReq:
             return telemetryRequest(f, len);
+        case kSendStatusReq: {  // 1B <key 32>: SENT with the request's tag, the answer by statusResponse() (Q478)
+            if (len < 33) break;
+            Sending s;
+            return requestSent(device_.statusRequest(PublicKey::fromBytes(f + 1), s), s);
+        }
+        case kSendTracePath:
+            return tracePath(f, len);
+        case kSendPathDiscoveryReq: {  // 34 00 <key 32>: always by flood, the answer by pathDiscovered() (Q479)
+            if (len < 34 || f[1] != 0) break;
+            Sending s;
+            if (Err e = device_.discoverPath(PublicKey::fromBytes(f + 2), s); e != Err::None) return error(e);
+            return sent(true, s.id, s.timeoutMs);
+        }
         case kSendBinaryReq: {  // 32 <key 32> <request, a byte at least>: its answer by binaryResponse()
             if (len < 34) break;
             Sending s;
@@ -476,6 +500,20 @@ void Companion::telemetryRequest(const uint8_t* f, size_t len) {
     requestSent(device_.requestTelemetry(PublicKey::fromBytes(f + 4), s), s);
 }
 
+// 24 <tag 4> <auth 4> <flags> <hashes>: the repeaters to go through, out and back, each 1 << (flags & 3) bytes
+// (Q479). Upstream's guards: a hash at least (and no more than a packet holds, which a frame never is), then
+// whole hashes, at most 64 of them. SENT is always direct and gives the app its own tag back.
+void Companion::tracePath(const uint8_t* f, size_t len) {
+    if (len <= 10 || len - 10 >= 179) return error(Err::Unsupported);
+    size_t n = len - 10;
+    uint8_t hashSize = f[9] & 3;
+    if (n % (size_t{1} << hashSize) != 0 || (n >> hashSize) > 64) return error(Err::IllegalArg);
+    uint32_t tag = get32(f + 1);
+    Sending s;
+    if (Err e = device_.tracePath(tag, get32(f + 5), f[9], f + 10, n, s); e != Err::None) return error(e);
+    sent(false, tag, s.timeoutMs);
+}
+
 void Companion::telemetry(const PublicKey& key, const uint8_t* lpp, size_t len) {
     uint8_t r[kMaxFrame] = {kPushTelemetryResponse, 0};
     memcpy(r + 2, key.data(), 6);
@@ -503,12 +541,9 @@ void Companion::strayResponse(const uint8_t* response, size_t len) {
 void Companion::channelData(const uint8_t* f, size_t len) {
     if (len < 4) return error(Err::IllegalArg);
     uint8_t pathLen = f[2];
-    size_t pathBytes = 0;
-    if (pathLen != kPathUnknown) {  // hashes of 1 to 3 bytes, 64 bytes at most
-        pathBytes = static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
-        if ((pathLen >> 6) == 3 || pathBytes > 64) return error(Err::IllegalArg);
-    }
-    size_t at = 3 + pathBytes;
+    size_t bytes = 0;
+    if (pathLen != kPathUnknown && !pathBytes(pathLen, bytes)) return error(Err::IllegalArg);
+    size_t at = 3 + bytes;
     if (len < at + 2) return error(Err::IllegalArg);  // upstream reads the path and type past the frame (quirk 2)
     if (f[1] >= kMaxChannels) return error(Err::NotFound);
     uint16_t type = static_cast<uint16_t>(f[at] | f[at + 1] << 8);
@@ -725,13 +760,6 @@ void Companion::channelDataFrame(const Received& m) {
     reply(r, append(r, 9, reinterpret_cast<const uint8_t*>(m.text.data()), m.text.size()));
 }
 
-void Companion::loginResult(const PublicKey& key, bool ok, uint8_t permissions) {
-    if (!connected_) return;  // the app asks again when it comes back
-    uint8_t r[8] = {ok ? kPushLoginSuccess : kPushLoginFail, ok ? permissions : static_cast<uint8_t>(0)};
-    memcpy(r + 2, key.data(), 6);  // as upstream's older form: the app takes it from any server
-    reply(r, sizeof r);
-}
-
 void Companion::advertHeard(const PublicKey& key) {
     if (!connected_) return;
     uint8_t r[33] = {kPushAdvert};
@@ -744,6 +772,74 @@ void Companion::pathUpdated(const PublicKey& key) {
     uint8_t r[33] = {kPushPathUpdated};
     memcpy(r + 1, key.data(), PublicKey::kSize);
     reply(r, sizeof r);
+}
+
+// Upstream's newer form for every server, rooms too (Q464): 85 <is admin> <key 6> <the server's clock 4>
+// <ACL permissions> <firmware level>, 14 bytes. A refusal by answer: 86 00 <key 6>.
+void Companion::loginAnswer(const LoginAnswer& a) {
+    if (!connected_) return;  // the app asks again when it comes back
+    uint8_t r[14] = {a.ok ? kPushLoginSuccess : kPushLoginFail, static_cast<uint8_t>(a.ok && a.admin ? 1 : 0)};
+    memcpy(r + 2, a.key.data(), 6);
+    if (!a.ok) return reply(r, 8);
+    put32(r + 8, a.serverClock);
+    r[12] = a.permissions;
+    r[13] = a.firmwareLevel;
+    reply(r, sizeof r);
+}
+
+void Companion::loginResult(const PublicKey& key, bool ok, uint8_t permissions) {
+    LoginAnswer a;
+    a.key = key;
+    a.ok = ok;
+    a.permissions = permissions;
+    a.admin = (permissions & 3) == 3;  // the role in bits 0-1, 3 admin
+    loginAnswer(a);
+}
+
+void Companion::statusResponse(const PublicKey& key, const uint8_t* stats, size_t len) {
+    if (!connected_) return;
+    uint8_t r[kMaxFrame] = {kPushStatusResponse, 0};
+    memcpy(r + 2, key.data(), 6);
+    reply(r, append(r, 8, stats, len));
+}
+
+// 89 00 <hash bytes> <flags> <tag 4> <auth 4> <hashes> <an SNR x4 per hop> <ours x4 for the last hop>: a hop per
+// hash, as upstream counts them (PROTOCOL.md 3.14); longer than a frame, it isn't pushed.
+void Companion::traceData(const TraceData& t) {
+    size_t n = t.hashLen, hops = n >> (t.flags & 3);
+    if (!connected_ || n > sizeof t.hashes || 12 + n + hops + 1 > kMaxFrame) return;
+    uint8_t r[kMaxFrame] = {kPushTraceData, 0, t.hashLen, t.flags};
+    put32(r + 4, t.tag);
+    put32(r + 8, t.authCode);
+    memcpy(r + 12, t.hashes, n);
+    memcpy(r + 12 + n, t.snrs, hops);
+    r[12 + n + hops] = static_cast<uint8_t>(snrQuarterDb(t.lastSnr));
+    reply(r, 12 + n + hops + 1);
+}
+
+// 8D 00 <key 6> <out length> <out> <in length> <in>: the lengths encoded, their bytes as GET_ADVERT_PATH's.
+void Companion::pathDiscovered(const PublicKey& key, uint8_t outLen, const uint8_t* out, uint8_t inLen,
+                               const uint8_t* in) {
+    size_t outBytes = 0, inBytes = 0;
+    if (!connected_ || !pathBytes(outLen, outBytes) || !pathBytes(inLen, inBytes)) return;  // as upstream: dropped
+    uint8_t r[8 + 2 * (1 + 64)] = {kPushPathDiscoveryResponse, 0};
+    memcpy(r + 2, key.data(), 6);
+    size_t n = 8;
+    r[n++] = outLen;
+    if (outBytes) memcpy(r + n, out, outBytes);
+    n += outBytes;
+    r[n++] = inLen;
+    if (inBytes) memcpy(r + n, in, inBytes);
+    n += inBytes;
+    reply(r, n);
+}
+
+// Every packet heard, as the radio gave it (Q480). As upstream, only to a connected app and never queued; one
+// that wouldn't fit a frame isn't cut, it isn't pushed.
+void Companion::rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len) {
+    if (!connected_ || len + 3 > kMaxFrame) return;
+    uint8_t r[kMaxFrame] = {kPushLogRxData, static_cast<uint8_t>(snrQuarterDb(snr)), static_cast<uint8_t>(rssi)};
+    reply(r, append(r, 3, raw, len));
 }
 
 }  // namespace roro::companion
