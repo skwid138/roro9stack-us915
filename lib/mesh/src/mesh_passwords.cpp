@@ -1,4 +1,4 @@
-#include "mesh_rooms.h"
+#include "mesh_passwords.h"
 
 #include <vector>
 
@@ -26,16 +26,16 @@ std::string join(const std::vector<std::string>& all) {
 
 }  // namespace
 
-RoomPasswords::RoomPasswords(const std::string& text) {
+NodePasswords::NodePasswords(const std::string& text) {
     std::vector<std::string> kept;
     for (const std::string& l : lines(text))
         if (l.size() > 17 && l[16] == '\t' && l.size() - 17 <= kMaxPassword) kept.push_back(l);  // others dropped
     text_ = join(kept);
 }
 
-std::string RoomPasswords::prefix(const PublicKey& key) { return key.hex(8); }
+std::string NodePasswords::prefix(const PublicKey& key) { return key.hex(8); }
 
-bool RoomPasswords::find(const PublicKey& key, std::string& password) const {
+bool NodePasswords::find(const PublicKey& key, std::string& password) const {
     std::string p = prefix(key);
     for (const std::string& l : lines(text_))
         if (l.compare(0, 16, p) == 0) {
@@ -45,24 +45,24 @@ bool RoomPasswords::find(const PublicKey& key, std::string& password) const {
     return false;
 }
 
-bool RoomPasswords::has(const PublicKey& key) const {
+bool NodePasswords::has(const PublicKey& key) const {
     std::string unused;
     return find(key, unused);
 }
 
-bool RoomPasswords::set(const PublicKey& key, const std::string& password) {
+bool NodePasswords::set(const PublicKey& key, const std::string& password) {
     if (password.empty() || password.size() > kMaxPassword || password.find('\n') != std::string::npos) return false;
     std::string p = prefix(key);
     std::vector<std::string> all;
     for (const std::string& l : lines(text_))
         if (l.compare(0, 16, p) != 0) all.push_back(l);
-    if (all.size() >= kMaxRooms) return false;
+    if (all.size() >= kMaxNodes) return false;
     all.push_back(p + "\t" + password);
     text_ = join(all);
     return true;
 }
 
-void RoomPasswords::forget(const PublicKey& key) {
+void NodePasswords::forget(const PublicKey& key) {
     std::string p = prefix(key);
     std::vector<std::string> all;
     for (const std::string& l : lines(text_))

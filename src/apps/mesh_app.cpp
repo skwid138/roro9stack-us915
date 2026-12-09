@@ -495,7 +495,7 @@ void MeshApp::drawPassword(Canvas& c) {
     c.setFont(&fonts::small);
     c.setTextColor(theme::kMuted);
     c.drawString("Kept on the device once it works", box.x + 6, box.y + 18);
-    LineEditor shown(mesh::RoomPasswords::kMaxPassword);  // never shown: a star a character
+    LineEditor shown(mesh::NodePasswords::kMaxPassword);  // never shown: a star a character
     shown.setText(std::string(password_.text().size(), '*'));
     widgets::lineEditor(c, shown, {box.x + 6, box.y + 32, box.w - 12, theme::kLineHeight + 4});
 }

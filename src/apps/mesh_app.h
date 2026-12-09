@@ -9,7 +9,7 @@
 #include "line_editor.h"
 #include "list_model.h"
 #include "notice.h"
-#include "mesh_rooms.h"
+#include "mesh_passwords.h"
 #include "mesh_view.h"
 #include "services/clock_service.h"
 #include "services/gnss_service.h"
@@ -75,7 +75,7 @@ class MeshApp : public App {
     std::vector<mesh::NodeRecord> nodeList_;  // as listed when the Nodes view was drawn
     mesh::NodeRecord node_;  // the one whose page is open
     LineEditor input_{80};
-    LineEditor password_{mesh::RoomPasswords::kMaxPassword};
+    LineEditor password_{mesh::NodePasswords::kMaxPassword};
     enum class Ask { Advert, Remove };  // a flood advert, or removing a channel
     Question<Ask> ask_;
     uint32_t shownRevision_ = 0;
