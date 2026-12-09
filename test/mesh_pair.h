@@ -1,5 +1,5 @@
-// Two MeshCore nodes talking (test_mesh_messages, test_mesh_serving): each node's packets reach the other
-// through a link the test controls, and each records what its node tells the device.
+// Two MeshCore nodes talking (test_mesh_messages, test_mesh_serving, test_mesh_admin): each node's packets
+// reach the other through a link the test controls, and each records what its node tells the device.
 #pragma once
 
 #include <sodium.h>
@@ -105,6 +105,20 @@ struct Recorder : Listener {
     std::vector<Control> control;
     void onControlData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override {
         control.push_back({snr, rssi, std::vector<uint8_t>(payload, payload + len)});
+    }
+
+    // M7 step 2: a repeater's administration.
+    std::vector<TraceResult> traces;
+    void onTrace(const TraceResult& t) override { traces.push_back(t); }
+    std::vector<DiscoveredPath> discovered;
+    void onPathDiscovered(const DiscoveredPath& d) override { discovered.push_back(d); }
+    struct Raw {
+        float snr, rssi;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Raw> raw;
+    void onRawPacket(float snr, float rssi, const uint8_t* bytes, size_t len) override {
+        raw.push_back({snr, rssi, std::vector<uint8_t>(bytes, bytes + len)});
     }
 };
 
