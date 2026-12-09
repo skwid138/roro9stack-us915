@@ -64,7 +64,29 @@ struct Sent {
 
 // What an answer to this device answered (Q426, Q434): the request whose tag it carries, or none it has
 // waiting (v1.18.0 hands those to the app too).
-enum class ResponseKind : uint8_t { Telemetry, Binary, Anon, Unmatched };
+// Status: a repeater's or room's answer to the status request (M7 step 2, Q478), its stats struct.
+enum class ResponseKind : uint8_t { Telemetry, Binary, Anon, Unmatched, Status };
+
+// A trace that came back (M7 step 2, Q479): upstream's TRACE packet heard once its list of hashes was used
+// up. Each repeater on the way added its receive SNR (x4, one byte) to the packet's path.
+struct TraceResult {
+    uint32_t tag = 0, authCode = 0;
+    uint8_t flags = 0;  // bits 0-1: each hash is 1 << n bytes
+    uint8_t hashLen = 0;  // bytes of hashes, as sent
+    uint8_t hashes[64] = {};
+    uint8_t snrCount = 0;  // one per hop taken
+    int8_t snrs[64] = {};  // x4, as upstream
+    float lastSnr = 0;  // this device's, hearing the last hop
+};
+
+// A path discovery's answer (M7 step 2, Q479): the node's path out to it and back, upstream's encoded lengths.
+struct DiscoveredPath {
+    PublicKey node;
+    uint8_t outLen = 0;
+    uint8_t out[64] = {};
+    uint8_t inLen = 0;
+    uint8_t in[64] = {};
+};
 
 // The kinds of telemetry a node may be given (Q424), upstream's TELEM_PERM_* bits.
 constexpr uint8_t kTelemetryBase = 0x01;  // the battery's voltage and the chip's temperature
@@ -83,11 +105,16 @@ struct Stats {
     uint8_t queued = 0;  // packets waiting to go out
 };
 
-// The answer to a login (M6, Q339): a room server let this device in, or not.
+// The answer to a login (M6, Q339; any node from M7 step 2, Q462): a room server or a repeater let this
+// device in, or answered no. A wrong password gets no answer at all, so no result.
 struct LoginResult {
     PublicKey key;
     bool ok = false;
-    uint8_t permissions = 0;  // the server's: admin and the like
+    uint8_t permissions = 0;  // the server's ACL permissions: the role in bits 0-1 (0 guest, 1 read-only, 3 admin)
+    bool admin = false;  // the answer's is-admin byte
+    uint32_t serverClock = 0;  // the server's clock in its answer; 0 from an old server's "OK"
+    uint8_t firmwareLevel = 0;  // upstream's FIRMWARE_VER_LEVEL, 0 from an old server
+    uint8_t nodeType = 0;  // ADV_TYPE_* of the node that answered: 2 repeater, 3 room, 4 sensor
 };
 
 // What became of a message this device sent (M5, Q311). A private one is Sent, then Delivered (its
@@ -162,6 +189,18 @@ class Listener {
         (void)snr;
         (void)rssi;
         (void)payload;
+        (void)len;
+    }
+
+    // M7 step 2: administering a repeater.
+    virtual void onTrace(const TraceResult& trace) { (void)trace; }  // Q479
+    virtual void onPathDiscovered(const DiscoveredPath& path) { (void)path; }  // Q479
+    // Every packet handed to the node, as received, before it is parsed (the RX log, Q480); only while
+    // MeshNode::setRawLog(true).
+    virtual void onRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
+        (void)snr;
+        (void)rssi;
+        (void)raw;
         (void)len;
     }
 };
@@ -336,8 +375,10 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // all 12 have one, the oldest goes for a room with a password, and one without isn't kept.
     bool keepSince(const PublicKey& key, uint32_t since);
     bool route(const PublicKey& key, Route& out);  // false: not a node in the list
-    // Logs in to a room server (M6, Q339): its posts newer than the last one received come after a yes
-    // (onLogin). The password is sent, at most 15 bytes of it, never kept here. 0 on refusal, with `why`.
+    // Logs in to a room server (M6, Q339), a repeater or a sensor (M7 step 2, Q462): a room's posts newer
+    // than the last one received come after a yes (onLogin). The password is sent, at most 15 bytes of it,
+    // never kept here. False on refusal, with `why`: not a node in the list, a chat node, or no real time
+    // yet for a repeater or sensor (Q465: it would drop the login as a replay).
     bool login(const PublicKey& key, const std::string& password, std::string* why = nullptr);
     bool node(const PublicKey& key, NodeRecord& out) const;  // as nodes() gives it; false: not in the list
     // The node whose key starts with `len` bytes of `prefix` (upstream's match, the first found); false if none.
@@ -384,6 +425,19 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
                          size_t len, std::string* why = nullptr);
     // Control data to the neighbours, zero hop (Q435): bit 7 of its first byte set, as upstream's discovery.
     bool sendControl(const uint8_t* payload, size_t len, std::string* why = nullptr);
+
+    // M7 step 2: administering a repeater. Each refused without real time to a repeater or sensor (Q465).
+    // A repeater's or room's status (Q478): request type 01, its answer by onResponse(kind Status).
+    bool requestStatus(const PublicKey& key, Sent& out, std::string* why = nullptr);
+    // A trace (Q479): `hashes` the repeaters to go through, out and back, each 1 << (flags & 3) bytes, at
+    // most 64 of them; sent direct with an empty path. Its end comes by onTrace, with `tag`.
+    bool sendTrace(uint32_t tag, uint32_t authCode, uint8_t flags, const uint8_t* hashes, size_t len, Sent& out,
+                   std::string* why = nullptr);
+    // A path discovery (Q479): upstream's forced-flood telemetry request, base only; its path out and back
+    // come by onPathDiscovered.
+    bool discoverPath(const PublicKey& key, Sent& out, std::string* why = nullptr);
+    // The RX log (Q480): every packet heard to Listener::onRawPacket, while on.
+    void setRawLog(bool on) { rawLog_ = on; }
 
    protected:
     // Mesh and BaseChatMesh
@@ -490,6 +544,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     std::deque<Seen> seenDms_;
     bool seen(const uint8_t* key, uint32_t timestamp);  // a retry of a message already handed over
     uint8_t pendingLogin_[4] = {};  // the room a login went to, until it answers
+    bool rawLog_ = false;  // the RX log is on (M7 step 2, Q480)
     bool loginPending_ = false;
     uint32_t nextId_ = 1;
     // The "since" of rooms overwritten when the list was full (upstream gives one heard again 0): given

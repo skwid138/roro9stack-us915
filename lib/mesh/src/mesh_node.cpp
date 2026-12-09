@@ -810,4 +810,20 @@ Stats MeshNode::stats() const {
     return s;
 }
 
+// M7 step 2: interfaces only, built in the mesh stream.
+bool MeshNode::requestStatus(const PublicKey&, Sent&, std::string* why) {
+    if (why) *why = "not built yet";
+    return false;
+}
+
+bool MeshNode::sendTrace(uint32_t, uint32_t, uint8_t, const uint8_t*, size_t, Sent&, std::string* why) {
+    if (why) *why = "not built yet";
+    return false;
+}
+
+bool MeshNode::discoverPath(const PublicKey&, Sent&, std::string* why) {
+    if (why) *why = "not built yet";
+    return false;
+}
+
 }  // namespace roro::mesh

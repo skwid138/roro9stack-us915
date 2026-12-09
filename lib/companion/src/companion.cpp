@@ -746,4 +746,11 @@ void Companion::pathUpdated(const PublicKey& key) {
     reply(r, sizeof r);
 }
 
+// M7 step 2: interfaces only, built in the protocol stream.
+void Companion::loginAnswer(const LoginAnswer& a) { loginResult(a.key, a.ok, a.permissions); }
+void Companion::statusResponse(const PublicKey&, const uint8_t*, size_t) {}
+void Companion::traceData(const TraceData&) {}
+void Companion::pathDiscovered(const PublicKey&, uint8_t, const uint8_t*, uint8_t, const uint8_t*) {}
+void Companion::rxLog(float, int8_t, const uint8_t*, size_t) {}
+
 }  // namespace roro::companion

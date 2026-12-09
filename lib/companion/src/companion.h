@@ -262,6 +262,39 @@ class Device {
     virtual Err setDefaultScope(const FloodScope&) { return Err::Unsupported; }
     // False after a start until the node list is read back from the card (Q441): commands about nodes wait.
     virtual bool contactsReady() { return true; }
+
+    // M7 step 2 (Q462-Q480). login() above takes any node from now on (Q462); without real time, a login or
+    // request to a repeater or sensor is refused with BadState (Q465).
+    // A repeater's or room's status (Q478): out.id is the tag; the answer comes by statusResponse().
+    virtual Err statusRequest(const PublicKey&, Sending&) { return Err::Unsupported; }
+    // A trace (Q479): the app's tag and auth code, its flags (hash size) and the hashes, out and back.
+    virtual Err tracePath(uint32_t /*tag*/, uint32_t /*auth*/, uint8_t /*flags*/, const uint8_t* /*hashes*/, size_t,
+                          Sending&) {
+        return Err::Unsupported;
+    }
+    // A path discovery (Q479), always by flood: out.id is the tag; the answer by pathDiscovered().
+    virtual Err discoverPath(const PublicKey&, Sending&) { return Err::Unsupported; }
+};
+
+// A login's answer (Q464), as upstream's 14-byte LOGIN_SUCCESS carries it.
+struct LoginAnswer {
+    PublicKey key;
+    bool ok = false;
+    bool admin = false;
+    uint8_t permissions = 0;  // the server's ACL permissions
+    uint32_t serverClock = 0;  // 0 from an old server
+    uint8_t firmwareLevel = 0;
+};
+
+// A trace that came back (Q479), for PUSH_CODE_TRACE_DATA.
+struct TraceData {
+    uint32_t tag = 0, authCode = 0;
+    uint8_t flags = 0;
+    uint8_t hashLen = 0;
+    uint8_t hashes[64] = {};
+    uint8_t snrCount = 0;
+    int8_t snrs[64] = {};  // x4
+    float lastSnr = 0;
 };
 
 // Where frames go: one call is one notification.
@@ -329,6 +362,16 @@ class Companion {
                           size_t len);
     // Control data heard one hop away (Q435): to a connected app only, never queued.
     void controlHeard(float snr, int8_t rssi, uint8_t pathLen, const uint8_t* payload, size_t len);
+
+    // M7 step 2, pushed while the app is connected. A login's answer in upstream's 14-byte form (Q464), or 86.
+    void loginAnswer(const LoginAnswer& answer);
+    // A status (Q478): 87 00 <key prefix 6> <the stats after the tag>.
+    void statusResponse(const PublicKey& key, const uint8_t* stats, size_t len);
+    void traceData(const TraceData& trace);  // 89 (Q479)
+    // A path discovery's answer (Q479): 8D, the paths as upstream's encoded lengths and bytes.
+    void pathDiscovered(const PublicKey& key, uint8_t outLen, const uint8_t* out, uint8_t inLen, const uint8_t* in);
+    // A packet heard, as received (Q480): 88, dropped when the link can't take it.
+    void rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len);
 
     // SET_FLOOD_SCOPE_KEY's, kept while Bluetooth runs, so until the next start (Q439): stored only, nothing is
     // scoped on air.
