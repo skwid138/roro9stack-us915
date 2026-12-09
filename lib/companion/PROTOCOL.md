@@ -1002,9 +1002,9 @@ Compared with `dev` at `ae283810` (2026-11-22), `FIRMWARE_VER_CODE` is still 14.
 
 ---
 
-## From protocol v10 to v14 (the latest release, companion-v1.18.0)
+## From protocol v10 to v14 (companion-v1.18.0, the latest release when M7 step 1 was designed)
 
-**The latest release is our pin.** Upstream tags each firmware separately (`companion-vX.Y.Z`, `repeater-…`, `room-server-…`). The newest companion release is **`companion-v1.18.0`**, published 2026-10-15 ("Companion Firmware v1.18.0"). The tag points to commit `81dbae592ffad40b4212bc0b37e82b38da08f4bc`, the same commit as the rest of this file and as lib/meshcore_upstream (GitHub compare: "identical"). It reports **`FIRMWARE_VER_CODE 14`** (`MyMesh.h:7`). So every `MyMesh.cpp:N` citation above is already a citation at the tag, and the frames above are v14's. What this section adds is what changed **between v10 and v14**: ours answers 10 (`kFirmwareVerCode`, section 8) and implements only the subset.
+**The latest release was our pin** (2026-11-25; since then companion-v1.19.0, still protocol 14: "For M7 step 2", section 1). Upstream tags each firmware separately (`companion-vX.Y.Z`, `repeater-…`, `room-server-…`). The newest companion release then was **`companion-v1.18.0`**, published 2026-10-15 ("Companion Firmware v1.18.0"). The tag points to commit `81dbae592ffad40b4212bc0b37e82b38da08f4bc`, the same commit as the rest of this file and as lib/meshcore_upstream (GitHub compare: "identical"). It reports **`FIRMWARE_VER_CODE 14`** (`MyMesh.h:7`). So every `MyMesh.cpp:N` citation above is already a citation at the tag, and the frames above are v14's. What this section adds is what changed **between v10 and v14**: ours answered 10 then and implemented only the subset (it answers 14 since M7 step 1, Q421).
 
 Citations without a prefix are at the tag, as in the rest of the file. `v1.14.1 MyMesh.cpp:N` cites `companion-v1.14.1`, the last v10 release. Two more files are cited: `TKS.cpp` is `src/helpers/TransportKeyStore.cpp` at the tag, which **is not vendored in lib/meshcore_upstream**; `repeater/MyMesh.cpp` is as in the CLI section.
 
@@ -1294,7 +1294,7 @@ No error code was added: the codes are still 1–6 (§2.4).
 
 ### Mesh layer or protocol only
 
-The mesh library needed is **the one we have**: the release is our pin. Every primitive below is in lib/meshcore_upstream already (`sendGroupData`, `sendAnonReq`, `sendRequest`, the transient slots, `sendCommandData(txt_type)`, `onCLICommandRecv`, `createControlData`, `tryParsePacket`, the Dispatcher's counters, 6-byte ACKs), with **one exception**: the scope's `TransportKey` (`TKS.cpp`) is not vendored. Adding it means taking `src/helpers/TransportKeyStore.{h,cpp}` at the same pin, not a newer library.
+The mesh library needed is **the one we have**: the release is our pin (v1.19.0 changes no frame either). Every primitive below is in lib/meshcore_upstream already (`sendGroupData`, `sendAnonReq`, `sendRequest`, the transient slots, `sendCommandData(txt_type)`, `onCLICommandRecv`, `createControlData`, `tryParsePacket`, the Dispatcher's counters, 6-byte ACKs), with **one exception**: the scope's `TransportKey` (`TKS.cpp`) is not vendored. Adding it means taking `src/helpers/TransportKeyStore.{h,cpp}` at the same pin, not a newer library.
 
 "Mesh layer" below means work in `lib/mesh` (`MeshNode`, whose overrides are empty for these today: `onCLICommandRecv`, `onCommandDataRecv`, `onContactRequest`), not a library bump.
 
@@ -1324,3 +1324,716 @@ The official app's source isn't public, so this list is inferred:
 - **At connect**, app v1.51.1 told 10 sent DEVICE_QUERY, APP_START, SET_DEVICE_TIME, GET_CONTACTS, GET_CHANNEL (one past the 8 slots too), SET_FLOOD_SCOPE_KEY `36 00`, SYNC_NEXT_MESSAGE, GET_CONTACT_BY_KEY and GET_ADVERT_PATH (docs/milestones/M6.md, steps 3–4).
 - **Told 14**, it may also send `36 01` (v12) and GET_DEFAULT_FLOOD_SCOPE (v11) at connect, if it shows a region setting. Unverified: the phone's log is the check.
 - **Behind screens, not at connect**: RUN_CLI_COMMAND (a device console), BINARY_REQ, ANON_REQ and CONTROL_DATA (repeater status, neighbours and discovery), GET_STATS (a statistics page), GET/SET_AUTOADD_CONFIG (contact settings), and GET_ALLOWED_REPEAT_FREQ (the radio settings, with repeat). Each `01 01` should cost only its screen, as GET_ADVERT_PATH's did. Not checked.
+
+---
+
+## For M7 step 2: every command left, and remote admin of a repeater
+
+What upstream does for every companion command the device still refuses, with remote administration of a repeater first. Read in upstream on 2026-12-09. Citations follow the rest of this file: with no prefix, they are at our pin `81dbae5` (companion-v1.18.0). `v1.19.0 File:N` is at the newer release tag (below), commit `a2921870ce519bc05db29e1a8aa6d717ba19624c`.
+
+Further abbreviations:
+
+| Short | Path |
+|---|---|
+| `repeater/MyMesh.{cpp,h}` | `examples/simple_repeater/…` (as in the CLI section) |
+| `room/MyMesh.cpp` | `examples/simple_room_server/MyMesh.cpp` |
+| `CLI.cpp`, `CLI.h` | `src/helpers/CommonCLI.{cpp,h}` |
+| `GPS.cpp` | `src/helpers/CommonGpsPrefs.cpp` |
+| `ACL.cpp`, `ACL.h` | `src/helpers/ClientACL.{cpp,h}` |
+| `RP.h` | `src/helpers/RoutingPolicy.h` |
+| `Identity.cpp`, `Dispatcher.cpp` | `src/…` |
+| `DataStore.cpp` | `examples/companion_radio/DataStore.cpp` |
+| `js` | meshcore.js (`github.com/meshcore-dev/meshcore.js`) at `af77cb0`, `src/connection/connection.js` |
+| `py` | meshcore_py (`github.com/meshcore-dev/meshcore_py`) at `8c77d63`, `src/meshcore/…` |
+
+The official app's source isn't public. meshcore.js comes from the same author as the app, so it is the closest open view of what the app sends. Where this section says what "the app" does, it is **Inferred** from meshcore.js and meshcore_py unless stated otherwise.
+
+### 1. Newer upstream releases
+
+**There is a newer release: v1.19.0, published 2026-12-03.** GitHub lists "Companion Firmware v1.19.0" (marked Latest, `companion-v1.19.0`), "Repeater Firmware v1.19.0" (`repeater-v1.19.0`) and "Room Server Firmware v1.19.0" (`room-server-v1.19.0`). All three tags are on commit **`a2921870ce519bc05db29e1a8aa6d717ba19624c`**, 301 commits after our pin. `dev` is 2 commits further on and still says v1.19.0.
+
+- **`FIRMWARE_VER_CODE` is still 14** (`v1.19.0 MyMesh.h:7`). `FIRMWARE_VERSION` is `"v1.19.0"` and the build date is `"3 Dec 2026"` (`v1.19.0 MyMesh.h:10-14`).
+- **No command, response or push was added, removed or changed in layout.** The code tables (`MyMesh.cpp:9-140`) are identical.
+- **The companion's behaviour changed in three places only:**
+  - `CMD_SEND_CHANNEL_TXT_MSG` gains its `len >= 7` guard (`v1.19.0 MyMesh.cpp:1167`). Ours already refuses short frames (section 8).
+  - `CMD_ADD_UPDATE_CONTACT` forces a NUL at the end of the 32-byte name ("the app is not trusted to NUL-terminate", `v1.19.0 MyMesh.cpp:205`).
+  - `handleCommand` (RUN_CLI_COMMAND, and CLI from contacts) answers more: the `gps …` commands (`v1.19.0 MyMesh.cpp:2085`), `get/set buzzer` (`:2122`), `get/set ble.name` (`:2144-2167`), `get/set adc.multiplier` (`:2231`), `ui.*` with a display, and `tz.offset` in quarter hours (`:2258`). These are the ones "Newer upstream" above found on `dev`; they are now released.
+- **The mesh library changed** (`git diff 81dbae5 a2921870 -- src/helpers/BaseChatMesh.cpp`):
+  - The three fixes we carry (PATCHES.md) are in it.
+  - **A received text is dropped unless it is valid UTF-8**, with no control character other than tab, LF or CR, and only zero padding after its NUL (one extended attempt byte allowed) (`v1.19.0 BaseChatMesh.cpp:246-249`, `UTF8Helpers.h:56`). This covers plain, signed and CLI text.
+  - In `onAckRecv`, `markDoNotRetransmit()` moved after the flood test, because it overwrites the header (`v1.19.0 BaseChatMesh.cpp:384-394`).
+  - `Dispatcher.h` gains `ERR_EVENT_DIAG1` (`1 << 8`), a role's own error flag, which shows in the repeater's status `err_events`.
+- **What a v1.19.0 repeater does differently** (`git diff 81dbae5 a2921870 -- examples/simple_repeater`):
+  - **A third password, read-only** (`ro_password`, `set ro.password`). Logging in with it gives role `PERM_ACL_READ_ONLY` (1) (`v1.19.0 repeater/MyMesh.cpp:117-118`).
+  - **Guest and read-only logins are "shared logins"**: never saved, evicted first, and they never evict a saved entry. A full table of admins refuses them, with no answer (`v1.19.0 ACL.cpp:97-127`, `repeater/MyMesh.cpp:128-142`).
+  - **Requests have their own replay counter**, `last_req_timestamp`. At the pin, requests, logins and CLI shared `last_timestamp` (`v1.19.0 repeater/MyMesh.cpp:804-808`).
+  - **New request types `08` subscribe and `09` unsubscribe** (telemetry pushed when it changes; §2.5).
+  - **A CLI command must be valid UTF-8 text** (as above). Otherwise it is dropped and `ERR_EVENT_DIAG1` is set (`:837-839`).
+  - **It refuses a command that is one of its own last 16 replies sent back** (`ReplyEchoGuard`, `:840`, `:884`).
+  - The CLI's passwords must differ from each other, the GPS commands moved to `GPS.cpp`, and `set/get advert.loc` is new (CLI table below).
+- **Room server v1.19.0**: the same UTF-8 and echo checks on CLI and posts, and the duplicate counters are capped at `0xFFFF` in its status (`v1.19.0 room/MyMesh.cpp:175-176, 452-456`).
+
+A bump of lib/meshcore_upstream to v1.19.0 would bring only the `BaseChatMesh.cpp` text check, the ACK reordering and `UTF8Helpers.h`. The three PATCHES.md entries drop. Nothing in this section needs the bump.
+
+### 2. Remote administration of a repeater, as the app does it
+
+#### 2.1 What a repeater keeps about its clients
+
+A repeater has no contacts. It has an **access list** (`ClientACL`) of up to `MAX_CLIENTS` = 32 clients (`ACL.h:46-47`). Each entry holds a public key, a permissions byte, the client's out path, the shared secret, and the last timestamps (`ACL.h:14-41`).
+
+- **Role** is the low 2 bits of the permissions byte (`ACL.h:7-11`): `0` guest, `1` read-only, `2` read-write, `3` admin.
+- **Only a client in the access list can be heard.** The repeater's `searchPeersByHash` scans the access list only (`v1.19.0 repeater/MyMesh.cpp:751`). A REQ or TXT_MSG from a node that isn't in it can't be decrypted and gets no answer at all.
+- **What gets a node into the list:**
+  - logging in (ANON_REQ with a password, §2.2), or
+  - an admin's `setperm <key> <perms>` (CLI table), which computes the shared secret without any login (`ACL.cpp:128-152`).
+- **Saved entries**: at the pin, every entry whose permissions aren't 0 is saved to flash. A guest's permissions are 0, so a guest is never saved (`ACL.cpp:61-64`). At v1.19.0, shared logins (guest, read-only) aren't saved either. An admin stays in the list across the repeater's restarts.
+
+What each role may do on a repeater (`v1.19.0 repeater/MyMesh.cpp:292-506, 830`):
+
+| Ask | Guest (0) | Read-only (1) | Admin (3) |
+|---|---|---|---|
+| Status (`01`) | ✔ | ✔ | ✔ |
+| Telemetry (`03`) | base only (battery, MCU temperature) | ✔ | ✔ |
+| Access list (`05`) | – | – | ✔ |
+| Neighbours (`06`), owner info (`07`) | ✔ | ✔ | ✔ |
+| Subscribe/unsubscribe (`08`/`09`, v1.19.0) | – | ✔ | ✔ |
+| **Any CLI command** (TXT_MSG `txt_type` 0, 1 or 3) | – | – | ✔ |
+
+**The repeater's CLI is admin-only: every command, read or write.** There is no read-only command set: a guest or read-only client's TXT_MSG is ignored silently (`client->isAdmin()`, `v1.19.0 repeater/MyMesh.cpp:830`). Read-write (2) is defined but the repeater gives it nothing beyond read-only. Inferred: it is the room server's posting role.
+
+#### 2.2 Login: CMD_SEND_LOGIN (26, 0x1A) → SENT, later PUSH_CODE_LOGIN_SUCCESS (0x85) or nothing
+Companion: `MyMesh.cpp:1577-1597`. Sender: `BCM.cpp:603-639` (lib/meshcore_upstream has it). Repeater: `v1.19.0 repeater/MyMesh.cpp:103-165, 699-749`.
+
+Request: `1A <pubkey 32> <password>`. Guard: `len >= 33`. The password is the rest of the frame (`js` `sendCommandSendLogin`). It may be empty.
+- The firmware NUL-terminates the frame in place. **The password is truncated to 15 bytes** on air (`BCM.cpp:612, 616`).
+- The contact is looked up by its full key. If it is unknown, the reply is **ERR 02**.
+- If no packet can be had, the reply is **ERR 03**.
+- Otherwise:
+  - `clearPendingReqs()` runs: **any pending status, telemetry, discovery or binary request is forgotten**, and their late answers come as `8C` (`MyMesh.h:192-194`).
+  - `pending_login` = the first 4 bytes of the **key** (not a tag).
+  - The reply is `RESP_CODE_SENT`: `06 <1 if flood> <key[0..3]> <timeout u32>`. **`[2..5]` is the key prefix, not a tag.**
+
+On air, `ANON_REQ` (0x07): `dest_hash(1) ‖ our pubkey(32) ‖ MAC(2) ‖ AES(plaintext)` (`Mesh.cpp`, `createAnonDatagram`). It goes flood (scoped, as in the rest of this file) if the contact has no path, otherwise direct.
+
+| Off | Size | Field (plaintext, to a repeater or a sensor) |
+|---|---|---|
+| 0 | 4 | Our `getCurrentTimeUnique()`, uint32 LE. The repeater uses it as a **replay check**: it must be greater than the last one it saw from us (`v1.19.0 repeater/MyMesh.cpp:129-132`). |
+| 4 | n ≤ 15 | Password, no NUL (the AES padding is zeros) |
+
+For a **room**, a 4-byte `sync_since` comes between the two (`BCM.cpp:610-614`). Ours already sends that form (M6, Q339).
+
+**What the repeater does** (`v1.19.0 repeater/MyMesh.cpp:103-165`). A first byte of 0 or ≥ `0x20` is taken as a login (`:710`).
+1. **Empty password, and the sender is already in the access list**: accepted with its stored permissions. No password check, and no replay check.
+2. Otherwise the password is compared, in order: admin (`password`) → role 3; read-only (`ro_password`, if set, v1.19.0) → role 1; guest (`guest_password`) → role 0. **The guest password is empty by default** (`CLI.h:270`), so **an empty password logs anyone in as a guest** on a repeater whose owner never set one.
+3. A wrong password gets **no answer at all**. A replayed timestamp, or a full table, also gets none.
+4. On success: the entry is added or updated, `last_timestamp = ts`. An admin login schedules a save to flash 5 s later. If the login came flood, the stored out path is cleared.
+
+**The answer** is a `RESPONSE`, 13 bytes of plaintext (`v1.19.0 repeater/MyMesh.cpp:155-164`):
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 4 | The repeater's clock (`getCurrentTimeUnique`), uint32 LE: **not our timestamp reflected** |
+| 4 | 1 | `RESP_SERVER_LOGIN_OK` = 0 |
+| 5 | 1 | 0. Legacy: it was the recommended keep-alive interval /16. |
+| 6 | 1 | `1` if admin, else `0`. A room sends `1` admin, `2` for permissions 0, else `0` (`room/MyMesh.cpp:387`). |
+| 7 | 1 | The permissions byte (role in bits 0–1) |
+| 8 | 4 | Random |
+| 12 | 1 | `FIRMWARE_VER_LEVEL` = 2 (`v1.19.0 repeater/MyMesh.cpp:54`) |
+
+The answer's route (`RP.h:39-44`, `v1.19.0 repeater/MyMesh.cpp:726-748`):
+- A flood login is answered by a **PATH return carrying the response**, so we learn a path to the repeater.
+- A direct login is answered direct, by the stored path, or by flood.
+- It is sent 300 ms after the login (`SERVER_RESPONSE_DELAY`).
+
+**What the companion pushes** (`MyMesh.cpp:690-729`). Any RESPONSE from a contact whose key starts with `pending_login` is taken as the login answer, and `pending_login` is cleared. If it came in a PATH, `81 <key 32>` is pushed first (`BCM.cpp:353-375`).
+
+| Answer | Push |
+|---|---|
+| `data[4..5]` = `"OK"` (a very old server) | `85 00 <key prefix 6>`, 8 bytes |
+| `data[4]` = 0 | **`85 <data[6] is-admin> <key prefix 6> <data[0..3] server clock 4> <data[7] permissions> <data[12] fw level>`, 14 bytes**. If `data[5]` were non-zero, a keep-alive connection would start (`startConnection`). No current server sends one (2.3). |
+| anything else | `86 00 <key prefix 6>`, 8 bytes (`PUSH_CODE_LOGIN_FAIL`) |
+
+- **A wrong password never produces `86`**: the repeater sends nothing, so the app's wait simply times out. `js` `login()` doesn't even listen for `86`: it rejects on SENT's timeout + 1 s (`js:1624-1688`).
+- `py` reads `permissions` = byte 1 and `is_admin = byte1 & 1`, then `server_timestamp`, `acl_permissions` and `fw_ver_level` only if the frame is long enough (`py` `reader.py:692-713`). Inferred: the app reads both forms the same way and enables its admin screens from byte 1 or byte 12.
+
+Worked example: admin login, first contact, by flood. The repeater's key is `5a…`, the password "pw", fake values:
+```
+app → radio   1a 5a <31 more key bytes> 70 77                       SEND_LOGIN
+radio → app   06 01 5a 11 22 33 34 12 00 00                         SENT: flood, key prefix 5a112233, 4660 ms
+on air →      ANON_REQ: <5a> <our key 32> <MAC 2> AES(05 41 15 69 70 77)
+on air ←      PATH to us, extra RESPONSE: 10 41 15 69 00 00 01 03 9e 2c 71 04 02
+radio → app   81 5a <31 more key bytes>                             PATH_UPDATED
+radio → app   85 01 5a 11 22 33 44 55 10 41 15 69 03 02             LOGIN_SUCCESS: admin, clock 0x69154110, perms 3, level 2
+```
+
+#### 2.3 Keep-alive, HAS_CONNECTION and LOGOUT
+
+- **No current server asks for a keep-alive.** The repeater (`v1.19.0 repeater/MyMesh.cpp:158`) and the room (`room/MyMesh.cpp:386`) both send byte 5 = 0. The companion therefore never calls `startConnection` (`MyMesh.cpp:705-708`), and `checkConnections` never sends `REQ_TYPE_KEEP_ALIVE` (`BCM.cpp:786-834`).
+- **A repeater doesn't answer `02` keep-alive at all**: it isn't in its `handleRequest`.
+- So after a repeater login, upstream's `HAS_CONNECTION` (`1C <key 32>`) answers **`01 02`**, and `LOGOUT` (`1D <key 32>`) forgets nothing and answers `00` (`MyMesh.cpp:1741-1751`). The repeater forgets nobody either: a guest lasts until it is evicted; an admin lasts on flash until an admin's `setperm <key> 0`.
+- **A login lasts as long as the repeater keeps the entry.** There is no session to renew. The app logs in again whenever it opens the admin screen (inferred; `js` has no session state).
+
+#### 2.4 Status: CMD_SEND_STATUS_REQ (27, 0x1B) → SENT, later PUSH_CODE_STATUS_RESPONSE (0x87)
+`MyMesh.cpp:1630-1650`, sender `BCM.cpp:690-715`, answer `MyMesh.cpp:730-744`.
+
+Request: `1B <pubkey 32>`. Guard: `len >= 33`. Unknown key: **ERR 02**. No packet: **ERR 03**.
+- Otherwise `clearPendingReqs()`, and `pending_status` = **the first 4 bytes of the key** ("legacy matching scheme"; the comment says "FUTURE: pending_status = tag").
+- Reply: `06 <flood> <tag 4> <timeout 4>`. `[2..5]` is the request's tag, but the answer is matched by key.
+
+On air: `REQ`, the 13-byte form: `<tag 4> 01 00 00 00 00 <random 4>`. It goes flood or direct, as for telemetry (CLI section).
+
+The repeater answers any client in its list, a guest included: `RESPONSE` `<tag 4 reflected> <RepeaterStats 56>`, 60 bytes (`v1.19.0 repeater/MyMesh.cpp:297-320`). The companion pushes the first RESPONSE longer than 4 bytes from that key while `pending_status` is set: **`87 00 <key prefix 6> <the response after its tag>`**, 64 bytes for a repeater. The tag isn't in the push.
+
+`RepeaterStats` (`v1.19.0 repeater/MyMesh.h:45-64`). All fields are little-endian, with no padding. "Push offset" is the offset in the `87` frame.
+
+| Struct off | Push off | Type | Field | Source |
+|---|---|---|---|---|
+| 0 | 8 | u16 | `batt_milli_volts` | `board.getBattMilliVolts()` |
+| 2 | 10 | u16 | `curr_tx_queue_len` | packets waiting to send |
+| 4 | 12 | i16 | `noise_floor`, dBm | radio |
+| 6 | 14 | i16 | `last_rssi`, dBm | radio |
+| 8 | 16 | u32 | `n_packets_recv` | radio driver |
+| 12 | 20 | u32 | `n_packets_sent` | radio driver |
+| 16 | 24 | u32 | `total_air_time_secs`, TX | Dispatcher |
+| 20 | 28 | u32 | `total_up_time_secs` | uptime |
+| 24 | 32 | u32 | `n_sent_flood` | Dispatcher |
+| 28 | 36 | u32 | `n_sent_direct` | Dispatcher |
+| 32 | 40 | u32 | `n_recv_flood` | Dispatcher |
+| 36 | 44 | u32 | `n_recv_direct` | Dispatcher |
+| 40 | 48 | u16 | `err_events`: `0x01` queue full, `0x02` CAD timeout, `0x04` start-RX timeout, `0x100` DIAG1 (v1.19.0: a bad CLI text) | `Dispatcher.h:110-113` |
+| 42 | 50 | i16 | `last_snr` × 4 | radio |
+| 44 | 52 | u16 | `n_direct_dups` (capped at `0xFFFF` from v1.19.0) | seen table |
+| 46 | 54 | u16 | `n_flood_dups` (the same) | seen table |
+| 48 | 56 | u32 | `total_rx_air_time_secs` | Dispatcher |
+| 52 | 60 | u32 | `n_recv_errors` | radio driver |
+
+- A **room server's** struct is the same up to offset 47, then `u16 n_posted, u16 n_post_push`: 52 bytes (`room/MyMesh.cpp:24-39`).
+- `js` reads the last two u32 only if present (`js:1729-1748`), so a shorter, older struct is fine.
+- **The same answer by BINARY_REQ**: `32 <key> 01` → `8C 00 <tag 4> <stats 56>` (our step 1, §"CMD_SEND_BINARY_REQ"). `py` uses that form and matches by tag (`py` `commands/binary.py:20-45`). `js` uses 27 and matches `87` by key prefix (`js:1690-1777`). Inferred: the app uses 27, as `js` does.
+- **No answer if we aren't in the repeater's list** (2.1). Then the app times out after SENT's timeout.
+
+Example: `1b 5a <31>` → `06 00 07 41 15 69 f4 0a 00 00`, later `87 00 5a 11 22 33 44 55 6e 0f 00 00 8c ff b5 ff …` (3950 mV, empty queue, −116 dBm noise, −75 dBm last RSSI, …).
+
+#### 2.5 Every request a repeater answers
+
+**Logged-in requests**: `REQ` plaintext `<tag 4> <type> <params…>`, sent by `SEND_BINARY_REQ` (50) as `32 <key 32> <type> <params…>`, answered `8C 00 <tag 4> <answer after the tag>`.
+- Each needs an access-list entry (2.1).
+- **Replay check**: the tag must be greater than the client's last one: at the pin `last_timestamp`, shared with login and CLI; at v1.19.0 `last_req_timestamp` (`v1.19.0 repeater/MyMesh.cpp:804`).
+- A flood request is answered by a PATH return (we learn a path); a direct one goes direct, by the stored path or flood (`:810-826`).
+
+| Type | Request after the type byte (as `js`/`py` send it) | Answer after the 4-byte tag | Who | Cite (`v1.19.0 repeater/MyMesh.cpp`) |
+|---|---|---|---|---|
+| `01` status | nothing needed. Command 27 sends `00 00 00 00 <random 4>`. | `RepeaterStats`, 56 bytes (2.4) | all | `:297-320` |
+| `02` keep-alive | – | **no answer** | – | not handled |
+| `03` telemetry | `<inverse mask> 00 00 00 <random 4>`, as in the CLI section | CayenneLPP: ch 1 voltage, the sensors the mask and role allow, ch 1 MCU temperature. A guest gets base only. | all | `:321-342` |
+| `05` access list | `00 00` (both must be 0, or no answer) | `(<key prefix 6> <permissions 1>)*`, at most 25 entries (`ofs + 7 <= 180`). Entries with permissions 0 (guests) are left out. | admin | `:343-356` |
+| `06` neighbours | `00` (version) `<count 1> <offset u16> <order 1> <prefix_len 1> <random 4>`. Order: 0 newest first, 1 oldest, 2 strongest SNR, 3 weakest. `js` sends count 10 and prefix 8 (`js:2351-2376`); `py` count 255 and prefix 4. | `<total i16> <returned i16> (<key prefix n> <heard secs ago u32> <snr×4 i8>)*`. At most 130 bytes of entries: 10 entries with an 8-byte prefix, 14 with 4. Only **repeaters heard zero-hop** (not by a Share) are neighbours (`:778-788`), and those answering its `discover.neighbors` (`:977`), at most `MAX_NEIGHBOURS` (a build flag, often 50; 0 means always empty). | all | `:357-452` |
+| `07` owner info | nothing | `"<fw version>\n<node name>\n<owner info>"` (`FIRMWARE_VER_LEVEL` ≥ 2) | all | `:453-456` |
+| `08` subscribe (v1.19.0) | `<push_tag 4> <timeout_secs u16> <reserved 1> <deltas_len 1> <min deltas, LPP, 3..14 bytes>` | `<granted secs u16> 00 00 <scope name>`, or `00 00 00 00` if refused. It needs a region scope (`region default`, or the request's scope). | read-only, admin | `:464-492` |
+| `09` unsubscribe (v1.19.0) | nothing | `00`×8 then 2 random bytes | read-only, admin | `:494-503` |
+
+**Pushed telemetry after `08`** (v1.19.0, `:1455-1499`):
+- Every 60 s the repeater reads its sensors. When a value moved more than the subscriber's minimum, it sends an unsolicited `RESPONSE`: `<push_tag 4> <its clock 4> <LPP>`.
+- It goes direct by the subscriber's path, or **flood scoped with the subscription's region key**.
+- A companion has no pending request for it, so it arrives as the **unhandled `8C 00 <push_tag> <clock> <LPP>`** (v1.18.0 behaviour, in "From protocol v10 to v14").
+- A subscription lasts at most 3600 s (`TELEM_SUBSCRIBE_MAX_SECS`).
+
+**Anonymous requests** (no login; `SEND_ANON_REQ`, 57; in "From protocol v10 to v14"):
+- `01` regions, `02` owner (name and owner info), `03` basic (clock and features).
+- **Answered only if they come direct** (`v1.19.0 repeater/MyMesh.cpp:712-720`), and **rate-limited** (`anon_limiter`).
+
+#### 2.6 CLI to a repeater
+Our step 1 sends it: `SEND_TXT_MSG` `txt_type` 1 or 3 (CLI section).
+
+What the repeater requires (`v1.19.0 repeater/MyMesh.cpp:830-905`):
+1. An **admin** entry in its access list. Anything else is ignored with no answer.
+2. `txt_type` 0, 1 or 3. A `txt_type` 0 command is ACKed (legacy); 1 and 3 aren't.
+3. v1.19.0: valid UTF-8 text (§1), and not one of its own last 16 replies.
+4. **Timestamp ≥ the client's `last_timestamp`**:
+   - **equal is a retry**: it isn't run and gets no reply (a `txt_type` 0 retry is still ACKed);
+   - **older is dropped silently**.
+   - At v1.19.0 logins share this counter, requests don't.
+
+The reply: `TXT_MSG` `<its clock 4> 04 <text>`, 600 ms later, direct or flood. It reaches the app as `CONTACT_MSG_RECV_V3` with `txt_type` 1 (CLI section). The `xx|` prefix is reflected (`v1.19.0 repeater/MyMesh.cpp:1371-1375`), and `js`/the app use it to match replies (inferred). The command set is the next table but one.
+
+#### 2.7 What fails on our device today, and the gap
+
+| Step | Upstream | Ours now | Why |
+|---|---|---|---|
+| Login to a repeater | 26 → SENT, later `85` | **`01 04`** | `MeshNode::login` refuses a node that isn't a room (`lib/mesh/src/mesh_node.cpp:300`); M6 Q339 took rooms only |
+| Status | 27 → SENT, later `87` | **`01 01`** | Not taken (refused list) |
+| Status, neighbours, access list, owner by BINARY_REQ (50) | SENT, later `8C` | **SENT, then nothing** | We are not in the repeater's list, so it can't decrypt us (2.1) |
+| Telemetry of a repeater (39) | as above | **SENT, then nothing** | The same |
+| CLI (`txt_type` 1/3) | Answered for an admin | **SENT, then nothing** | The same, and the CLI needs the admin role |
+| Owner, clock (ANON_REQ 57, direct) | `8C` | **Works** | No login needed (step 1, Q434) |
+| Trace (36), path discovery (52) | SENT, later `89` / `8D` | **`01 01`** | Not taken |
+
+**One exception**: if the repeater's owner ran `setperm <our key> 3` on it, or our key logged in as admin from another firmware, we are in its list. Then 50, 39 and CLI work today without a login.
+
+What the device needs on its side (in the mesh layer unless stated):
+1. **Login to repeaters and sensors**: `sendLogin` with the non-room plaintext (`BCM.cpp:615-619`, already vendored). Match the answer by the key prefix, as rooms are now (`MeshNode::onContactResponse`). Push `85`, preferably in the 14-byte form, since the server clock, permissions and level are in the answer; `86` for any other answer; nothing on a wrong password.
+   - **Whether to keep the admin password** is a decision. Rooms keep theirs (Q341). Upstream keeps no password; the app may (inferred).
+2. **Status (27)**: `sendRequest(contact, 01)`. Match by key prefix (upstream) or by tag. Push `87 00 <prefix 6> <payload after tag>`.
+3. **Replay safety of our clock**: upstream's tags and CLI timestamps are `getCurrentTimeUnique()`. Ours is the real time when known, **otherwise seconds since start** (`HostRtc`, `lib/mesh/src/mesh_node.h:244-251`). After a restart without time, every login, request and CLI command to a repeater that has seen us before is **dropped as a replay** until our clock passes the last real time it saw. The device must have real time before it administers a repeater.
+4. **Pending requests**: upstream keeps **one** outstanding request of any kind (`clearPendingReqs`). Ours keeps 8 by tag (`requests_`), and one login. Either is compatible with an app that waits for each answer (`js` serialises them).
+5. **Timeouts**: SENT's timeout is upstream's estimate for **one packet** (flood `500 + 16·t`, direct `500 + (6·t + 250)·(hops+1)`). The answer comes ≥ 300 ms (request) or 600 ms (CLI) after arrival, and the app adds its own margin (`js`: +1 s).
+6. **Trace (36) → `89`, path discovery (52) → `8D`**: §3.
+7. **The repeater must be in our node list** (24 entries, the oldest non-favourite evicted). The app's admin screen addresses it by full key: `01 02` if it was evicted.
+
+### The repeater's remote CLI, command by command
+
+Every command a **repeater-v1.19.0** runs from a remote admin. Sources at that tag:
+- `v1.19.0 repeater/MyMesh.cpp:1334-1423`, the repeater's own commands, tried first;
+- then `v1.19.0 CRP.cpp:47-248`, the radio;
+- then the board's hook (`v1.19.0 CLI.cpp:189-192`);
+- then `v1.19.0 CLI.cpp:183-1040`, the common commands;
+- with the GPS commands in `v1.19.0 GPS.cpp:81-319`.
+
+Defaults are those of a new install: `NodePrefs` (`v1.19.0 CLI.h:29-80, 267-274`), then the repeater's constructor (`v1.19.0 repeater/MyMesh.cpp:1027-1073`). A build's `-D` flags can override those marked "build".
+
+**Rules for every command** (`v1.19.0 repeater/MyMesh.cpp:830-905`, §2.6):
+- **Admin only.** A guest or read-only client gets no answer to any command, a read included.
+- **Matching.** Leading spaces are skipped. An `xx|` prefix (3 bytes, when the command is longer than 4) is copied to the reply's start (`:1371-1375`).
+  - `get …` / `set …` keys and most action words are matched **by prefix** (`memcmp`). So `reboot` also matches `rebooting`, `ver` matches `verbose`, and `advert` matches `advertise`. `get radio` / `get freq` / `get af` etc. in `CRP.cpp` are exact (`strcmp`).
+  - The radio file is tried before the common one.
+  - What matches nothing gets `Unknown command`. A `set` key that matches nothing gets `unknown config: <rest>`, a `get` key `??: <rest>` (`CLI.cpp:444-446, 692-695, 845-847`).
+- **Serial only.** Commands guarded by `sender_timestamp == 0` run only on the repeater's USB console. Remotely they fall through to the reply shown in the table.
+- **Length of a command.** The companion sends at most **160 bytes** of text (`MAX_TEXT_LEN`, `BCM.cpp:505-506`), and the `xx|` prefix counts.
+  - On the repeater, `set radio`, `tempradio` and `sensor set` copy their argument into a **132-byte** buffer with `strcpy` (`v1.19.0 CRP.cpp:56-57`, `CLI.h:347`, `CLI.cpp:255, 317`). **Inferred:** an argument over 131 bytes overruns it. Keep those short.
+  - v1.19.0 drops a command that isn't valid UTF-8 or has control characters (§1).
+- **Length of a reply.** Handlers write at most about 160 characters (most use `snprintf(…, 160)`; some lists stop early: `neighbors` at 134).
+  - The reply datagram is created only if `5 + reply length ≤ 167` (`createDatagram`, `Mesh.cpp:488-490`). So **a reply over 162 bytes, the `xx|` prefix included, is not sent at all**: not split, not truncated.
+  - A full 160-character `region` export behind a prefix is lost that way.
+  - Long lists page themselves: `sensor list <start>` ends with `... next:<i>`.
+- **No rate limit** on CLI (only anonymous requests and discovery are limited). **Replay rule**: the command's timestamp must be ≥ the last one from that client. An equal timestamp is a retry and is not run again: it gets no reply. An older one is dropped. Our device's commands carry its clock (§2.7 item 3).
+- **The reply** comes 600 ms after the command (`CLI_REPLY_DELAY_MILLIS`, `:72`), direct by the client's path, or flood.
+- **Saved** means `savePrefs()` → `/prefs.json` on the repeater's flash (`CLI.cpp:143-168`). Radio-file commands save only when they changed something (`CLI.cpp:184-186`).
+  - Quirk: any save turns a local advert interval under 60 min off. The new-install default is 2 min, so **the first saved change of any setting sets `advert.interval` to 0** (`CLI.cpp:162-165`).
+- **Danger** marks a command that can cut the admin off, erase or replace something, or expose a secret or a position.
+
+| Command | Who | Value as parsed | Default | Presets | Reply | Side effects | Help text |
+|---|---|---|---|---|---|---|---|
+| `get radio` / `set radio <MHz>,<kHz>,<sf>,<cr>` | admin | Comma-separated floats/ints: 150–2500 MHz, 7–500 kHz, SF 5–12, CR 5–8 (`CRP.cpp:48-74`) | build `LORA_FREQ/BW/SF/CR`; source fallback 915.0, 250, 10, 5 (`repeater/MyMesh.cpp:8-19, 1035-1038`) | **Inferred:** the mesh's own setting only | `> <MHz>,<kHz 3 dp>,<sf>,<cr>` / `OK - reboot to apply`, `Error, invalid radio params` | Saved; **applies at the next reboot**. **Danger:** after it, the repeater is on another channel than the admin. | Radio frequency, bandwidth, spreading factor, coding rate. Takes effect after a reboot. |
+| `get freq` | admin | – | as above | – | `> <MHz>` | – (`set freq` is serial only: `unknown config: freq …`, `CLI.cpp:604-607`) | The radio frequency in MHz. |
+| `get af` / `set af <x>` | admin | Float 0–9, must be a number (`CRP.cpp:81-95`) | 1.0 (`:1027`) | **Inferred:** 0, 1, 2, 9 | `> <x>` / `OK`, `ERROR: af must be 0-9` | Saved. **Inferred:** applies at once (read at each send) | Airtime factor: silence after each send, as a multiple of its airtime. 1 = 50% duty cycle. |
+| `get dutycycle` / `set dutycycle <pct>` | admin | Number 1–100; sets af = 100/pct − 1 (`CRP.cpp:97-116`) | 50% (af 1) | **Inferred:** 10, 25, 50, 100 | `> 50.0%` / `OK - <pct>%`, `ERROR: dutycycle must be 1-100` | As `set af` | Share of time the repeater may transmit, in percent. Another view of the airtime factor. |
+| `get int.thresh` / `set int.thresh <n>` | admin | `atoi`, no range, 8 bits (`CRP.cpp:118-126`) | 0, off (`:1045`) | **Inferred:** 0, 10, 14 | `> <n>` / `OK` | Saved | **Inferred:** interference threshold: how far above the noise floor the channel counts as busy. 0 = off. |
+| `get cad` / `set cad on\|off` | admin | `on`, anything else is off (`CRP.cpp:128-136`) | off (`:1046`) | on, off | `> on\|off` / `OK` | Saved | Listen for LoRa activity in hardware before each transmission. |
+| `get radio.rxgain` / `set radio.rxgain on\|off` | admin | as above (`CRP.cpp:138-151`) | on (`:1067-1069`, build) | on, off | `> on\|off` / `OK`, `Error: unsupported` | Saved; applied at once | Boosted receive gain on SX126x radios. |
+| `get tx` / `set tx <dBm>` | admin | `atoi` to int8, **no range check** (`CRP.cpp:153-162`); clamped to −9..30 only when old prefs load (`CLI.cpp:116`) | build `LORA_TX_POWER`, fallback 20 (`:21, 1039`) | **Inferred:** 10, 14, 17, 20, 22, within the board's maximum | `> <dBm>` / `OK` | Saved; **applied at once**. **Danger:** too low and the admin may no longer reach it. | Transmit power in dBm. Applied immediately. |
+| `get rxdelay` / `set rxdelay <x>` | admin | Float 0–20 (`CRP.cpp:164-177`) | 0, off (`:1028`) | **Inferred:** 0, 3, 5 | `> <x>` / `OK`, `Error, must be 0-20` | Saved | Delay forwarding of weaker floods (base of a curve on signal quality). 0 = off. |
+| `get agc.reset.interval` / `set agc.reset.interval <s>` | admin | Int clamped 0–1020, stored in 4 s steps (`CRP.cpp:179-189`) | 0, off (`CLI.h:53`) | **Inferred:** 0, 60, 300 | `> <s>` / `OK - interval rounded to <s>` | Saved | Reset the radio's automatic gain every N seconds. 0 = never. |
+| `get path.hash.mode` / `set path.hash.mode <0-2>` | admin | 0, 1 or 2 (`CRP.cpp:191-205`) | 0 (`CLI.h:77`) | 0, 1, 2 | `> <n>` / `OK`, `Error, must be 0,1, or 2` | Saved; floods it starts use `n+1`-byte hashes | Size of each hop's hash in floods it starts: 0 = 1 byte, 1 = 2, 2 = 3. |
+| `get multi.acks` / `set multi.acks <n>` | admin | `atoi` (`CRP.cpp:207-215`) | 0 (`CLI.h:47`) | 0, 1 | `> <n>` / `OK` | Saved. **Inferred:** unused by a repeater | Extra copies of each acknowledgement (a client setting). |
+| `get txdelay` / `set txdelay <x>` | admin | Float 0–2 (`CRP.cpp:217-230`) | 0.5 (`:1029`) | **Inferred:** 0.5, 1, 1.5 | `> <x>` / `OK`, `Error, must be 0-2` | Saved; random wait before re-sending a flood, up to 5 × airtime × x (`repeater/MyMesh.cpp:546-549`) | Random delay before forwarding a flood, as a factor of its airtime. |
+| `get direct.txdelay` / `set direct.txdelay <x>` | admin | Float 0–2 (`CRP.cpp:232-245`) | 0.3 (`:1030`) | **Inferred:** 0.2, 0.3, 0.5 | as above | As above, for direct packets | Random delay before forwarding a direct packet. |
+| `reboot` | admin | Prefix `reboot` (`CLI.cpp:196-197`) | – | – | **None**: it restarts first | Restart | Restart the repeater. No reply comes back. |
+| **Danger:** `poweroff`, `shutdown` | admin | Prefix (`CLI.cpp:194-195`) | – | – | None | Powers off: someone must restart it on site | Switch the repeater off. It stays off until someone powers it on. |
+| **Danger:** `clkreboot` | admin | Prefix (`CLI.cpp:198-201`) | – | – | None | Sets its clock to 2024-05-15 and restarts. **Inferred:** its next adverts then look older than the last ones heard, and nodes ignore them until its clock is set. | Reset the clock to 2024 and restart. Rarely what you want. |
+| `advert` | admin | Prefix (`CLI.cpp:206-209`) | – | – | `OK - Advert sent` | A flood advert 1.5 s later | Send a flood advert now. |
+| `advert.zerohop` | admin | (`CLI.cpp:202-205`) | – | – | `OK - zerohop advert sent` | A one-hop advert 1.5 s later | Send an advert to direct neighbours only. |
+| `clock` | admin | (`CLI.cpp:225-228`) | – | – | `HH:MM - D/M/YYYY UTC` | – | Show the repeater's clock. |
+| `clock sync` | admin | The command's own timestamp, i.e. the sender's clock (`CLI.cpp:210-220`) | – | – | `OK - clock set: HH:MM - D/M/YYYY UTC` / `ERR: clock cannot go backwards` | Sets its clock forward only | Set the repeater's clock from this device's. |
+| `time <epoch>` | admin | Decimal digits (`_atoi`), must be later (`CLI.cpp:229-240`) | – | – | `OK - clock set: …` / `(ERR: clock cannot go backwards)` | Sets its clock | Set the clock to a Unix time, forward only. |
+| **Danger:** `start ota` | admin | (`CLI.cpp:221-224`) | – | – | ESP32: `Started: http://<ip>/update` (`ESP32Board.cpp:18-22`); other boards their own text; `Error` | ESP32: opens a Wi-Fi access point `MeshCore-OTA` **with no password** and a firmware upload page. **Inferred:** anyone in Wi-Fi range can flash it until it restarts. | Start a firmware update over Wi-Fi. Anyone nearby could flash it. |
+| `neighbors` | admin | (`CLI.cpp:241-242`, `repeater/MyMesh.cpp:1229-1270`) | – | – | Lines `<key prefix 8 hex>:<secs ago>:<snr×4>`, newest first, up to 134 chars; `-none-` | – | List repeaters heard directly, with how long ago and signal quality. |
+| `neighbor.remove <hex>` | admin | Hex key prefix (`CLI.cpp:243-253`) | – | – | `OK` / `ERR: bad pubkey` | RAM only | Forget a neighbour by its key prefix. |
+| **Danger:** `tempradio <MHz>,<kHz>,<sf>,<cr>,<mins>` | admin | As `set radio`, and minutes > 0 (`CLI.cpp:254-268`) | – | **Inferred:** 5, 15, 30 min | `OK - temp params for <mins> mins` / `Error, invalid params` | Applied 2 s later, back after the minutes, not saved (`repeater/MyMesh.cpp:1146-1155, 1446-1456`) | Try other radio settings for a few minutes. It is unreachable on the old ones meanwhile. |
+| **Danger:** `password <pw>` | admin | Up to 15 chars (16-byte buffer); must differ from the guest and read-only ones (`CLI.cpp:269-280`) | build `ADMIN_PASSWORD`, fallback `password` (`repeater/MyMesh.cpp:34-35, 1034`) | – | `password now: <pw>` / `Error, must differ from guest and ro passwords` | Saved. **The reply repeats the password.** An admin already in the list can still log in with an empty password (§2.2). | Change the admin password. Keep it safe: it is the key to the repeater. |
+| `clear stats` | admin | Prefix (`CLI.cpp:281-283`) | – | – | `(OK - stats reset)` | Counters reset (`repeater/MyMesh.cpp:1328-1332`) | Reset the packet and airtime counters. |
+| `ver` | admin | Prefix (`CLI.cpp:291-292`) | – | – | `v1.19.0 (Build: 3 Dec 2026)` | – | Firmware version and build date. |
+| `board` | admin | Prefix (`CLI.cpp:293-294`) | – | – | Manufacturer/board name | – | The hardware model. |
+| `power` | admin | Exact (`CLI.cpp:295-307`) | – | – | `batt:<mV> mV usb:<yes\|no\|n/a> solar_chg:<…> ext:<yes\|no> charger:<yes\|no>` | – | Battery voltage and power sources. |
+| `sensor get <key>` / `sensor set <key> <value>` | admin | Key and value separated by a space (`CLI.cpp:308-326`) | per board | – | `> <value>`, `null` / `ok`, `can't find custom var` | **Inferred:** not saved (not `savePrefs`) | Read or change a board sensor setting. |
+| `sensor list [<start>]` | admin | Optional start index (`CLI.cpp:327-359`) | – | – | `<n> vars` then `<name>=<value>` lines, `... next:<i>` when paged; `no custom var` | – | List the board's sensor settings. |
+| `powersaving` / `powersaving on\|off` | admin | (`CLI.cpp:402-425`) | off (`CLI.h:62`) | on, off | `on`/`off` / ESP32 `on - After 2 minutes`, nRF52 `on - Immediate effect`, `Bridge not supported`, `Board not supported`; `off` | Saved | **Inferred:** let the repeater sleep between packets to save battery. |
+| `log start` / `log stop` / `log erase` | admin | Prefix (`CLI.cpp:426-434`) | off | – | `   logging on` / `   logging off` / `   log erased` | Logging appends every packet to `/packet_log` on its flash (`repeater/MyMesh.cpp:614-641`). **Inferred:** fills the flash if left on. Reading the log (`log`) is serial only: `Unknown command`. | Record packets to the repeater's flash, stop, or erase the record. |
+| **Danger:** `erase` | **serial only** | (`CLI.cpp:288-290`) | – | – | Remotely: `Unknown command` | On the console it formats the file system | Erase all settings. Only from the repeater's USB console. |
+| `stats-core`, `stats-radio`, `stats-packets` | **serial only** | (`CLI.cpp:438-443`) | – | – | Remotely: `Unknown command` | – | Counters, on the USB console only. Use the status request instead. |
+| `get allow.read.only` / `set allow.read.only on\|off` | admin | `on`, else off (`CLI.cpp:452-455, 700-701`) | off | on, off | `> on\|off` / `OK` | Saved. **Unused by a repeater:** only the room server reads it (`room/MyMesh.cpp:352`). | A room server setting, with no effect on a repeater. |
+| `get flood.advert.interval` / `set flood.advert.interval <h>` | admin | Hours: 0 (off) or 3–168 (`CLI.cpp:456-465, 702-703`) | 47 (`:1041`) | **Inferred:** 0, 12, 24, 47, 168 | `> <h>` / `OK`, `Error: interval range is 3-168 hours` | Saved; timer restarted | How often it sends a flood advert across the mesh, in hours. 0 = never. |
+| `get advert.interval` / `set advert.interval <min>` | admin | Minutes: 0 (off) or 60–240, stored halved (`CLI.cpp:466-475, 704-705`) | 2 min on a new install (`:1040`), **0 after the first save** (above) | **Inferred:** 0, 60, 120, 240 | `> <min>` / `OK`, `Error: interval range is 60-240 minutes` | Saved; timer restarted | How often it advertises to direct neighbours, in minutes. 0 = never. |
+| `get advert.loc` / `set advert.loc none\|share\|prefs` (also `gps advert [none\|share\|prefs]` with GPS) | admin | One of three words (`CLI.cpp:476-491, 706-719`; `:371-400`) | prefs (`:1061`) | none, prefs, share | `> none\|prefs\|share` / `OK`, `Error, invalid policy` | Saved. **Danger (privacy):** `share` (GPS fix) or `prefs` (stored lat/lon) puts a position in every advert. | Whether its adverts carry a position: none, the stored one, or the GPS fix. |
+| **Danger:** `get guest.password` / `set guest.password <pw>` | admin | Up to 15 chars; may be empty; must differ from the others (`CLI.cpp:492-501, 720-721`) | **empty** (`CLI.h:270`): an empty password logs anyone in as guest | – | `> <pw>` / `OK`, `Error, must differ from admin and ro passwords` | Saved | The guest password. Guests may read status, neighbours and base telemetry. |
+| `get ro.password` / `set ro.password [<pw>]` | admin | Up to 15 chars; no value clears it (`CLI.cpp:502-511, 722-723`) | empty, off (`CLI.h:271`) | – | `> <pw>` / `OK`, `Error, must differ from admin and guest passwords` | Saved | Read-only password (v1.19.0): status, telemetry, neighbours, no commands. Empty = off. |
+| **Danger:** `set prv.key <128 hex>` | admin | 64-byte private key in hex, validated (`CLI.cpp:512-524`) | – | – | `OK, reboot to apply! New pubkey: <64 hex>` / `Error, bad key` | Identity saved; a new node after reboot. **Inferred:** clients must log in again under its new key, and its old contacts no longer find it. `get prv.key` is serial only: remotely `??: prv.key` (`:724-728`). | Replace the repeater's identity key. It becomes a different node. |
+| `get name` / `set name <name>` | admin | Up to 31 chars, none of `[ ] \ : , ? *` (`CLI.cpp:22-28, 525-532, 729-730`) | build `ADVERT_NAME`, fallback `repeater` (`:25, 1031`) | – | `> <name>` / `OK`, `Error, bad chars` | Saved; in the next advert | The repeater's name in adverts. |
+| **Danger:** `get repeat` / `set repeat on\|off` | admin | `off`, else on (`CLI.cpp:533-536, 731-732`) | on (`disable_fwd` 0) | on, off | `> on\|off` / `OK - repeat is now ON\|OFF` | Saved; **off stops all forwarding** | Whether it forwards packets. Off makes it a silent listener. |
+| `get lat` / `set lat <deg>`, `get lon` / `set lon <deg>` | admin | `atof`, no range (`CLI.cpp:537-546, 733-736`) | 0, none (`:1032-1033`) | none | `> <deg>` / `OK` | Saved. **Danger (privacy):** advertised with `advert.loc prefs`. | The stored position, used when adverts carry the stored position. |
+| `get flood.max` / `set flood.max <n>` | admin | 0–64 (`CLI.cpp:565-573, 741-742`) | 64 (`:1042`) | **Inferred:** 8, 16, 32, 64 | `> <n>` / `OK`, `Error, max 64` | Saved; hop limit on floods it forwards (`repeater/MyMesh.cpp:565`) | Do not forward a flood that has travelled more hops than this. |
+| `get flood.max.unscoped` / `set flood.max.unscoped <n>` | admin | 0–64 (`CLI.cpp:547-555, 739-740`) | 64 (`:1043`) | **Inferred:** 8, 16, 64 | as above | as above, for floods without a region scope | Hop limit for floods without a region. |
+| `get flood.max.advert` / `set flood.max.advert <n>` | admin | 0–64 (`CLI.cpp:556-564, 737-738`) | 8 (`:1044`) | **Inferred:** 4, 8, 16 | as above | as above, for adverts | Hop limit for forwarded adverts. |
+| `get owner.info` / `set owner.info <text>` | admin | Up to 119 chars; `\|` stands for a new line (`CLI.cpp:574-583, 743-752`) | empty | – | `> <text, new lines as \|>` / `OK` | Saved; given to anyone by the owner requests (anonymous `02`, logged-in `07`) | Contact text for the repeater's owner. `\|` starts a new line. |
+| `get loop.detect` / `set loop.detect off\|minimal\|moderate\|strict` | admin | One of four words (`CLI.cpp:584-603, 753-762`) | minimal (`:1047`) | the four | `> <mode>` / `OK`, `Error, must be: off, minimal, moderate, or strict` | Saved | How strictly it drops floods that already passed through it. |
+| `get public.key` | admin | (`CLI.cpp:763-765`) | – | – | `> <64 hex>` | – | The repeater's public key. |
+| `get role` | admin | (`CLI.cpp:766-767`) | – | – | `> repeater` | – | The firmware's role. |
+| `get bridge.type`; with a bridge build also `get/set bridge.enabled on\|off`, `bridge.delay <0-10000 ms>`, `bridge.source rx\|tx`, `bridge.baud <9600-115200>`, `bridge.channel <1-14>`, `bridge.secret <s>` | admin | (`CLI.cpp:609-656, 768-795`) | enabled, 500 ms, tx, 115200, 1, a fixed secret (`:1050-1056`) | – | `> rs232\|espnow\|none`; `> …` / `OK`, `Error: …`. Without a bridge: `unknown config: bridge.…` / `??: bridge.…` | Saved; bridge restarted | Settings of a serial or ESP-NOW bridge, on builds that have one. |
+| `get bootloader.ver` | admin | (`CLI.cpp:796-806`) | – | – | nRF52: `> <ver>`; else `Error: unsupported` | – | Bootloader version (nRF52 only). |
+| `get adc.multiplier` / `set adc.multiplier <x>` | admin | `atof`, **no range check here** (`CLI.cpp:657-669, 807-813`) | 0, the board's own (`:1063`) | 0 | `> <x.xxx>`, `Error: unsupported` / `OK - using default board multiplier`, `OK - multiplier set to <x.xxx>`, `Error: unsupported` | Saved | Calibrate the battery reading. 0 = the board's default. |
+| `get pwrmgt.support`, `get pwrmgt.source`, `get pwrmgt.bootreason`, `get pwrmgt.bootmv` | admin | (`CLI.cpp:815-836`) | – | – | `> supported\|unsupported`, `> external\|battery`, `> Reset: …; Shutdown: …`, `> <mV> mV`; `ERROR: Power management not supported` | – | Power-management details (nRF52 boards). |
+| `get extra.sf` / `set extra.sf <sf> [<sf> <sf>]` | admin | LR2021 builds only (`CLI.cpp:670-691, 837-844`) | none | – | `<sf>,…`, `No extra SF configured` / `OK - extra SFs set`, `Invalid extra SF config` | Saved | Extra spreading factors to listen on (LR2021 radios). |
+| `gps` | admin | Exact (`GPS.cpp:82-116`) | – | – | `> on, <active\|inactive\|waiting\|off(hw)>, <n sats <age> ago\|no fix>, <continuous\|periodic (<n>s)>`, `> off, <mode>`, `Error, gps provider not found` | – | GPS state. |
+| `gps on` / `gps off` | admin | (`GPS.cpp:174-188`) | off (`:1059`) | on, off | `OK` / `Error, gps toggle not found` | Saved | Switch the GPS on or off. |
+| `gps once [-s]` | admin | `-s` also syncs the clock (`GPS.cpp:147-172`) | – | – | `OK - turning on and acquiring\|waking gps\|gps already on`, errors | One acquisition | Take one GPS fix now. |
+| **Danger:** `gps fix` | admin | (`GPS.cpp:118-145`) | – | – | `> No fix…` / `> Fix (<n> sat): <position>` | – (**privacy:** replies with the position) | The last GPS position. |
+| `gps period [<dur>]` | admin | Duration `N`, `Ns`, `Nm`, `Nh`, `Nd` (`GPS.cpp:68-79, 190-208`); setting it also turns the GPS on | 0, continuous (`CLI.h:66`) | **Inferred:** 0, 5m, 15m, 1h | `> <s>`, `> 0 (continuous)` / `OK`, `Error, invalid gps period` | Saved | How often to take a fix. 0 = keep the GPS on. |
+| `gps firstfix [<dur>]` | admin | Duration, at most 86400 s (`GPS.cpp:210-233`) | the build's (`CLI.h:68`) | **Inferred:** 0, 2m, 5m | `> <s>`, `> 0 (no limit)` / `OK`, `Error, invalid first fix timeout` | Saved | Give up on a first fix after this long. 0 = never. |
+| `gps sync` | admin | (`GPS.cpp:235-243`) | – | – | `OK` / `Error, gps provider not found` | **Inferred:** clock set at the next fix | Set the clock from the GPS. |
+| `gps fix_stats` | admin | (`GPS.cpp:245-260`) | – | – | `> ttf:<last>/<max> ok:<n> miss:<n>` | – | Time-to-fix statistics. |
+| `gps guard [on\|off\|accept]`, `gps fence [<m>]`, **Danger:** `gps ref` | admin | Fence 0–20000000 m (`GPS.cpp:262-306`); `GPS_GUARD` builds | guard on, fence the build's (`CLI.h:67-69`) | – | `> <status>` / `OK`, `OK - clock set from GPS`, `Error, gps guard not supported`, …; `gps ref` replies the reference position | Saved | Checks GPS fixes and times against a trusted reference. `gps ref` reveals the position. |
+| `gps diag` | admin | (`GPS.cpp:308-319`) | – | – | `> req:<0\|1> <diagnostics>` | – | GPS receiver diagnostics. |
+| **Danger:** `gps setloc` | admin | GPS builds (`CLI.cpp:365-370`) | – | – | `OK` | Saved: the current fix becomes the stored position (**privacy**) | Store the current GPS fix as the repeater's position. |
+| `region` | admin | (`CLI.cpp:922-923`) | wildcard only | – | The region tree, up to 160 chars | – | Show the regions this repeater knows. |
+| `region def <name>[\|<jump>] …` | admin | Space-separated segments from the wildcard (`CLI.cpp:905-918, 882-900`) | – | – | The tree / `Err - empty def`, `Err - put failed: …`, `Err - unknown jump: …` | RAM until `region save` | Define a chain of regions in one line. |
+| **Danger:** `region load` | admin | (`CLI.cpp:924-925`, `repeater/MyMesh.cpp:1283-1288, 1335-1368`) | – | – | None per line; `OK - loaded <n> regions` after a blank line | **Every following command line is read as a region definition** (indented names, `F` = flood allowed) **until a blank one** (a single space will do): commands sent meanwhile are swallowed | Enter regions line by line. Send a blank line to finish. |
+| `region save` | admin | (`CLI.cpp:926-930`) | – | – | `OK` / `Err - save failed` | Saves the regions and the prefs | Save the region table to flash. |
+| `region allowf <name>` / `region denyf <name>` | admin | Name prefix (`CLI.cpp:931-946`) | new regions: allowed | – | `OK` / `Err - unknown region` | RAM until saved; whether floods scoped to it are forwarded | Allow or deny forwarding floods scoped to a region. |
+| `region get <name>` | admin | (`CLI.cpp:947-958`) | – | – | ` <name> (<parent>) <F or nothing>` / `Err - unknown region` | – | Show one region and whether floods are allowed. |
+| `region home [<name>]` | admin | (`CLI.cpp:959-969`) | `*` | – | ` home is now <name>` / ` home is <name\|*>` | RAM until saved | The repeater's home region. |
+| `region default [<name>\|<null>]` | admin | Creates the region if missing (`CLI.cpp:970-993`) | `<null>` | – | ` default scope is now <name>` / ` default scope is <name\|<null>>`, `Err - region table full` | **Saved at once**; scope of its own floods and replies | The region its own floods and replies are scoped to. |
+| `region put <name> [<parent>]` | admin | (`CLI.cpp:994-1006`) | – | – | `OK - (flood allowed)` / `Err - unknown parent`, `Err - unable to put` | RAM until saved | Add a region, under a parent. |
+| `region remove <name>` | admin | Exact name (`CLI.cpp:1007-1017`) | – | – | `OK` / `Err - not empty`, `Err - not found` | RAM until saved | Remove a region with no children. |
+| `region list allowed\|denied` | admin | (`CLI.cpp:1018-1036`) | – | – | Names, or `-none-`; `Err - use 'allowed' or 'denied'` | – | List regions whose floods are forwarded, or not. |
+| **Danger:** `setperm <hex key> <perms>` | admin | Full 64-hex key to add or change; a prefix is enough to remove; perms `atoi`, role in bits 0–1 (`repeater/MyMesh.cpp:1378-1399`, `ACL.cpp:128-152`) | – | 3 admin, 1 read-only, 0 remove | `OK` / `Err - bad params`, `Err - invalid params`, `Err - bad pubkey` | Saved 5 s later. Role 0 **deletes** the entry: `setperm <own key> 0` locks yourself out. | Grant a node admin or read-only rights by its key, or remove it (0). |
+| `get acl` | **serial only** | (`repeater/MyMesh.cpp:1400-1410`) | – | – | Remotely: `??: acl` | – | Use the access-list request (`05`) instead. |
+| `discover.neighbors` | admin | No options (`repeater/MyMesh.cpp:1411-1419`) | – | – | `OK - Discover sent` / `Err - discover.neighbors has no options` | Sends a one-hop discovery; answers fill the neighbour table (`:977`) | Ask nearby repeaters to answer, to refresh the neighbour list. |
+| Board commands (e.g. Heltec V4 `get/set radio.fem.rxgain`) | admin | The board's hook, tried before the common commands (`CLI.cpp:189-192`) | per board | – | per board | per board | Settings particular to the hardware. |
+
+The table has 85 rows. 18 of them carry a **Danger** mark, in the command or its side effects; some say "(privacy)". The ones that can cut the admin off or destroy something:
+- `set radio` and `tempradio` (another channel);
+- `set tx` (too low);
+- `set repeat off`;
+- `password` (and its echo);
+- `setperm … 0`;
+- `set prv.key`;
+- `poweroff`/`shutdown`;
+- `clkreboot`;
+- `start ota` (open Wi-Fi flashing);
+- `region load` (swallows commands);
+- `erase` (serial only);
+- an empty `guest.password`.
+
+`gps fix`, `gps ref`, `gps setloc`, `set lat/lon` and `set advert.loc` expose or advertise a position.
+
+### 3. Every refused command, byte by byte
+
+Each entry is in section 3's format, at the pin; v1.19.0 changes none of them. "Guard" is the handler's `if`: when it fails, the reply is `01 01`. Ours answers every one of them `01 01` today (Q323, Q324, Q306, Q440). The last two lines of each entry say what implementing it needs:
+- **Layer**: *protocol* (lib/companion and the `Device` only), *mesh* (lib/mesh, `MeshNode`), or *device* (radio, flash, the key, the board).
+- **Vendored**: upstream files the work would need that lib/meshcore_upstream lacks.
+
+#### 3.1 CMD_SET_RADIO_PARAMS (11, 0x0B) → OK / ERR 06
+`MyMesh.cpp:1424-1459`. **No guard**: a frame shorter than 11 bytes reads stale bytes (quirk 2).
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x0B` |
+| 1 | 4 | freq uint32 LE, **kHz**, 150000–2500000 |
+| 5 | 4 | bw uint32 LE, **Hz**, 7000–500000 |
+| 9 | 1 | sf, 5–12 |
+| 10 | 1 | cr, 5–8 |
+| 11 | 1 | Optional (v9+): `repeat`, client repeat on/off |
+
+- `repeat` non-zero and freq not in the allowed list (`CMD_GET_ALLOWED_REPEAT_FREQ`): **ERR 06**.
+- Any value out of range: **ERR 06**.
+- Otherwise the prefs are saved, **the radio is retuned at once** (`radio_driver.setParams`), and the reply is **OK**. Nothing goes on air.
+- `js` sends it without byte 11 (`js:124-132`).
+- Layer: **device** (radio, and Settings own it: Q323). Vendored: none.
+
+#### 3.2 CMD_SET_RADIO_TX_POWER (12, 0x0C) → OK / ERR 06
+`MyMesh.cpp:1460-1469`. **No guard**: `0C` alone reads a stale byte 1.
+- Request: `0C <dBm int8>`.
+- `dBm < -9` or `> MAX_LORA_TX_POWER`: **ERR 06**.
+- Otherwise it is saved, **applied at once** (`setTxPower`), and the reply is **OK**.
+- Layer: **device**. Vendored: none.
+
+#### 3.3 CMD_SET_ADVERT_LATLON (14, 0x0E) → OK / ERR 06
+Section 3.16. Ours refuses it (Settings own the position, Q323).
+- Layer: **device** (Settings' position).
+- **It sets the position upstream's adverts carry** when `advert_loc_policy` is 1.
+
+#### 3.4 CMD_SHARE_CONTACT (16, 0x10) → OK / ERR 02 / ERR 03
+`MyMesh.cpp:1359-1370`, `BCM.cpp:570-582`. **No guard**: the key is read from `[1..32]` whatever the length.
+- Request: `10 <pubkey 32>`. Unknown contact: **ERR 02**.
+- It re-sends **that contact's last advert, as received** (the raw packet stored by `putBlobByKey` in `onAdvertRecv`, `BCM.cpp:190`), **zero-hop**, with transport codes `{0, 0}` ("send this nowhere"). Repeaters don't forward it, and don't count its sender as a neighbour (`v1.19.0 repeater/MyMesh.cpp:637-643`).
+- No stored advert, or no packet: **ERR 03**. Otherwise **OK**.
+- Layer: **mesh**, plus **device** storage. Upstream's companion keeps one file per advert heard, `/bl/<first 8 key bytes hex>`, at most 255 bytes, written on **every** advert received (`DataStore.cpp:559-600`). `BaseChatMesh`'s `getBlobByKey`/`putBlobByKey` are empty by default (`BCM.h:133-134`), and `MeshNode` doesn't override them.
+- Vendored: none (`DataStore.cpp` is the example's, not the library's: ours would be our own).
+
+#### 3.5 CMD_EXPORT_CONTACT (17, 0x11) → RESP_CODE_EXPORT_CONTACT (11, 0x0B) / ERR
+`MyMesh.cpp:1379-1408`.
+- **`11` alone (len < 33): export self.**
+  - A fresh self-advert is built: name, plus lat/lon if `advert_loc_policy != NONE`. Its route is set to flood, and it is written raw: `0B <header> <path_len 00> <payload>`.
+  - The payload is `pubkey 32 ‖ timestamp 4 ‖ signature 64 ‖ app_data ≤ 32` (`Packet.cpp:52-63`), so the frame is at most 1 + 2 + 132 = 135 bytes.
+  - No packet: **ERR 03**.
+- **`11 <pubkey 32>`**: that contact's stored advert (3.4), `0B <raw packet as received>`. Not found, or nothing stored: **ERR 02**.
+  - A stored advert that came over many hops carries its path: up to 1 + 1 + 64 + 132 = 198 bytes. **Inferred:** past 175 bytes the frame exceeds `MAX_FRAME_SIZE` (176) and `writeFrame` drops it: no reply at all.
+- Nothing goes on air.
+- `js` reads the rest of the frame as "advert packet bytes" (`js:592-611`). Inferred: the app turns it into a shareable link or QR code.
+- Layer: self **mesh** (`createSelfAdvert` and `writeTo`, both vendored); a contact needs the stored adverts (3.4). **The self export carries the position whenever adverts do.** Vendored: none.
+
+#### 3.6 CMD_IMPORT_CONTACT (18, 0x12) → OK / ERR 06
+`MyMesh.cpp:1409-1414`, `BCM.cpp:588-601`. Guard: `len > 98` (`2 + 32 + 64`).
+- Request: `12 <raw advert packet>`, as `0B` gives it.
+- It is parsed (`Packet::readFrom`). If it isn't `PAYLOAD_TYPE_ADVERT`: **ERR 06**. No packet: **ERR 06** too.
+- Otherwise its route is set to flood, it is removed from the seen table, and it is **looped back as if received over the radio** (`_pendingLoopback`): the next loop handles it as any advert. Its signature is checked, the contact is added or updated, and the usual pushes follow (`80`, `8A`, `90`).
+- Reply **OK** at once, before that check: a forged advert is answered `00` and then dropped.
+- Nothing goes on air: a companion doesn't forward adverts.
+- Layer: **mesh** (`importContact`, vendored; our node list's rules, Q326). Vendored: none.
+
+#### 3.7 CMD_REBOOT (19, 0x13) → no reply
+`MyMesh.cpp:1512-1516`.
+- Request: `13 72 65 62 6f 6f 74` (`"reboot"`), matched on 6 bytes with **no length guard**. A shorter frame compares stale bytes.
+- Pending contacts are saved, then `board.reboot()`. **No reply.** The app sees the disconnection (`js:188-193`).
+- Layer: **device**. Ours already reboots from `RUN_CLI_COMMAND` (Q431). Vendored: none.
+
+#### 3.8 CMD_SET_TUNING_PARAMS (21, 0x15) → OK; CMD_GET_TUNING_PARAMS (43, 0x2B) → RESP_CODE_TUNING_PARAMS (23, 0x17)
+`MyMesh.cpp:1470-1487`.
+- **SET**: `15 <rx_delay u32> <airtime_factor u32>`, each ×1000.
+  - **No guard and no range check.** It stores `rx_delay_base = rx/1000` and `airtime_factor = af/1000`, saves, and always replies **OK**.
+  - `airtime_factor` is the duty-cycle factor (`getAirtimeBudgetFactor`). `rx_delay_base` scales the delay before handling a flood by its score (`calcRxDelay`).
+- **GET**: `2B` → `17 <rx ×1000 u32> <af ×1000 u32>`, 9 bytes.
+- Example: `2b` → `17 00 00 00 00 e8 03 00 00` (rx delay 0, af 1.0).
+- Layer: **device**. Our airtime cap is the device's (`lora::airtimeFactor()`, `mesh_node.h:394`; M5 Q305). GET can answer what the device uses. Vendored: none.
+
+#### 3.9 CMD_EXPORT_PRIVATE_KEY (23, 0x17) → RESP_CODE_PRIVATE_KEY (14, 0x0E) or RESP_CODE_DISABLED (15, 0x0F)
+`MyMesh.cpp:1528-1536`, `Identity.cpp:128-138`.
+- Request: `17`, no guard.
+- With `ENABLE_PRIVATE_KEY_EXPORT`: `0E <private key 64>`, 65 bytes. The key is orlp's 64-byte form, which ours keeps too (lib/meshcore_upstream README).
+- Without it: `0F`.
+- **Upstream's default build enables it** (`platformio.ini:33-34`, "comment these out for more secure firmware"). Every official companion build hands the key to the bonded phone.
+- Layer: **device** (the key). Ours: the key never leaves by Bluetooth (Q306); `0F` is the upstream way to say so. Vendored: none.
+
+#### 3.10 CMD_IMPORT_PRIVATE_KEY (24, 0x18) → OK / ERR 06 / ERR 05, or DISABLED
+`MyMesh.cpp:1537-1556`, `Identity.cpp:67-110`. Guard: `len >= 65`.
+- Request: `18 <private key 64>`.
+- Without `ENABLE_PRIVATE_KEY_IMPORT`: `0F`.
+- `validatePrivateKey` derives the public key, then refuses with **ERR 06**:
+  - a public key starting `00` or `FF`;
+  - a key whose key exchange with a fixed test pair doesn't agree both ways;
+  - an all-zero shared secret.
+- The key is then saved as the identity; a write failure is **ERR 05**.
+- On success: **OK**, `self_id` replaced, and contacts reloaded so their shared secrets are recomputed. Nothing goes on air. The next advert carries the new key.
+- Layer: **device** (the identity). Vendored: none (`Identity.cpp` and the libsodium port have it).
+
+#### 3.11 CMD_SEND_RAW_DATA (25, 0x19) → OK / ERR 01 / ERR 03 / ERR 06
+`MyMesh.cpp:1557-1576`, `Mesh.cpp:589-603`. Guard: `len >= 6`.
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x19` |
+| 1 | 1 | `path_len`, encoded (§2.5) |
+| 2 | count×size | Path |
+| next | ≥ 4 | Payload, up to 184 bytes |
+
+- An invalid `path_len`, `0xFF` (flood) included: **ERR 01** ("flood, not supported (yet)").
+- A payload under 4 bytes: **ERR 06**. No packet: **ERR 03**.
+- Otherwise **direct** by the given path: `RAW_CUSTOM` (0x0F) with **the payload as given, unencrypted**. Reply **OK**.
+- Received: a direct `RAW_CUSTOM` not seen before goes to `onRawDataRecv` and is pushed **`84 <snr×4> <rssi> FF <payload>`**, only while connected (`Mesh.cpp:292-298`, `MyMesh.cpp:832-853`). It is never forwarded (the comment: "don't flood route these (yet)").
+- Layer: **mesh** (`createRawData`, `sendDirect`, the `onRawDataRecv` override). **It puts arbitrary bytes on air**, as RAW_PACKET does (Q440). Vendored: none.
+
+#### 3.12 CMD_SEND_STATUS_REQ (27, 0x1B)
+Section 2.4. Layer: **mesh** (`sendRequest(type)`, vendored; matching an answer by key). Vendored: none.
+
+#### 3.13 CMD_SIGN_START (33, 0x21) → RESP_CODE_SIGN_START (19, 0x13); CMD_SIGN_DATA (34, 0x22) → OK / ERR; CMD_SIGN_FINISH (35, 0x23) → RESP_CODE_SIGNATURE (20, 0x14) / ERR 04
+`MyMesh.cpp:1781-1812`, `MAX_SIGN_DATA_LEN` = 8192 (`:142`), `Identity.cpp:151-153`.
+- **START** (`21`, no guard):
+  - Reply `13 00 <max len u32 LE>`, i.e. `13 00 00 20 00 00`.
+  - Then it **`malloc`s 8 KB** (freeing a previous buffer). The result isn't checked: a failed `malloc` crashes at the next DATA.
+- **DATA** (`22 <bytes…>`, guard `len > 1`):
+  - Appends. No START first: **ERR 04**. Over 8192 bytes in total: **ERR 03**. Otherwise **OK**.
+- **FINISH** (`23`):
+  - Ed25519 signature of the whole buffer with the **node's key**: `14 <signature 64>`, 65 bytes. The buffer is freed.
+  - No START: **ERR 04**.
+- Nothing goes on air.
+- `js` `sign()` sends START, then DATA in chunks, then FINISH (`js:2154-2240`). Inferred: used to prove the node's identity to a service.
+- Layer: **device** (the key; 8 KB of heap while signing). Vendored: none (`LocalIdentity::sign` and `ed25519_sign` are in the port).
+
+#### 3.14 CMD_SEND_TRACE_PATH (36, 0x24) → SENT, later PUSH_CODE_TRACE_DATA (0x89)
+`MyMesh.cpp:1813-1838`, `Mesh.cpp:41-66, 605-618, 693-706`, push `MyMesh.cpp:855-886`. Guard: `len > 10` and `len − 10 < 179`.
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x24` |
+| 1 | 4 | `tag` uint32 LE: the app's choice (`js` picks a random one) |
+| 5 | 4 | `auth_code` uint32 LE (`js` sends 0; no repeater checks it) |
+| 9 | 1 | `flags`: bits 0–1 = `path_sz`, each hash is `1 << path_sz` bytes (v1.11+) |
+| 10 | n | The hashes of the repeaters to go through, in order, **out and back** (Inferred: the app lists the path there and its reverse) |
+
+- `n` not a multiple of the hash size, or more than 64 hashes: **ERR 06**. No packet: **ERR 03**.
+- Otherwise:
+  - On air: `TRACE` (0x09), **direct**, `path_len 0`, payload `tag 4 ‖ auth 4 ‖ flags 1 ‖ hashes n`.
+  - Reply: `06 00 <tag 4> <timeout u32>`, the timeout for `n >> path_sz` hops (direct formula).
+- **Each repeater** whose hash is next in the list (at offset `path_len << path_sz`) and that forwards:
+  - appends **its receive SNR×4 as one byte to the packet's path** (not its hash);
+  - re-sends it direct after its direct delay (`Mesh.cpp:56-63`).
+- **Any node** that hears it once the list is exhausted calls `onTraceRecv`: the app's own radio when the last hop comes back to it, and any other node in range too.
+- The companion pushes:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x89` |
+| 1 | 1 | Reserved, 0 |
+| 2 | 1 | `path_len`: the number of **hash bytes** (n) |
+| 3 | 1 | `flags` |
+| 4 | 4 | `tag` |
+| 8 | 4 | `auth_code` |
+| 12 | n | The hashes |
+| 12+n | n >> path_sz | One SNR×4 (int8) per hop |
+| last | 1 | This node's SNR×4 for the last hop |
+
+- Dropped if `12 + n + (n >> path_sz) + 1 > 176`. Only sent while connected; not queued.
+- `js` matches it by `tag` (`js:2243-2305`), so the pushes for other nodes' traces are ignored.
+- Our node is never a hop (it doesn't forward, so `allowPacketForward` is false). It can be the end.
+- Example: one repeater `5a`, out and back, tag `0x01020304`:
+  ```
+  24 04 03 02 01 00 00 00 00 00 5a 5a
+  → 06 00 04 03 02 01 <timeout>
+  → 89 00 02 00 04 03 02 01 00 00 00 00 5a 5a 1c 18 1e
+  ```
+  (SNR 7, 6, then 7.5 dB at us).
+- Layer: **mesh** (`createTrace` + `sendDirect`, and an `onTraceRecv` override in `MeshNode`). Airtime: one packet per hop, both ways. Vendored: none.
+
+#### 3.15 CMD_SET_DEVICE_PIN (37, 0x25) → OK / ERR 06
+Section 1.4 (`MyMesh.cpp:1839-1852`).
+- Request: `25 <pin u32 LE>`, guard `len >= 5`.
+- 0 or 100000–999999 is saved and answered **OK**, used from the next boot. Anything else: **ERR 06**.
+- Layer: **device**. Ours shows a random PIN on the screen (Q322). Vendored: none.
+
+#### 3.16 CMD_GET_CUSTOM_VARS (40, 0x28) → RESP_CODE_CUSTOM_VARS (21, 0x15); CMD_SET_CUSTOM_VAR (41, 0x29) → OK / ERR 06
+`MyMesh.cpp:1853-1892`.
+- **GET** (no guard): `15 <name>:<value>,<name>:<value>…`, ASCII, no NUL. Writing stops once past 140 bytes.
+  - Built from the board's `SensorManager` settings: for example `gps:1` and `gps_interval:…` on GPS boards.
+  - **A board without sensor settings answers `15` alone.**
+- **SET** (`29 <name>:<value>`, guard `len >= 4`):
+  - No `:`, or the setting is refused: **ERR 06**.
+  - `gps` and `gps_interval` are also saved in prefs. Otherwise **OK**.
+- Layer: **device** (our GNSS, its own settings). Vendored: none needed: `SensorManager.h` isn't vendored, and ours wouldn't use it.
+
+#### 3.17 CMD_FACTORY_RESET (51, 0x33) → (OK) then reboot / ERR 05
+`MyMesh.cpp:1965-1977`.
+- Request: `33 72 65 73 65 74` (`"reset"`), matched on 5 bytes, **no length guard**.
+- The serial interface is disabled first ("Phone app disconnects before we can send OK frame"), so **the reply is in practice never delivered**. The file system is formatted (contacts, channels, prefs, the identity).
+- OK, then a reboot 1 s later, or **ERR 05** if the format failed (also undelivered, inferred).
+- Layer: **device** (the card and flash). It erases the identity: the next boot makes a new key (inferred from upstream's first boot). Vendored: none.
+
+#### 3.18 CMD_SEND_PATH_DISCOVERY_REQ (52, 0x34) → SENT, later PUSH_CODE_PATH_DISCOVERY_RESPONSE (0x8D)
+`MyMesh.cpp:1651-1679, 779-808`. Guard: `[1] == 0` and `len >= 34`.
+- Request: `34 00 <pubkey 32>`. Unknown key: **ERR 02**. No packet: **ERR 03**.
+- On air: a **telemetry request, forced flood** (the contact's path is ignored for this send): REQ plaintext `<tag 4> 03 fe 00 00 00 <random 4>`. `0xFE` is the inverse mask: base only.
+- `clearPendingReqs()`; `pending_discovery = tag`. Reply `06 01 <tag 4> <timeout 4>`.
+- The target answers **in a PATH return** (it came flood). The companion matches the tag in `onContactPathRecv` and pushes:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x8D` |
+| 1 | 1 | Reserved, 0 |
+| 2 | 6 | Key prefix |
+| 8 | 1 | `out_path_len` (encoded): the path **to** it |
+| 9 | bytes | Out path |
+| next | 1 | `in_path_len` (encoded): the path the answer **came** by |
+| next | bytes | In path |
+
+- The telemetry in it is discarded, the contact's stored path is **not** updated, and no reciprocal path is sent (`return false`).
+- An invalid path length drops it. Not queued.
+- **Only a node that answers base telemetry to us can be discovered**:
+  - a companion that allows us `0x02`;
+  - a repeater only if we are in its access list (2.1).
+- Layer: **mesh** (`sendRequest(data)` with the path forced to flood, and an `onContactPathRecv` override; both vendored). Vendored: none.
+
+#### 3.19 CMD_SET_PATH_HASH_MODE (61, 0x3D) and CMD_SEND_RAW_PACKET (65, 0x41)
+"From protocol v10 to v14" (b). Refused by Q440.
+- SET_PATH_HASH_MODE: **mesh** (every flood we start).
+- RAW_PACKET: **mesh** (`tryParsePacket` + `sendPacket`), arbitrary bytes on air.
+- Vendored: none.
+
+#### 3.20 CMD_SEND_LOGIN (26) to a repeater
+Section 2.2. Ours: **mesh** (lift the room-only check in `MeshNode::login`, match the answer, and keep or not the password). Vendored: none.
+
+### 4. Pushes we don't send
+
+| Push | Layout | When upstream sends it | Ours |
+|---|---|---|---|
+| `0x88` PUSH_CODE_LOG_RX_DATA | `88 <snr×4 int8> <rssi int8> <raw packet>`. The raw bytes are exactly what the radio received: header, transport codes, path_len, path, payload, still encrypted. At most 173 bytes; longer is not pushed. | For **every** packet the radio receives, before parsing, whether or not it is for us, a duplicate, or invalid. Only while connected (`Dispatcher.cpp:196-199` → `MyMesh.cpp:291-302`). | Never (section 8). `logRxRaw` is a Dispatcher hook we have (`Dispatcher.h:159`), so it is **mesh layer only**. |
+| `0x84` PUSH_CODE_RAW_DATA | `84 <snr×4> <rssi> FF <payload>` | A direct `RAW_CUSTOM` packet (3.11) | Never |
+| `0x86` PUSH_CODE_LOGIN_FAIL | `86 00 <key prefix 6>` | Only when the login's contact answers with something other than OK (2.2). Never on a wrong password. | Ours sends it for a room's refusal (M6) |
+| `0x87` PUSH_CODE_STATUS_RESPONSE | 2.4 | Answer to 27 | Never |
+| `0x89` PUSH_CODE_TRACE_DATA | 3.14 | A trace ends within earshot | Never |
+| `0x8D` PUSH_CODE_PATH_DISCOVERY_RESPONSE | 3.18 | Answer to 52 | Never |
+| `0x85` PUSH_CODE_LOGIN_SUCCESS, 14-byte form | 2.2 | Every new-style login answer | Ours sends the 8-byte form (section 8) |
+
+What uses them (inferred: `js` and `py` parse all of these; the app's screens aren't public):
+- **The RX log**: `js` emits `LogRxData` with `lastSnr`, `lastRssi` and `raw` (`js:476-482`). `py` decodes the packet header from it. Inferred: the app's "RX log" or packet-sniffer screen shows these, and is empty without them.
+  - Volume: one frame per packet heard. On a busy mesh that is several per second, against upstream's 4-frame outbound queue paced at 60 ms (§1.3). Inferred: under load it crowds out other frames, which upstream drops silently.
+- **Trace and path discovery** are on-demand screens: no push, no result.
+- **Status** (`87`): the repeater status screen, if the app uses 27 (2.4).
+
+### 5. Limits and risks on our device
+
+**RAM** (we run `MAX_CONTACTS=24`, `MAX_GROUP_CHANNELS=8`, `MAX_CONNECTIONS=1`; 75.7 KB free at idle, M7 step 1):
+- **SIGN_START mallocs 8 KB** and keeps it until FINISH or the next START (upstream doesn't check the result). A smaller `MAX_SIGN_DATA_LEN` is allowed: START tells the app the maximum (`13 00 <len>`).
+- **Stored adverts** for SHARE/EXPORT: upstream keeps one file per contact ever heard, up to 255 bytes, written on every advert. On our card: about 24 × ≤ 198 bytes, and a card write per advert heard. In RAM: ≈ 4.8 KB.
+- **Pending requests**: upstream has one slot for each kind; ours, 8 by tag plus one login. No change is needed for status, trace or discovery: one more tag kind each.
+- `MAX_CONNECTIONS=1` doesn't matter: no current server asks for keep-alive (2.3).
+- **The node list** (24) must hold the repeater being administered; eviction loses it (2.7, item 7).
+
+**Airtime** (our 10% cap, M5 Q305):
+- A login, status or request is one packet, plus a PATH back when it went flood.
+- A trace is one packet per hop each way, sent by the repeaters, not us.
+- Path discovery is always a flood.
+- An RX log costs no airtime.
+
+**Arbitrary bytes on air**:
+- SEND_RAW_DATA (25): any payload of 4 bytes or more, unencrypted, direct by any path.
+- SEND_RAW_PACKET (65): any packet (Q440).
+- SEND_TRACE_PATH (36): any list of hashes; repeaters forward it hop by hop.
+- SHARE_CONTACT (16): replays another node's signed advert, one hop.
+- IMPORT_CONTACT (18): nothing on air, but it feeds any signed advert into the node list.
+
+**The key and the position**:
+- EXPORT_PRIVATE_KEY (23) gives the key away, and upstream's default build allows it.
+- IMPORT_PRIVATE_KEY (24) and FACTORY_RESET (51) replace or erase the identity.
+- SIGN (33–35) signs anything with the node's key, so the phone can make anything look signed by the node (inferred: no format check).
+- EXPORT_CONTACT self (17), the repeater CLI's `gps fix`, `gps ref`, `get lat/lon` and `set advert.loc`, and GET_CUSTOM_VARS (GPS state) carry or reveal a position.
+
+**Clock**: our timestamps fall back to seconds since start (2.7, item 3). A repeater that has seen our real time drops every later login, request and command as a replay until our clock is real again. v1.19.0 keeps a separate counter for requests, but logins and CLI still share one.
+
+**Scope**: our floods go unscoped (Q439). **Inferred:** a mesh whose repeaters deny unscoped floods (`region denyf *`) never relays our first, flooded login or request. The repeater itself answers anything addressed to it, scoped or not (`v1.19.0 repeater/MyMesh.cpp:553-568`: region only gates forwarding). Once a path is known, requests go direct and scope no longer matters.
+
+**Repeater v1.19.0 text rules**:
+- A CLI command must be valid UTF-8 without control characters (except tab, LF, CR), or it is dropped with only `ERR_EVENT_DIAG1` in its status.
+- A command identical to one of its own recent replies is refused.
+- A reply longer than 162 bytes is never sent (CLI table notes).
+
+**No reply by design**: REBOOT (19), FACTORY_RESET (51), a wrong password (26), and CLI retries. The app must rely on its timeout.
+
+### Summary: every command left
+
+"Risk" is what a decision has to weigh. Layers: *protocol* = lib/companion and the `Device`; *mesh* = lib/mesh; *device* = radio, flash, card, key, board. None needs a file lib/meshcore_upstream lacks.
+
+| Command | Frame → reply | Layer | Vendored files needed | Risk |
+|---|---|---|---|---|
+| 11 SET_RADIO_PARAMS | `0B <kHz 4> <Hz 4> <sf> <cr> [<repeat>]` → `00` / `01 06` | device | none | Retunes the radio from the phone; no length guard |
+| 12 SET_RADIO_TX_POWER | `0C <dBm>` → `00` / `01 06` | device | none | Applied at once; no length guard |
+| 14 SET_ADVERT_LATLON | `0E <lat 4> <lon 4> [<alt 4>]` → `00` / `01 06` | device | none | Sets the advertised position |
+| 16 SHARE_CONTACT | `10 <key 32>` → `00` / `01 02` / `01 03` | mesh + device | none (own advert store) | Replays a stored advert one hop; a write per advert heard |
+| 17 EXPORT_CONTACT | `11 [<key 32>]` → `0B <raw advert>` / `01 02` / `01 03` | mesh (+ device for a contact) | none | Self export carries the position if adverts do; over 175 bytes is dropped |
+| 18 IMPORT_CONTACT | `12 <raw advert>` (> 98 bytes) → `00` / `01 06` | mesh | none | Signature checked after the `00` |
+| 19 REBOOT | `13 "reboot"` → none | device | none | No reply |
+| 21 SET_TUNING_PARAMS | `15 <rx×1000 4> <af×1000 4>` → `00` | device | none | No guard, no range: could lift the airtime cap |
+| 43 GET_TUNING_PARAMS | `2B` → `17 <rx×1000 4> <af×1000 4>` | protocol | none | – |
+| 23 EXPORT_PRIVATE_KEY | `17` → `0E <key 64>` or `0F` | device | none | **Gives the key away** (Q306) |
+| 24 IMPORT_PRIVATE_KEY | `18 <key 64>` → `00` / `01 06` / `01 05` or `0F` | device | none | Replaces the identity |
+| 25 SEND_RAW_DATA | `19 <path_len> <path> <payload ≥4>` → `00` / `01 01` / `01 03` / `01 06`; RX `84` | mesh | none | **Arbitrary bytes on air**, unencrypted |
+| 26 SEND_LOGIN (repeater) | `1A <key 32> <pw>` → `06 <flood> <key[0..3]> <timeout>`; later `85` (14 B) / `86` / nothing | mesh | none | Password handling; our clock must be real |
+| 27 SEND_STATUS_REQ | `1B <key 32>` → `06 <flood> <tag> <timeout>`; later `87 00 <prefix 6> <stats 56>` | mesh | none | Answer matched by key prefix |
+| 33/34/35 SIGN_* | `21` → `13 00 <max 4>`; `22 <data>` → `00` / `01 03` / `01 04`; `23` → `14 <sig 64>` / `01 04` | device | none | 8 KB heap; signs anything with the node key |
+| 36 SEND_TRACE_PATH | `24 <tag 4> <auth 4> <flags> <hashes>` → `06 00 <tag> <timeout>`; later `89` | mesh | none | Any hash list; airtime is the repeaters' |
+| 37 SET_DEVICE_PIN | `25 <pin 4>` → `00` / `01 06` | device | none | Conflicts with the random, displayed PIN (Q322) |
+| 40 GET_CUSTOM_VARS | `28` → `15 <name:value,…>` | device | none | GPS state |
+| 41 SET_CUSTOM_VAR | `29 <name>:<value>` → `00` / `01 06` | device | none | Switches the GNSS from the phone |
+| 51 FACTORY_RESET | `33 "reset"` → (`00`, undelivered) then reboot / `01 05` | device | none | Erases everything, the identity included |
+| 52 SEND_PATH_DISCOVERY_REQ | `34 00 <key 32>` → `06 01 <tag> <timeout>`; later `8D` | mesh | none | Always a flood |
+| 61 SET_PATH_HASH_MODE | `3D 00 <mode>` → `00` / `01 06` | mesh | none | Changes every flood we start (Q440) |
+| 65 SEND_RAW_PACKET | `41 <prio> <raw packet>` → `00` / `01 03` / `01 06` | mesh | none | **Any packet on air** (Q440) |
+| Push `88` LOG_RX_DATA | `88 <snr> <rssi> <raw>` | mesh | none | One Bluetooth frame per packet heard |
+| Push `85`, 14-byte form | `85 <admin> <prefix 6> <clock 4> <perms> <level>` | mesh | none | – |
