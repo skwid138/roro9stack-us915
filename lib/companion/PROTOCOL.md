@@ -111,8 +111,8 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 23 | 0x17 | CMD_EXPORT_PRIVATE_KEY | |
 | 24 | 0x18 | CMD_IMPORT_PRIVATE_KEY | |
 | 25 | 0x19 | CMD_SEND_RAW_DATA | |
-| 26 | 0x1A | CMD_SEND_LOGIN | ✔ |
-| 27 | 0x1B | CMD_SEND_STATUS_REQ | |
+| 26 | 0x1A | CMD_SEND_LOGIN | ✔ (any node from M7 step 2, Q462) |
+| 27 | 0x1B | CMD_SEND_STATUS_REQ | ✔ (M7 step 2, Q478) |
 | 28 | 0x1C | CMD_HAS_CONNECTION | ✔ |
 | 29 | 0x1D | CMD_LOGOUT | ✔ |
 | 30 | 0x1E | CMD_GET_CONTACT_BY_KEY | ✔ |
@@ -121,7 +121,7 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 33 | 0x21 | CMD_SIGN_START | |
 | 34 | 0x22 | CMD_SIGN_DATA | |
 | 35 | 0x23 | CMD_SIGN_FINISH | |
-| 36 | 0x24 | CMD_SEND_TRACE_PATH | |
+| 36 | 0x24 | CMD_SEND_TRACE_PATH | ✔ (M7 step 2, Q479) |
 | 37 | 0x25 | CMD_SET_DEVICE_PIN | |
 | 38 | 0x26 | CMD_SET_OTHER_PARAMS | |
 | 39 | 0x27 | CMD_SEND_TELEMETRY_REQ | |
@@ -132,7 +132,7 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 44–49 | 0x2C–0x31 | *(parked, "potentially for WiFi")* | |
 | 50 | 0x32 | CMD_SEND_BINARY_REQ | |
 | 51 | 0x33 | CMD_FACTORY_RESET | |
-| 52 | 0x34 | CMD_SEND_PATH_DISCOVERY_REQ | |
+| 52 | 0x34 | CMD_SEND_PATH_DISCOVERY_REQ | ✔ (M7 step 2, Q479) |
 | 53 | 0x35 | *(not defined)* | |
 | 54 | 0x36 | CMD_SET_FLOOD_SCOPE_KEY (v8+) | |
 | 55 | 0x37 | CMD_SEND_CONTROL_DATA (v8+) | |
@@ -697,7 +697,7 @@ The "contacts since" watermark is **app-side**: the app remembers the `END_OF_CO
 
 ## 8. Where ours differs (lib/companion, M6 and M7)
 
-Upstream's behaviour above is what the app was written against. Ours answers protocol 14, as upstream at our pin (M7, Q421), keeps the frames identical, and differs only where the device's own rules (M6, Q320–Q327; M7, Q420–Q441) or a quirk call for it. `test/test_companion` checks each point.
+Upstream's behaviour above is what the app was written against. Ours answers protocol 14, as upstream at our pin (M7, Q421), keeps the frames identical, and differs only where the device's own rules (M6, Q320–Q327; M7, Q420–Q441 and Q460–Q480) or a quirk call for it. `test/test_companion` checks each point.
 
 | Upstream | Ours | Why |
 |---|---|---|
@@ -710,7 +710,7 @@ Upstream's behaviour above is what the app was written against. Ours answers pro
 | SET_FLOOD_SCOPE_KEY, SET_DEFAULT_FLOOD_SCOPE: floods are scoped by them | Stored and answered as upstream (the default by the device, on flash; the override and "unscoped" until the Bluetooth session ends), but every flood goes unscoped. GET_DEFAULT_FLOOD_SCOPE's name is zero-padded | Scoping for real is a later step (Q439). Upstream's name keeps the stale tail of a longer one. |
 | SEND_CHANNEL_DATA: the path and data type read past a short frame | `01 06` when the frame doesn't hold them, checked after the path length and before the channel | Quirk 2. |
 | RUN_CLI_COMMAND: upstream's `handleCommand`, the radio settings included | The device's own commands: the read-only set, `set name`, the time zone and `reboot` (Q431); `01 01` from a device without them | Settings stays the place for the radio, Wi-Fi, the PIN and the key. |
-| Commands are answered at once: the contacts are loaded at boot, before the app can connect | After a start, the commands that name or list nodes (2, 4, 9, 13, 15, 26, 30, 39, 42, 50, 57) wait until the node list is read back from the card, and every command behind one waits too; at most 4 wait, a fifth is `01 04`. A disconnect drops them | So GET_CONTACT_BY_KEY doesn't answer "not found" for a node the card holds (Q441). The app sends one command and waits for its reply. |
+| Commands are answered at once: the contacts are loaded at boot, before the app can connect | After a start, the commands that name or list nodes (2, 4, 9, 13, 15, 26, 27, 30, 39, 42, 50, 52, 57; a trace, 36, names none) wait until the node list is read back from the card, and every command behind one waits too; at most 4 wait, a fifth is `01 04`. A disconnect drops them | So GET_CONTACT_BY_KEY doesn't answer "not found" for a node the card holds (Q441). The app sends one command and waits for its reply. |
 | SET_ADVERT_NAME: the first 31 bytes, whatever they end on; always `00` | The first 31 bytes, ending before a NUL and on a whole UTF-8 character, kept by Settings' rules (as the console's `set name`); `01 06` when nothing is left or Settings refuses it | The mesh name, from the app as from the device console (Q443). |
 | SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
 | REMOVE_CONTACT, SEND_CHANNEL_TXT_MSG shorter than their fields: read past the frame | `01 06` (illegal argument) | Quirk 2: refused rather than read from stale bytes. |
@@ -723,11 +723,12 @@ Upstream's behaviour above is what the app was written against. Ours answers pro
 | Channel slots: 8 fixed slots; SET_CHANNEL writes one, an emptied slot stays empty | The same 8 slots, each bound by name to a channel of the device's list (`SlotMap`): a channel keeps its slot while it stays, one leaving (from the app, the Mesh App or the console) empties its slot only, a channel added on the device takes the first empty slot. SET_CHANNEL with a name puts that channel in the slot; slot 0 is Public's, and SET_CHANNEL to it with another channel is `01 06`. Bindings last while Bluetooth runs, so a queued message keeps its slot | The device keeps its list without gaps; slot i used to be its i-th channel, and a channel leaving moved the later ones down a slot under the app: a post to the slot it showed went out on the next channel (re-check of 2026-11-19, item 10). |
 | GET_CONTACT_BY_KEY (`MyMesh.cpp:1371-1378`, `1E <key 32>` → the contact record or ERR 02): no length check, a short frame reads stale bytes | ERR 02 under 33 bytes | Quirk 2. Asked by app v1.51.1 for a contact it shows (M6 step 4). |
 | GET_ADVERT_PATH (`MyMesh.cpp:1893-1912`, `2A <reserved> <key 32>`, matched on 7 bytes → `16 <heard utc 4> <path_len> <path>`): a table of the last 16 adverts heard, by upstream's clock | Every node in the list whose advert was heard since the start, with our clock's time (0 while unknown); none from the card | The node list is the contacts (Q326); a path isn't kept on the card. |
-| SEND_LOGIN (`MyMesh.cpp:1577-1597`): any contact, a repeater's admin login too; the password as sent | Rooms only: `01 02` for a node not in the list, `01 04` for another kind of node or while Mesh is Listening; the password the room says yes to is kept on the device (Q341) | Rooms as a client are M6's step 5 (Q339); a repeater's administration is M7. |
-| LOGIN_SUCCESS: the newer form, with the server's time, ACL permissions and firmware level | The older form: `85 <permissions> <key 6>` | The app reads both; the device doesn't keep the rest. |
-| HAS_CONNECTION, LOGOUT: upstream's keep-alive connections | Whether the room let us in since the mesh started; logging out forgets that here only | Upstream's companion no longer sends keep-alives; the room keeps its own list. |
+| SEND_LOGIN (`MyMesh.cpp:1577-1597`): any contact, a repeater's admin login too; the password as sent | Any node in the list too, a room, a repeater or a sensor (M7 step 2, Q462): `01 02` for a node not in the list, `01 04` for a chat node or while Mesh is Listening; the password the node says yes to is kept on the device (Q341, Q463). The protocol only passes the login on: what the device refuses, it refuses | Rooms as a client were M6's step 5 (Q339); a repeater's administration is M7's step 2. |
+| LOGIN_SUCCESS: the newer form, with the server's time, ACL permissions and firmware level, or the older 8-byte one for a server that answers `"OK"` | Always the newer 14-byte form, `85 <is admin> <key 6> <the server's clock 4> <ACL permissions> <firmware level>`, rooms too; an old server's answer has clock and level 0. A refusal by answer: `86 00 <key 6>`, as upstream | Up to M7 step 1, the older form, `85 <permissions> <key 6>`; the app's admin screens want the newer one (Q464). |
+| HAS_CONNECTION, LOGOUT: upstream's keep-alive connections | Whether the node let us in since the mesh started, as the device says; logging out forgets that here only | Upstream's companion no longer sends keep-alives; the room or repeater keeps its own list. |
 | A contacts list survives a disconnect | It ends with the connection | The next connection asks again. |
-| PUSH_CODE_LOG_RX_DATA for every packet heard | Not sent | Outside Q324. |
+| A login or request to a repeater whenever asked, with the companion's clock, whatever it is | Without real time (GNSS, Wi-Fi or the phone's), a login or request to a repeater or a sensor is refused on the device: `01 04` (M7 step 2) | The repeater would drop it as a replay: its timestamp must be newer than the last one it saw from us (Q465). |
+| PUSH_CODE_LOG_RX_DATA for every packet heard | The same from M7 step 2: `88 <SNR×4> <RSSI> <the packet as received>`, only while the app is connected, never queued, and not pushed at all over 173 bytes; the link drops what it can't take, as upstream's full queue does. Not sent before | Q480; it was outside Q324 until then. |
 
 ---
 
