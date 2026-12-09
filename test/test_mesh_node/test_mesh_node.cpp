@@ -13,7 +13,7 @@
 #include "mesh_channels.h"
 #include "mesh_log.h"
 #include "mesh_node.h"
-#include "mesh_rooms.h"
+#include "mesh_passwords.h"
 
 using namespace roro::mesh;
 
@@ -897,7 +897,7 @@ void test_a_room_pushed_off_the_table_keeps_its_since() {
 void test_kept_since_keeps_the_rooms_with_a_password() {
     Fixture f;
     std::vector<::mesh::LocalIdentity> rooms;
-    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {  // those with a password first, as the Mesh Service gives them
+    for (size_t i = 0; i < NodePasswords::kMaxNodes; ++i) {  // those with a password first, as the Mesh Service gives them
         rooms.emplace_back(&f.rng);
         if (i < 2) f.events.passwords.push_back(keyOf(rooms.back()).hex());
         TEST_ASSERT_TRUE(f.node.keepSince(keyOf(rooms.back()), 1794300000 + i));
@@ -934,7 +934,7 @@ void test_kept_since_keeps_the_rooms_with_a_password() {
     // All 12 kept have a password: one without, pushed off later, isn't kept, and none of them goes for it.
     Fixture g;
     std::vector<::mesh::LocalIdentity> locked;
-    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {
+    for (size_t i = 0; i < NodePasswords::kMaxNodes; ++i) {
         locked.emplace_back(&g.rng);
         g.events.passwords.push_back(keyOf(locked.back()).hex());
         TEST_ASSERT_TRUE(g.node.keepSince(keyOf(locked.back()), 1794300000 + i));
@@ -1163,9 +1163,9 @@ void test_a_room_left_off_at_start_keeps_its_since() {
     TEST_ASSERT_TRUE(f.events.nodes.back().second);
     TEST_ASSERT_FALSE(f.node.keepSince(keyOf(alice), 0));  // nothing to keep
 
-    // At most RoomPasswords::kMaxRooms are kept: one more is refused.
+    // At most NodePasswords::kMaxNodes are kept: one more is refused.
     std::vector<::mesh::LocalIdentity> rooms;
-    for (size_t i = 0; i < RoomPasswords::kMaxRooms; ++i) {
+    for (size_t i = 0; i < NodePasswords::kMaxNodes; ++i) {
         rooms.emplace_back(&f.rng);
         TEST_ASSERT_TRUE(f.node.keepSince(keyOf(rooms.back()), 1794300000 + i));
     }
@@ -1176,7 +1176,7 @@ void test_a_room_left_off_at_start_keeps_its_since() {
     TEST_ASSERT_EQUAL_UINT32(0, back.syncSince);
     f.hear(advert(rooms.back(), 6000, "Twelfth", ADV_TYPE_ROOM));
     TEST_ASSERT_TRUE(f.node.node(keyOf(rooms.back()), back));
-    TEST_ASSERT_EQUAL_UINT32(1794300000 + RoomPasswords::kMaxRooms - 1, back.syncSince);
+    TEST_ASSERT_EQUAL_UINT32(1794300000 + NodePasswords::kMaxNodes - 1, back.syncSince);
 }
 
 // A room heard before the card was read, and not among the 24 restored: its "since" reaches it at once,
@@ -1342,13 +1342,13 @@ void test_real_packets_from_upstream() {
 
 void test_room_passwords() {  // Q341
     PublicKey a{{0x30, 0x62, 0xd5, 0xca, 1, 2, 3, 4}}, b{{0xff}};
-    RoomPasswords p("");
+    NodePasswords p("");
     std::string pw;
     TEST_ASSERT_FALSE(p.find(a, pw));
     TEST_ASSERT_TRUE(p.set(a, "hunter2"));
     TEST_ASSERT_TRUE(p.set(b, "other"));
     TEST_ASSERT_TRUE(p.set(a, "changed"));  // replaced, not added
-    RoomPasswords back(p.text());
+    NodePasswords back(p.text());
     TEST_ASSERT_TRUE(back.find(a, pw));
     TEST_ASSERT_EQUAL_STRING("changed", pw.c_str());
     TEST_ASSERT_EQUAL_STRING("ff00000000000000\tother\n3062d5ca01020304\tchanged\n", back.text().c_str());
@@ -1357,7 +1357,7 @@ void test_room_passwords() {  // Q341
     back.forget(a);
     TEST_ASSERT_FALSE(back.has(a));
     TEST_ASSERT_TRUE(back.has(b));
-    RoomPasswords odd("garbage\nff00000000000000\tok\n");  // a line it can't read is dropped
+    NodePasswords odd("garbage\nff00000000000000\tok\n");  // a line it can't read is dropped
     TEST_ASSERT_TRUE(odd.has(b));
     TEST_ASSERT_EQUAL_STRING("ff00000000000000\tok\n", odd.text().c_str());
 }

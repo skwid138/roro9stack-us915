@@ -65,7 +65,7 @@ constexpr Definition kDefinitions[] = {
     {Setting::MeshKey, "mesh_key", Kind::String, 0, "", 0, 192},  // empty until the mesh first sends; checked by the Mesh Service
     {Setting::MeshPosition, "mesh_pos", Kind::Int, 0, nullptr, 0, 2},  // nowhere (Q307)
     {Setting::Bluetooth, "ble_on", Kind::Bool, 0, nullptr, 0, 1},  // off (Q322); src/platform/ble_link.cpp reads it before setup(), by Settings::key()
-    {Setting::MeshRooms, "mesh_rooms", Kind::String, 0, "", 0, 400},  // 12 rooms (Q341); checked by mesh_rooms.h
+    {Setting::MeshRooms, "mesh_rooms", Kind::String, 0, "", 0, 400},  // 12 rooms and repeaters (Q341, Q463); checked by mesh_passwords.h
     {Setting::Volume, "volume", Kind::Int, 8, nullptr, 0, 10},  // 8: a beep as loud as before there was a Volume (volume.h)
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),

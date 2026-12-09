@@ -12,7 +12,7 @@
 #include <new>
 
 #include "mesh_identity.h"
-#include "mesh_rooms.h"
+#include "mesh_passwords.h"
 #include "mesh_view.h"
 #include "platform/console.h"
 #include "radio_plan.h"
@@ -410,7 +410,7 @@ void MeshService::applyLoaded(Loaded& done) {
     for (const mesh::NodeRecord& n : done.nodes) node_->restore(n);
     if (!done.nodes.empty()) console.printf("mesh: %u nodes from the card\n", (unsigned)done.nodes.size());
     // The rooms left out: those with a password kept first (a login is likely), as many as the node keeps.
-    mesh::RoomPasswords passwords(settings_.getString(Setting::MeshRooms));
+    mesh::NodePasswords passwords(settings_.getString(Setting::MeshRooms));
     std::stable_partition(done.since.begin(), done.since.end(), [&](const KeptSince& k) { return passwords.has(k.key); });
     for (const KeptSince& k : done.since) node_->keepSince(k.key, k.since);
     if (done.directToo) directRestored_ = true;  // the job ran: a card was there
@@ -426,7 +426,7 @@ void MeshService::applyLoaded(Loaded& done) {
 }
 
 bool MeshService::keepsPassword(const meshcore::PublicKey& key) {
-    return mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).has(key);
+    return mesh::NodePasswords(settings_.getString(Setting::MeshRooms)).has(key);
 }
 
 void MeshService::readRadio() {
@@ -617,15 +617,15 @@ MeshService::RoomState MeshService::roomState(const meshcore::PublicKey& key) co
 }
 
 bool MeshService::roomPasswordKept(const meshcore::PublicKey& key) const {
-    return mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).has(key);
+    return mesh::NodePasswords(settings_.getString(Setting::MeshRooms)).has(key);
 }
 
 std::string MeshService::login(const meshcore::PublicKey& key, const std::string& password) {
     std::string why = sendable();
     if (!why.empty()) return why;
     std::string pw = password;
-    if (pw.empty() && !mesh::RoomPasswords(settings_.getString(Setting::MeshRooms)).find(key, pw)) return "no password kept";
-    if (pw.size() > mesh::RoomPasswords::kMaxPassword) return "too long: 15 characters at most";
+    if (pw.empty() && !mesh::NodePasswords(settings_.getString(Setting::MeshRooms)).find(key, pw)) return "no password kept";
+    if (pw.size() > mesh::NodePasswords::kMaxPassword) return "too long: 15 characters at most";
     if (!node_->login(key, pw, &why)) return why;
     Room* r = roomOf(key);
     if (!r) {
@@ -646,7 +646,7 @@ void MeshService::logout(const meshcore::PublicKey& key) {
 }
 
 void MeshService::forgetRoomPassword(const meshcore::PublicKey& key) {
-    mesh::RoomPasswords p(settings_.getString(Setting::MeshRooms));
+    mesh::NodePasswords p(settings_.getString(Setting::MeshRooms));
     p.forget(key);
     settings_.setString(Setting::MeshRooms, p.text());
 }
@@ -658,7 +658,7 @@ void MeshService::onLogin(const mesh::LoginResult& result) {
     if (r) {
         r->state = result.ok ? RoomState::In : RoomState::Refused;
         if (result.ok && !r->password.empty()) {  // the password that worked is kept (Q341)
-            mesh::RoomPasswords p(settings_.getString(Setting::MeshRooms));
+            mesh::NodePasswords p(settings_.getString(Setting::MeshRooms));
             if (p.set(result.key, r->password)) settings_.setString(Setting::MeshRooms, p.text());
         }
         r->password.clear();

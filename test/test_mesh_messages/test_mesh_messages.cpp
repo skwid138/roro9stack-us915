@@ -213,7 +213,7 @@ void test_room_login_and_posts() {  // M6, Q339, Q342
 
     std::string why;
     TEST_ASSERT_FALSE(node.login(keyOf(chat), "pw", &why));
-    TEST_ASSERT_EQUAL_STRING("not a room", why.c_str());
+    TEST_ASSERT_EQUAL_STRING("a chat node takes no login", why.c_str());  // any other node does (M7 step 2, Q462)
     TEST_ASSERT_TRUE(node.login(keyOf(room), "hunter2", &why));
     for (int i = 0; i < 20 && host.out.empty(); ++i) {
         host.ms += 100;
@@ -223,11 +223,15 @@ void test_room_login_and_posts() {  // M6, Q339, Q342
 
     ContactInfo from{};
     std::memcpy(from.id.pub_key, room.pub_key, 32);
-    const uint8_t yes[] = {0x10, 0x20, 0x30, 0x40, 0 /* RESP_SERVER_LOGIN_OK */, 0, 3 /* permissions */};
+    // The server's clock, RESP_SERVER_LOGIN_OK, the keep-alive byte, is-admin, then the permissions.
+    const uint8_t yes[] = {0x10, 0x20, 0x30, 0x40, 0, 0, 1, 3};
     node.answer(from, yes, sizeof yes);
     TEST_ASSERT_EQUAL_size_t(1, events.logins.size());
     TEST_ASSERT_TRUE(events.logins[0].ok);
+    TEST_ASSERT_TRUE(events.logins[0].admin);
     TEST_ASSERT_EQUAL_UINT8(3, events.logins[0].permissions);
+    TEST_ASSERT_EQUAL_HEX32(0x40302010, events.logins[0].serverClock);
+    TEST_ASSERT_EQUAL_UINT8(ADV_TYPE_ROOM, events.logins[0].nodeType);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(room.pub_key, events.logins[0].key.data(), 32);
     node.answer(from, yes, sizeof yes);  // nothing asked: not a login's answer
     TEST_ASSERT_EQUAL_size_t(1, events.logins.size());

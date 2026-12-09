@@ -17,7 +17,9 @@ static_assert(MAX_PATH_SIZE + 4 + MeshNode::kMaxTelemetry + 5 <= MAX_PACKET_PAYL
 
 namespace {
 
+constexpr uint8_t kReqStatus = 0x01;  // upstream's REQ_TYPE_GET_STATUS (companion_radio/MyMesh.h)
 constexpr uint8_t kReqTelemetry = 0x03;  // upstream's REQ_TYPE_GET_TELEMETRY_DATA (companion_radio/MyMesh.h)
+constexpr uint8_t kRoleMask = 0x03, kRoleAdmin = 0x03;  // upstream's PERM_ACL_ROLE_MASK, PERM_ACL_ADMIN (ClientACL.h)
 constexpr size_t kMaxChannelDataHeard = 167;  // what upstream's companion hands its app (MAX_CHANNEL_DATA_LENGTH)
 
 // `len` bytes of `text` at most, not cutting a UTF-8 character.
@@ -290,14 +292,21 @@ bool MeshNode::node(const PublicKey& key, NodeRecord& out) const {
     return true;
 }
 
+bool MeshNode::replayRisk(const ContactInfo& c) const {
+    return (c.type == ADV_TYPE_REPEATER || c.type == ADV_TYPE_SENSOR) && host_.utc() == 0;
+}
+
+// Any node but a chat node (Q462): upstream's sendLogin picks the plaintext by the node's type, a room's with
+// its "since", a repeater's or a sensor's the timestamp and the password alone (BaseChatMesh::sendLogin).
 bool MeshNode::login(const PublicKey& key, const std::string& password, std::string* why) {
     auto fail = [&](const char* w) {
         if (why) *why = w;
         return false;
     };
-    ContactInfo* c = lookupContactByPubKey(key.data(), PUB_KEY_SIZE);
+    ContactInfo* c = listed(key.data());
     if (!c) return fail("not a node heard advertising");
-    if (c->type != ADV_TYPE_ROOM) return fail("not a room");
+    if (c->type == ADV_TYPE_CHAT) return fail("a chat node takes no login");
+    if (replayRisk(*c)) return fail("no real time yet");
     uint32_t timeout = 0;
     if (sendLogin(*c, password.c_str(), timeout) == MSG_SEND_FAILED) return fail("no room to send it now");
     std::memcpy(pendingLogin_, key.data(), sizeof pendingLogin_);
@@ -305,17 +314,32 @@ bool MeshNode::login(const PublicKey& key, const std::string& password, std::str
     return true;
 }
 
-// A room's answer to a login first, as upstream's companion: "OK" (an older server), or
-// RESP_SERVER_LOGIN_OK (0) then the permissions; anything else is a no. Then the answer to a request
-// waiting, by its tag (M7, Q426); anything else, a tag alone included, is handed over whole.
+// A node's answer to a login first, as upstream's companion takes it (PROTOCOL.md "For M7 step 2" 2.2): "OK"
+// from an old server; RESP_SERVER_LOGIN_OK (0) after the server's clock, then the keep-alive byte, the
+// is-admin byte, the permissions, 4 random bytes and the firmware level; anything else is a no. A wrong
+// password gets no answer at all. Then the answer to a request waiting, by its tag (M7, Q426); anything else,
+// a tag alone included, is handed over whole.
 void MeshNode::onContactResponse(const ContactInfo& from, const uint8_t* data, uint8_t len) {
     PublicKey key = PublicKey::fromBytes(from.id.pub_key);
     if (loginPending_ && std::memcmp(pendingLogin_, from.id.pub_key, sizeof pendingLogin_) == 0) {
         loginPending_ = false;
+        ContactInfo* c = listed(from.id.pub_key);
         LoginResult r;
         r.key = key;
-        r.ok = (len >= 6 && std::memcmp(data + 4, "OK", 2) == 0) || (len >= 5 && data[4] == 0);
-        if (r.ok && len >= 7 && data[4] == 0) r.permissions = data[6];
+        r.nodeType = c ? c->type : from.type;
+        if (len >= 6 && std::memcmp(data + 4, "OK", 2) == 0) {
+            r.ok = true;  // an old server's: nothing more in it
+        } else if (len >= 5 && data[4] == 0) {
+            r.ok = true;
+            std::memcpy(&r.serverClock, data, 4);
+            if (len >= 7) r.admin = (data[6] & 0x01) != 0;  // a room sends 2 for a guest
+            if (len >= 8) r.permissions = data[7];
+            if (len >= 13) r.firmwareLevel = data[12];
+        }
+        // Q466: a repeater this device administers stays on the full node list (24), saved as a favourite.
+        if (r.ok && (r.admin || (r.permissions & kRoleMask) == kRoleAdmin) && c && c->type == ADV_TYPE_REPEATER &&
+            !(c->flags & 0x01))
+            setFavourite(key, true);
         listener_.onLogin(r);
         return;
     }
@@ -370,6 +394,7 @@ bool MeshNode::sendCli(const PublicKey& key, uint8_t txtType, const std::string&
     };
     ContactInfo* c = listed(key.data());
     if (!c) return fail("not a node in the list");
+    if (replayRisk(*c)) return fail("no real time yet");
     if (txtType != TXT_TYPE_CLI_DATA && txtType != TXT_TYPE_CLI_COMMAND)
         return fail("a remote command is CLI data (1) or a CLI command (3)");
     if (text.empty()) return fail("nothing to send");
@@ -388,6 +413,7 @@ bool MeshNode::request(const PublicKey& key, ResponseKind kind, const uint8_t* d
     };
     ContactInfo* c = listed(key.data());
     if (!c) return fail("not a node in the list");
+    if (replayRisk(*c)) return fail("no real time yet");
     if (len == 0) return fail("nothing to send");
     if (len > kMaxRequest) return fail("too long: 163 bytes at most");
     uint32_t tag = 0, timeout = 0;
@@ -484,6 +510,11 @@ void MeshNode::onControlDataRecv(::mesh::Packet* pkt) {
     listener_.onControlData(pkt->getSNR(), static_cast<int16_t>(radio.getLastRSSI()), pkt->payload, pkt->payload_len);
 }
 
+// Upstream's hook, before the packet is parsed (Dispatcher::checkRecv): the bytes as the radio gave them.
+void MeshNode::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+    if (rawLog_ && len > 0) listener_.onRawPacket(snr, rssi, raw, static_cast<size_t>(len));
+}
+
 ::mesh::DispatcherAction MeshNode::onRecvPacket(::mesh::Packet* pkt) {
     ++counters_.packets;
     uint8_t type = pkt->getPayloadType();
@@ -527,7 +558,7 @@ void MeshNode::onContactOverwrite(const uint8_t* pub_key) {
     // removal, so a node forgotten on purpose keeps nothing).
     ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     bool password = c && c->sync_since && listener_.keepsPassword(PublicKey::fromBytes(pub_key));
-    if (c && c->sync_since && keptSinceCount_ == RoomPasswords::kMaxRooms) {
+    if (c && c->sync_since && keptSinceCount_ == NodePasswords::kMaxNodes) {
         // Full: the oldest without a password goes; if all have one, the oldest, but only for a room with
         // one too (one without isn't kept).
         uint8_t i = 0;
@@ -538,7 +569,7 @@ void MeshNode::onContactOverwrite(const uint8_t* pub_key) {
             --keptSinceCount_;
         }
     }
-    if (c && c->sync_since && keptSinceCount_ < RoomPasswords::kMaxRooms) {
+    if (c && c->sync_since && keptSinceCount_ < NodePasswords::kMaxNodes) {
         KeptSince& k = keptSince_[keptSinceCount_++];
         std::memcpy(k.key, pub_key, sizeof k.key);
         k.since = c->sync_since;
@@ -669,7 +700,7 @@ bool MeshNode::keepSince(const PublicKey& key, uint32_t since) {
             keptSince_[i].since = std::max(keptSince_[i].since, since);
             return true;
         }
-    if (keptSinceCount_ == RoomPasswords::kMaxRooms) return false;
+    if (keptSinceCount_ == NodePasswords::kMaxNodes) return false;
     KeptSince& k = keptSince_[keptSinceCount_++];
     std::memcpy(k.key, key.data(), sizeof k.key);
     k.since = since;
@@ -810,20 +841,98 @@ Stats MeshNode::stats() const {
     return s;
 }
 
-// M7 step 2: interfaces only, built in the mesh stream.
-bool MeshNode::requestStatus(const PublicKey&, Sent&, std::string* why) {
-    if (why) *why = "not built yet";
-    return false;
+bool MeshNode::requestStatus(const PublicKey& key, Sent& out, std::string* why) {
+    // As upstream's companion sends it (sendRequest with REQ_TYPE_GET_STATUS): 4 reserved bytes, then 4
+    // random ones so that the packet's hash is new. A repeater answers its RepeaterStats, a room its own.
+    uint8_t data[9] = {kReqStatus, 0, 0, 0, 0};
+    host_.random(data + 5, 4);
+    return request(key, ResponseKind::Status, data, sizeof data, out, why);
 }
 
-bool MeshNode::sendTrace(uint32_t, uint32_t, uint8_t, const uint8_t*, size_t, Sent&, std::string* why) {
-    if (why) *why = "not built yet";
-    return false;
+// As upstream's companion (CMD_SEND_TRACE_PATH): no node is asked, so no clock is needed, and the repeaters
+// on the list each add their SNR and pass it on. Ours never passes one on (allowPacketForward).
+bool MeshNode::sendTrace(uint32_t tag, uint32_t authCode, uint8_t flags, const uint8_t* hashes, size_t len, Sent& out,
+                         std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    uint8_t size = flags & 0x03;
+    if (len == 0 || !hashes || len % (1u << size) != 0) return fail("not a list of hashes");
+    // Within what its answer can be kept in (TraceResult), so a trace sent always comes back whole.
+    if (len > sizeof(TraceResult::hashes)) return fail("too long: 64 bytes of hashes at most");
+    ::mesh::Packet* pkt = createTrace(tag, authCode, flags);
+    if (!pkt) return fail("no packet free: try again");
+    ::mesh::Mesh::sendDirect(pkt, hashes, static_cast<uint8_t>(len));  // the hashes after the payload, the path empty
+    out.flood = false;
+    out.tag = tag;
+    uint32_t airtime = radio.getEstAirtimeFor(pkt->getRawLength());
+    out.timeoutMs = calcDirectTimeoutMillisFor(airtime, static_cast<uint8_t>(len >> size));  // one hop a hash
+    return true;
 }
 
-bool MeshNode::discoverPath(const PublicKey&, Sent&, std::string* why) {
-    if (why) *why = "not built yet";
-    return false;
+// A trace at the end of its list (Mesh::onRecvPacket): ours come back, and so do others' heard here.
+void MeshNode::onTraceRecv(::mesh::Packet* packet, uint32_t tag, uint32_t auth_code, uint8_t flags,
+                           const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) {
+    TraceResult t;
+    if (path_len > sizeof t.hashes) return;  // longer than any this device sends, and than TraceResult holds
+    t.tag = tag;
+    t.authCode = auth_code;
+    t.flags = flags;
+    t.hashLen = path_len;
+    std::memcpy(t.hashes, path_hashes, path_len);
+    // One SNR a hash, as upstream's companion reads them: the packet holds at least that many to be here.
+    t.snrCount = static_cast<uint8_t>(path_len >> (flags & 0x03));  // at most 64, as the hashes
+    std::memcpy(t.snrs, path_snrs, t.snrCount);
+    t.lastSnr = packet->getSNR();
+    listener_.onTrace(t);
+}
+
+bool MeshNode::discoverPath(const PublicKey& key, Sent& out, std::string* why) {
+    ContactInfo* c = listed(key.data());
+    if (!c) {
+        if (why) *why = "not a node in the list";
+        return false;
+    }
+    if (replayRisk(*c)) {
+        if (why) *why = "no real time yet";
+        return false;
+    }
+    // Upstream's companion (CMD_SEND_PATH_DISCOVERY_REQ): a telemetry request, base only (inverse mask 0xFE),
+    // forced to flood so that the answer comes back in a PATH holding both ways. The route stays as it was.
+    uint8_t data[9] = {kReqTelemetry, static_cast<uint8_t>(~kTelemetryBase), 0, 0, 0};
+    host_.random(data + 5, 4);
+    uint8_t route = c->out_path_len;
+    c->out_path_len = OUT_PATH_UNKNOWN;
+    uint32_t tag = 0, timeout = 0;
+    int r = sendRequest(*c, data, sizeof data, tag, timeout);
+    c->out_path_len = route;
+    if (!sent(r, tag, timeout, out, why)) return false;
+    discoveryTag_ = tag;
+    discoveryPending_ = true;
+    return true;
+}
+
+// A path discovery's answer is taken here, as upstream's companion does: its telemetry dropped, the route not
+// stored and no path sent back (false). Every other PATH goes on as upstream's.
+bool MeshNode::onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_t in_path_len, uint8_t* out_path,
+                                 uint8_t out_path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) {
+    if (discoveryPending_ && extra_type == PAYLOAD_TYPE_RESPONSE && extra_len > 4 &&
+        std::memcmp(extra, &discoveryTag_, 4) == 0) {
+        discoveryPending_ = false;
+        if (::mesh::Packet::isValidPathLen(in_path_len) && ::mesh::Packet::isValidPathLen(out_path_len)) {
+            DiscoveredPath d;
+            d.node = PublicKey::fromBytes(from.id.pub_key);
+            d.outLen = out_path_len;
+            ::mesh::Packet::writePath(d.out, out_path, out_path_len);
+            d.inLen = in_path_len;
+            ::mesh::Packet::writePath(d.in, in_path, in_path_len);
+            listener_.onPathDiscovered(d);
+        }
+        return false;
+    }
+    return BaseChatMesh::onContactPathRecv(from, in_path, in_path_len, out_path, out_path_len, extra_type, extra,
+                                           extra_len);
 }
 
 }  // namespace roro::mesh

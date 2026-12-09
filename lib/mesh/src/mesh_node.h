@@ -12,7 +12,7 @@
 #include "airtime.h"
 #include "mesh_channels.h"
 #include "mesh_log.h"
-#include "mesh_rooms.h"
+#include "mesh_passwords.h"
 
 namespace roro::mesh {
 
@@ -69,12 +69,14 @@ enum class ResponseKind : uint8_t { Telemetry, Binary, Anon, Unmatched, Status }
 
 // A trace that came back (M7 step 2, Q479): upstream's TRACE packet heard once its list of hashes was used
 // up. Each repeater on the way added its receive SNR (x4, one byte) to the packet's path.
+// Any trace heard so is handed over, as upstream's companion pushes it: the caller matches its tag. One with
+// more than 64 bytes of hashes is dropped (MeshNode::sendTrace sends none).
 struct TraceResult {
     uint32_t tag = 0, authCode = 0;
     uint8_t flags = 0;  // bits 0-1: each hash is 1 << n bytes
     uint8_t hashLen = 0;  // bytes of hashes, as sent
     uint8_t hashes[64] = {};
-    uint8_t snrCount = 0;  // one per hop taken
+    uint8_t snrCount = 0;  // one per hop taken: hashLen >> (flags & 3)
     int8_t snrs[64] = {};  // x4, as upstream
     float lastSnr = 0;  // this device's, hearing the last hop
 };
@@ -370,7 +372,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // A room's "since" from the card, for a room not among the Nodes restored at start (the table holds
     // MAX_CONTACTS): kept as one overwritten, so its next advert brings it back. One on the list already
     // (heard before the card was read) gets it now by mergeOwnMarks, with a node event when it grew. At
-    // most RoomPasswords::kMaxRooms are kept, the first given: false when it isn't (full, or since 0).
+    // most NodePasswords::kMaxNodes are kept, the first given: false when it isn't (full, or since 0).
     // One overwritten later pushes out the oldest kept without a password (Listener::keepsPassword); when
     // all 12 have one, the oldest goes for a room with a password, and one without isn't kept.
     bool keepSince(const PublicKey& key, uint32_t since);
@@ -403,7 +405,8 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     Stats stats() const;  // M7, Q436
 
     // Serving others, and the companion's requests to them (M7). Each goes out through Host::send, as
-    // every packet does; false when it can't go, with why.
+    // every packet does; false when it can't go, with why. A command or a request (not an anonymous one) to
+    // a repeater or a sensor is refused without real time, "no real time yet" (M7 step 2, Q465).
     static constexpr size_t kMaxCliReply = 162;  // what one packet carries after its 5-byte header
     static constexpr size_t kMaxRequest = 163;  // a request's bytes after its tag, in one packet
     static constexpr size_t kMaxAnonRequest = 132;  // the same, beside the sender's key
@@ -430,11 +433,13 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // A repeater's or room's status (Q478): request type 01, its answer by onResponse(kind Status).
     bool requestStatus(const PublicKey& key, Sent& out, std::string* why = nullptr);
     // A trace (Q479): `hashes` the repeaters to go through, out and back, each 1 << (flags & 3) bytes, at
-    // most 64 of them; sent direct with an empty path. Its end comes by onTrace, with `tag`.
+    // most 64 bytes of them (upstream takes more, which TraceResult couldn't hold back); sent direct with an
+    // empty path. Its end comes by onTrace, with `tag`.
     bool sendTrace(uint32_t tag, uint32_t authCode, uint8_t flags, const uint8_t* hashes, size_t len, Sent& out,
                    std::string* why = nullptr);
     // A path discovery (Q479): upstream's forced-flood telemetry request, base only; its path out and back
-    // come by onPathDiscovered.
+    // come by onPathDiscovered, never stored as the node's route, and no path is sent back for it. One at a
+    // time: a second forgets the first.
     bool discoverPath(const PublicKey& key, Sent& out, std::string* why = nullptr);
     // The RX log (Q480): every packet heard to Listener::onRawPacket, while on.
     void setRawLog(bool on) { rawLog_ = on; }
@@ -442,6 +447,11 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
    protected:
     // Mesh and BaseChatMesh
     ::mesh::DispatcherAction onRecvPacket(::mesh::Packet* pkt) override;
+    void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;  // the RX log (Q480)
+    void onTraceRecv(::mesh::Packet* packet, uint32_t tag, uint32_t auth_code, uint8_t flags, const uint8_t* path_snrs,
+                     const uint8_t* path_hashes, uint8_t path_len) override;  // Q479
+    bool onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_t in_path_len, uint8_t* out_path,
+                           uint8_t out_path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
     int calcRxDelay(float, uint32_t) const override { return 0; }  // read at once: nothing is relayed
     // MeshCore's own pacing, from the cap (M5, Q305): it waits so as to send at most 10% of the time,
     // and the Radio Service's hard cap is never what stops it.
@@ -497,6 +507,9 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     DirectMessage messageOf(const ContactInfo& from, ::mesh::Packet* pkt, uint32_t timestamp, const char* text) const;
     bool sent(int result, uint32_t tag, uint32_t timeout, Sent& out, std::string* why);
     bool request(const PublicKey& key, ResponseKind kind, const uint8_t* data, size_t len, Sent& out, std::string* why);
+    // Q465: a repeater or a sensor drops what is stamped with an older time than the last it saw from this
+    // device, and without real time this device's clock is seconds since start: refused until it is real.
+    bool replayRisk(const ContactInfo& c) const;
     void expect(uint32_t tag, ResponseKind kind);
 
     // Private messages waiting or in flight, the front one in flight. processAck() only notes that its
@@ -543,12 +556,15 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     };
     std::deque<Seen> seenDms_;
     bool seen(const uint8_t* key, uint32_t timestamp);  // a retry of a message already handed over
-    uint8_t pendingLogin_[4] = {};  // the room a login went to, until it answers
+    uint8_t pendingLogin_[4] = {};  // the node a login went to, until it answers
     bool rawLog_ = false;  // the RX log is on (M7 step 2, Q480)
     bool loginPending_ = false;
+    // The path discovery waiting for its answer (Q479), one at a time as upstream's: a later one replaces it.
+    uint32_t discoveryTag_ = 0;
+    bool discoveryPending_ = false;
     uint32_t nextId_ = 1;
     // The "since" of rooms overwritten when the list was full (upstream gives one heard again 0): given
-    // back when it is heard again. RoomPasswords::kMaxRooms, by the key's first 4 bytes: when one more
+    // back when it is heard again. NodePasswords::kMaxNodes, by the key's first 4 bytes: when one more
     // comes, the oldest without a password goes (Listener::keepsPassword); if all have one, the oldest
     // for a room with one too, and a room without isn't kept.
     struct KeptSince {
@@ -556,7 +572,7 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
         uint32_t since;
         bool password;
     };
-    KeptSince keptSince_[RoomPasswords::kMaxRooms] = {};
+    KeptSince keptSince_[NodePasswords::kMaxNodes] = {};
     uint8_t keptSinceCount_ = 0;
 
     Host& host_;
