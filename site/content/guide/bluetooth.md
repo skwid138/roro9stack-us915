@@ -60,13 +60,13 @@ What it **can't** do: change the device's position or radio settings (Settings o
 
 The app administers a MeshCore repeater through the device, as [Repeater Admin](/guide/repeater-admin/) does on the device itself:
 
-1. In the app, open the repeater's contact and log in with its **admin password**. The app's admin screens open once the repeater says yes; the password is then **kept on the device**, as a room's, for [Repeater Admin](/guide/repeater-admin/) too.
+1. In the app, open the repeater's contact and log in with its **admin password**. The app's admin screens open once the repeater says yes; the password is then **kept on the device**, as a room's, for [Repeater Admin](/guide/repeater-admin/) too. Only its first 15 characters are sent, as MeshCore's own firmware does: a repeater keeps no more.
 2. **Status**, **Neighbours**, **Access list**, **Owner info** and **Telemetry** fill from the repeater's answers.
 3. Its **command line** sends commands (`ver`, `get radio`...): each command and its reply also show in the repeater's conversation in the [Mesh App](/guide/mesh/#a-repeater), a password written `****`.
 
 **A wrong password gets no answer at all**, as from MeshCore's own firmware: the app's wait ends on its own. **Without the real time**, the device refuses the login and every request to a repeater (the app says **Bad State**), since the repeater would drop them as replays: let Wi-Fi, a GNSS fix or the phone set the clock first. A successful admin login makes the repeater a **favourite**, so a full node list doesn't drop it.
 
-**Trace path** goes along the path you give and comes back with the SNR each hop heard it at. **Discover path** asks a node by flood, within the [10% airtime limit](/guide/mesh/#rules-it-keeps), and shows the way there and back without changing the route the device keeps. The **RX log** lists every packet heard while the app is connected, and costs no airtime; when Bluetooth can't keep up, packets are left out of it, never the app's answers.
+**Trace path** goes along the path you give and comes back with the SNR each hop heard it at. **Discover path** asks a node by flood, within the [10% airtime limit](/guide/mesh/#rules-it-keeps), and shows the way there and back without changing the route the device keeps. The **RX log** lists every packet heard while the app is connected, and costs no airtime and under 1 KB of memory; when Bluetooth can't keep up, packets are left out of it, never the app's answers.
 
 ## The device console
 

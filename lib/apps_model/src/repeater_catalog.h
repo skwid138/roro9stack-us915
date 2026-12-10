@@ -95,7 +95,7 @@ std::string build(const Command& c, std::string_view value);
 // The choices of the value's list: the words of a Word or OnOff, otherwise the presets.
 int presetCount(const Command& c);
 std::string_view preset(const Command& c, int i);
-// Whether a value may be typed ("Other…"): not for actions, nor where the list is complete.
+// Whether a value may be typed ("Other..."): not for actions, nor where the list is complete.
 bool typed(const Command& c);
 // The confirmation's sentence when sending `value` needs one (Q472), otherwise "".
 std::string danger(const Command& c, std::string_view value);

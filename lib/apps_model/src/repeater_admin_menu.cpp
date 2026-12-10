@@ -175,7 +175,7 @@ std::vector<std::pair<std::string, std::string>> RepeaterAdminMenu::offers(const
         std::string_view p = rpt::preset(c, k);
         if (!c.def || p != c.def) out.emplace_back(std::string(p), std::string(p));
     }
-    if (rpt::typed(c)) out.emplace_back("Other…", "");
+    if (rpt::typed(c)) out.emplace_back("Other...", "");
     return out;
 }
 

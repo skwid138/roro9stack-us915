@@ -228,3 +228,26 @@ file = "reminder.png"
 alt = "A reminder being made: the name Bins, the description Out, when Wed 25 Nov 2026 00:15, and the repeat weekly, chosen"
 caption = "Reminders, a reminder"
 home = false
+
+[[screen]]
+file = "repeater-admin.png"
+alt = "Repeater Admin logged in as admin, the Radio group read from the repeater: Radio 869.6179809,62.5,8,8, chosen, Frequency 869.6179809, TX power 22, RX boost on, AGC reset 0, Path hash size 0, Extra ACKs 0"
+caption = "Repeater Admin, a group"
+
+[[screen]]
+file = "rptadm-choice.png"
+alt = "TX power's values over the Radio group: 10, 14, 17, 20, chosen, 22, marked as the value now, and Other... to type one"
+caption = "Repeater Admin, a value"
+home = false
+
+[[screen]]
+file = "rptadm-help.png"
+alt = "RptAdmHelp for TX power: set tx, from -9 to 30, transmit power, keep within the board's maximum; from -9 to 30 dBm, default set by its build; saved, applies at once; Danger, asks first: applied at once, too low, and this device may no longer reach the repeater"
+caption = "Repeater Admin, RptAdmHelp"
+home = false
+
+[[screen]]
+file = "rptadm-danger.png"
+alt = "Are you sure? Applied at once: too low, and this device may no longer reach the repeater. Cancel, chosen, and Send"
+caption = "Repeater Admin, a Danger command"
+home = false
