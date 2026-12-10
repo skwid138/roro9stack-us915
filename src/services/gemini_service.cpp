@@ -11,7 +11,7 @@
 #include "gemini_url.h"
 #include "gemtext.h"
 #include "platform/console.h"
-#include "sha256.h"
+#include "roro_sha256.h"
 #include "platform/counted_client.h"
 #include "platform/tls_heap.h"
 #include "storage_paths.h"

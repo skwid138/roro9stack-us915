@@ -6,7 +6,7 @@
 #include <iterator>
 #include <new>
 
-#include "sha256.h"
+#include "roro_sha256.h"
 
 namespace roro::companion {
 

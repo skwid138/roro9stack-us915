@@ -3,7 +3,7 @@
 #include <cstring>
 
 #include "aes128.h"
-#include "sha256.h"
+#include "roro_sha256.h"
 
 namespace roro::meshcore {
 

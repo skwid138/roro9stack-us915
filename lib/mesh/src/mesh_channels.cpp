@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "sha256.h"
+#include "roro_sha256.h"
 
 namespace roro::mesh {
 

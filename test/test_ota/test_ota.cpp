@@ -6,7 +6,7 @@
 
 #include "probation.h"
 #include "safe_mode.h"
-#include "sha256.h"
+#include "roro_sha256.h"
 #include "update_parser.h"
 #include "version_compare.h"
 

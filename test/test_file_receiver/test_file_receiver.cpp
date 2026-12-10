@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "file_receiver.h"
-#include "sha256.h"
+#include "roro_sha256.h"
 
 using namespace roro;
 

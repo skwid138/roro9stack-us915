@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-#include "sha256.h"
+#include "roro_sha256.h"
 
 namespace roro {
 

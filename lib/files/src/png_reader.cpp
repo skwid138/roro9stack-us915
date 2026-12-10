@@ -1,6 +1,7 @@
 #include "png_reader.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <new>

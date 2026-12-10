@@ -6,7 +6,7 @@
 
 #include "card_port.h"
 #include "in_use.h"
-#include "sha256.h"
+#include "roro_sha256.h"
 
 namespace roro::files {
 

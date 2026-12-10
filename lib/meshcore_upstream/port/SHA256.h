@@ -3,7 +3,7 @@
 // rweather/Crypto's SHA256, as upstream MeshCore calls it, on our own SHA-256 (lib/ota). Only what
 // upstream uses: hashing with a truncated result, and HMAC-SHA256 with a truncated result.
 
-#include <sha256.h>
+#include <roro_sha256.h>
 
 #include <cstddef>
 #include <cstdint>

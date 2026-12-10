@@ -13,7 +13,7 @@
 #include <memory>
 
 #include "file_receiver.h"
-#include "sha256.h"
+#include "roro_sha256.h"
 #include "platform/console.h"
 #include "platform/counted_client.h"
 #include "version.h"
