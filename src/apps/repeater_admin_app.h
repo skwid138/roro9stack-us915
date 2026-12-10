@@ -14,7 +14,7 @@ namespace roro {
 // Repeater Admin (M7 step 2, Q467-Q477): administers a MeshCore repeater from the device. It lists the repeaters
 // of the node list, favourites first; choosing one logs in (the password kept, or one typed), then shows the
 // groups of RepeaterAdminMenu (lib/apps_model), each row's value read when its group opens, one command out at a
-// time (Q470). Enter changes a row (the default, the presets, "Other…" typed and checked), `i` opens its
+// time (Q470). Enter changes a row (the default, the presets, "Other..." typed and checked), `i` opens its
 // RptAdmHelp (Q471), a Danger command asks first, Cancel first (Q472). Pages for the status, neighbours, access
 // list, owner and telemetry answers, a trace out and back, and the Console. Also opened from a repeater in the
 // Mesh App (administer()).

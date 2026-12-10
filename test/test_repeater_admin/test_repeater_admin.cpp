@@ -506,7 +506,7 @@ void test_choosing_a_preset_the_default_or_a_typed_value() {
     TEST_ASSERT_EQUAL_STRING("Default: 8", c[0].c_str());
     TEST_ASSERT_EQUAL_STRING("4", c[1].c_str());
     TEST_ASSERT_EQUAL_STRING("16", c[2].c_str());
-    TEST_ASSERT_EQUAL_STRING("Other…", c[3].c_str());
+    TEST_ASSERT_EQUAL_STRING("Other...", c[3].c_str());
     TEST_ASSERT_EQUAL(0, m.currentChoice(hops));
     TEST_ASSERT_TRUE(m.isOther(hops, 3));
     auto o = m.choose(hops, 1);

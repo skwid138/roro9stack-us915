@@ -15,7 +15,7 @@ namespace roro {
 
 // What the Repeater Admin App lists and sends (M7 step 2, Q467-Q477), as SettingsMenu is for Settings:
 // the groups first, then, with one open, a row per catalogue command of that group, its value and state,
-// its choices (the default, the presets, "Other…"), its RptAdmHelp and its Danger confirmation. Every
+// its choices (the default, the presets, "Other..."), its RptAdmHelp and its Danger confirmation. Every
 // index is into what is listed now. Drawing, keys, the login and the mesh are the App's.
 //
 // One command is outstanding at a time (Q470): opening a group queues its reads; next() gives what to send
@@ -55,7 +55,7 @@ class RepeaterAdminMenu {
     std::string error(int i) const;            // State Error: why
 
     // Enter on a row: an action runs (run); a row with a value lists choices. The first is "Default: x"
-    // when it has one, then the presets, then "Other…" where a value may be typed.
+    // when it has one, then the presets, then "Other..." where a value may be typed.
     std::vector<std::string> choices(int i) const;
     int currentChoice(int i) const;      // -1 when the value is none of them
     std::string choiceValue(int i, int choice) const;
@@ -66,10 +66,10 @@ class RepeaterAdminMenu {
         std::string why{};    // refused: the reason (the value isn't one the repeater takes, Q469)
         std::string confirm{};  // a Danger command (Q472): ask this, Cancel first, then call again confirmed
         std::string command{};  // queued: the command, as sent after its prefix
-        bool typeIn = false;  // "Other…": ask for the value, then setText()
+        bool typeIn = false;  // "Other...": ask for the value, then setText()
     };
     Outcome choose(int i, int choice, bool confirmed = false);
-    Outcome setText(int i, std::string_view text, bool confirmed = false);  // "Other…", and the Console
+    Outcome setText(int i, std::string_view text, bool confirmed = false);  // "Other...", and the Console
     Outcome run(int i, bool confirmed = false);                              // an action row
     std::string read(int i);  // queues one row's read again; "" or why not
     void reread();            // the open group's request and every read, again
@@ -149,7 +149,7 @@ class RepeaterAdminMenu {
     void finish(const Pending& p, std::string_view rest, ReplyResult& r);
     void setRequestState(Request r, State s, std::string why = {});
     std::string nextPrefix();
-    // The values a row offers: (shown, sent), Other… last with an empty value.
+    // The values a row offers: (shown, sent), Other... last with an empty value.
     std::vector<std::pair<std::string, std::string>> offers(const rpt::Command& c) const;
 
     std::string ownKeyHex_;

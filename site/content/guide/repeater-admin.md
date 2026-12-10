@@ -5,6 +5,7 @@ weight = 3
 [extra]
 group = "Radio"
 tag = "Repeater Admin"
+screens = ["repeater-admin.png", "rptadm-choice.png", "rptadm-help.png", "rptadm-danger.png"]
 +++
 
 Repeater Admin administers a **MeshCore repeater**, yours most likely, from the device, over the mesh: it logs in with the repeater's admin password, reads what the repeater says about itself, and changes its settings. Each setting the repeater takes from afar has a row, with its value, its default, a few presets and a short explanation, the **RptAdmHelp**. What a row can't do, the **Console** sends as typed.
@@ -50,7 +51,7 @@ A repeater is also opened from the [Mesh App](/guide/mesh/#a-repeater): <kbd>r</
 | **Console** | Any command, as typed (below) |
 | **Trace** | The path to it and back (below) |
 
-**Opening a group reads its values**, one command after another, each waiting for its reply before the next goes: a row shows `...` until its value comes. What was read is kept until you leave the App; <kbd>r</kbd> reads the group again. Each command is a packet there and one back, direct once a path is known, within the [10% airtime limit](/guide/mesh/#rules-it-keeps).
+**Opening a group reads its values**, one command after another, each waiting for its reply before the next goes: a row shows `...` until its value comes. What was read is kept until you leave the App; <kbd>r</kbd> reads the group again. A value too long for its row is cut short (`..`), and a reply of several lines, as `neighbors` gives, shows as **3 lines, i**: <kbd>i</kbd> shows it whole. Each command is a packet there and one back, direct once a path is known, within the [10% airtime limit](/guide/mesh/#rules-it-keeps).
 
 A row that gets no reply in time says **no answer**: nothing is sent again by itself. <kbd>Enter</kbd> sends it again, with a new time stamp, since the repeater ignores the same one twice.
 
@@ -60,7 +61,7 @@ A row that gets no reply in time says **no answer**: nothing is sent again by it
 
 1. **Default:** the value of a new repeater (none where its board sets it, as for the radio or the power);
 2. the **presets**: a few useful values;
-3. **Other…**: a value typed. It is **checked on the device** against what the repeater takes (a range, a list of words, a length), and one it would refuse is never sent: the device says why.
+3. **Other...**: a value typed. It is **checked on the device** against what the repeater takes (a range, a list of words, a length), and one it would refuse is never sent: the device says why.
 
 The value now is marked `*`. The repeater's reply shows at the foot of the screen, and the row takes the new value.
 
@@ -68,7 +69,7 @@ A row without values (**Discover**, **Advert now**, **Restart**…) runs at <kbd
 
 ## RptAdmHelp
 
-<kbd>i</kbd> on a row, or on its list of values, opens its **RptAdmHelp**: the command it sends, the values it takes and its default, what it does, and what it changes: saved on the repeater, after its next restart, until its next restart, for a while, or a restart itself. <kbd>i</kbd> or <kbd>Enter</kbd> closes it.
+<kbd>i</kbd> on a row, or on its list of values, opens its **RptAdmHelp**: the command it sends, the values it takes and its default, what it does, and what it changes: saved on the repeater, after its next restart, until its next restart, for a while, or a restart itself. Under it, **Read:** gives the value the repeater last answered, in full (never a password's). <kbd>i</kbd> or <kbd>Enter</kbd> closes it.
 
 ## Danger commands
 
@@ -117,7 +118,7 @@ Every command sent and every reply is written in **the repeater's conversation i
 
 ## Memory
 
-Repeater Admin takes its memory when it opens and gives it back when you leave it: what it read, its Console and its login are forgotten then. With too little memory free, it says **Not enough memory** and what to close; see [Not enough memory](/howto/not-enough-memory/).
+Repeater Admin takes about 20 KB when it opens and gives it back when you leave it: what it read, its Console and its login are forgotten then. With too little memory free, it says **Not enough memory** and what to close; see [Not enough memory](/howto/not-enough-memory/).
 
 ## The keys, as the device lists them
 

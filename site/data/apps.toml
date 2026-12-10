@@ -24,6 +24,8 @@ title = "Administer your MeshCore repeater"
 text = "Log in to a repeater from the keyboard and read its status, neighbours, access list, owner and telemetry. Every command it takes in groups, with its default, presets, a value typed and checked, and RptAdmHelp on each. A trace out and back, and a Console for the rest."
 fact = "A Danger command asks first, Cancel first"
 icon = 1
+screen = "repeater-admin.png"
+alt = "Repeater Admin, the Radio group read from the repeater: the radio, frequency, TX power 22, RX boost on and more"
 guide = "/guide/repeater-admin/"
 
 [[app]]
