@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <new>
 
 #include "sha256.h"
 
@@ -70,6 +71,9 @@ bool namesNodes(uint8_t command) {
         case kSendBinaryReq:
         case kSendPathDiscoveryReq:
         case kSendAnonReq:
+        case kShareContact:  // M7 step 3 (Q481): a node of the list, or one going onto it
+        case kExportContact:
+        case kImportContact:
             return true;
         default:
             return false;
@@ -81,6 +85,20 @@ bool namesNodes(uint8_t command) {
 bool pathBytes(uint8_t pathLen, size_t& bytes) {
     bytes = static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
     return (pathLen >> 6) != 3 && bytes <= 64;
+}
+
+// A whole packet as on air, checked as upstream's tryParsePacket (Dispatcher.cpp:149-189) before SEND_RAW_PACKET
+// sends it (Q490): payload version 1 (0 in the header), the transport codes when its route has them, a valid path
+// within the bytes, a payload of at most 184. Upstream reads the codes and path length past a short packet; here
+// that packet doesn't parse.
+bool rawPacketParses(const uint8_t* raw, size_t len) {
+    if (len == 0 || (raw[0] >> 6) != 0) return false;
+    uint8_t route = raw[0] & 3;
+    size_t at = 1 + (route == 0 || route == 3 ? 4 : 0);
+    if (at >= len) return false;
+    size_t bytes = 0;
+    if (!pathBytes(raw[at++], bytes) || at + bytes > len) return false;
+    return len - at - bytes <= 184;  // MAX_PACKET_PAYLOAD
 }
 
 }  // namespace
@@ -127,6 +145,9 @@ void Companion::connected(bool on) {
     if (on) return;
     streaming_ = false;  // a list being sent goes with the phone; messages stay for its return
     held_.clear();  // and the commands it was waiting on
+    later_ = Later::None;  // and an answer on its way: dropped when it comes
+    signData_.reset();  // and what it was signing (Q488)
+    signLen_ = 0;
 }
 
 void Companion::handle(const uint8_t* f, size_t len) {
@@ -136,9 +157,9 @@ void Companion::handle(const uint8_t* f, size_t len) {
         return;
     }
     ++stats_.framesIn;
-    if (!held_.empty() && device_.contactsReady()) contactsReadyNow();  // the list was read, and we weren't told yet
-    // Behind a held command, every one waits: the app's order is kept.
-    if (!held_.empty() || (namesNodes(f[0]) && !device_.contactsReady())) {
+    if (!held_.empty() && device_.contactsReady()) release(true);  // the list was read, and we weren't told yet
+    // Behind a held command, or an answer on its way (Q481, Q487), every one waits: the app's order is kept.
+    if (!held_.empty() || later_ != Later::None || (namesNodes(f[0]) && !device_.contactsReady())) {
         command_ = f[0];
         if (held_.size() >= kHeld) return error(Err::BadState);  // more than the app sends at once
         held_.emplace_back(f, f + len);
@@ -147,13 +168,26 @@ void Companion::handle(const uint8_t* f, size_t len) {
     dispatch(f, len);
 }
 
-void Companion::contactsReadyNow() {
-    std::vector<std::vector<uint8_t>> held;
-    held.swap(held_);
-    for (const auto& f : held) dispatch(f.data(), f.size());
+void Companion::contactsReadyNow() { release(true); }
+
+// The held commands, in the app's order, until one has to wait again: for an answer on its way, or for the node
+// list while it isn't read (`contactsReady` false).
+void Companion::release(bool contactsReady) {
+    while (!held_.empty() && later_ == Later::None) {
+        if (!contactsReady && namesNodes(held_.front()[0])) return;
+        std::vector<uint8_t> f = std::move(held_.front());
+        held_.erase(held_.begin());
+        dispatch(f.data(), f.size());
+    }
 }
 
 void Companion::dispatch(const uint8_t* f, size_t len) {
+    dispatching_ = true;
+    run(f, len);
+    dispatching_ = false;
+}
+
+void Companion::run(const uint8_t* f, size_t len) {
     command_ = f[0];
     switch (f[0]) {
         case kDeviceQuery:
@@ -332,15 +366,240 @@ void Companion::dispatch(const uint8_t* f, size_t len) {
         case kSetAdvertName:
             if (len < 2) break;
             return setName(f, len);
-        case kSetPathHashMode:  // a setting of every flood the device starts, not the phone's (Q440)
-        case kSendRawPacket:  // any bytes on the air, with nothing to check them (Q440)
+        // M7 step 3 (Q481-Q490).
+        case kExportContact: {  // 11 alone (shorter than a key): the device's own advert; 11 <key 32>: a node's last
+            PublicKey key;
+            bool self = len < 1 + PublicKey::kSize;
+            if (!self) key = PublicKey::fromBytes(f + 1);
+            expect(Later::Export);  // first: the device may answer before it returns
+            return askLater(Later::Export, device_.exportContact(self ? nullptr : &key));
+        }
+        case kShareContact:  // 10 <key 32>: upstream reads the key unguarded; a short frame finds nothing here
+            if (len < 33) return error(Err::NotFound);
+            expect(Later::Share);
+            return askLater(Later::Share, device_.shareContact(PublicKey::fromBytes(f + 1)));
+        case kImportContact:  // 12 <raw advert>, longer than an advert's key and signature, as upstream
+            if (len <= 2 + 32 + 64) break;
+            if (Err e = device_.importContact(f + 1, len - 1); e != Err::None) return error(e);
+            return ok();
+        case kSetRadioParams:
+            return setRadio(f, len);
+        case kSetRadioTxPower: {  // 0C <dBm>: upstream's range first (Q482), then the device's
+            if (len < 2) return error(Err::IllegalArg);  // upstream reads byte 1 past the frame (quirk 2)
+            int8_t dbm = static_cast<int8_t>(f[1]);
+            if (dbm < -9 || dbm > device_.self().maxTxPowerDbm) return error(Err::IllegalArg);
+            if (Err e = device_.setTxPower(dbm); e != Err::None) return error(e);
+            return ok();
+        }
+        case kSetTuningParams:  // refused (Q482): its airtime factor could lift the device's airtime cap
             break;
+        case kGetTuningParams: {  // 2B: what the device uses, each x1000
+            uint32_t rx = 0, af = 0;
+            device_.tuning(rx, af);
+            uint8_t r[9] = {kTuningParams};
+            put32(r + 1, rx);
+            put32(r + 5, af);
+            return reply(r, sizeof r);
+        }
+        case kSetAdvertLatLon:
+            if (len < 9) break;
+            return setPosition(f, len);
+        case kReboot:  // 13 "reboot", matched on its 6 bytes (upstream compares past a shorter frame): no reply
+            if (len < 7 || memcmp(f + 1, "reboot", 6) != 0) break;
+            if (Err e = device_.reboot(); e != Err::None) return error(e);  // a device that won't: told so
+            return;
+        case kFactoryReset:  // 33 "reset" (Q487): the answer is the owner's, on the device's screen
+            if (len < 6 || memcmp(f + 1, "reset", 5) != 0) break;
+            expect(Later::Reset);
+            return askLater(Later::Reset, device_.factoryReset());
+        case kExportPrivateKey:  // the key moves only over USB (Q306, Q484): upstream's way to say it is off
+            return disabled();
+        case kImportPrivateKey:
+            if (len < 65) break;  // upstream's guard comes before its build switch
+            return disabled();
+        case kSetDevicePin:  // the PIN stays random, shown on the device (Q322, Q485)
+            break;
+        case kSignStart:
+            return signStart();
+        case kSignData:
+            if (len < 2) break;
+            return signData(f, len);
+        case kSignFinish:
+            return signFinish();
+        case kGetCustomVars: {  // 28 -> 15 <name>:<value>,... (Q489)
+            std::string vars = device_.customVars();
+            uint8_t r[kMaxFrame] = {kCustomVars};
+            return reply(r, append(r, 1, reinterpret_cast<const uint8_t*>(vars.data()), vars.size()));
+        }
+        case kSetCustomVar:
+            if (len < 4) break;
+            return setCustomVar(f, len);
+        case kSendRawData:
+            return sendRawData(f, len);
+        case kSendRawPacket:
+            if (len < 4) break;
+            return sendRawPacket(f, len);
+        case kSetPathHashMode:  // 3D 00 <mode> (Q490): the hash size of the floods the device starts, 1 to 3 bytes
+            if (len < 3 || f[1] != 0) break;
+            if (f[2] >= 3) return error(Err::IllegalArg);
+            if (Err e = device_.setPathHashMode(f[2]); e != Err::None) return error(e);
+            return ok();
         default:
             break;
     }
-    // Anything else: not a command we take (Q324), its frame too short, or one the device keeps to itself
-    // (the key, Q306; the radio settings and the position, which Settings own, Q323).
+    // Anything else: not a command we take (Q324), its frame too short, or one the device keeps to itself (the
+    // PIN, Q485; the tuning, Q482).
     error(Err::Unsupported);
+}
+
+void Companion::disabled() {
+    ++stats_.refused;
+    lastRefusal_ = {command_, Err::None};
+    uint8_t r[1] = {kDisabled};
+    reply(r, 1);
+}
+
+// ---- M7 step 3 (Q481-Q490) ----
+
+// A command whose answer may come later (Q481, Q487): expected before the device is asked, as it may answer
+// before it returns. Then None is "answered, or on its way"; anything else is the answer now.
+void Companion::expect(Later what) {
+    later_ = what;
+    laterCommand_ = command_;
+}
+
+void Companion::askLater(Later what, Err asked) {
+    if (asked == Err::None || later_ != what) return;
+    later_ = Later::None;
+    error(asked);
+}
+
+// The later answer to `what`, if it is the one on its way: taken, and its command's for lastRefusal().
+bool Companion::answering(Later what) {
+    if (later_ != what) return false;  // none asked, or the app went away meanwhile
+    later_ = Later::None;
+    command_ = laterCommand_;
+    return true;
+}
+
+void Companion::contactExported(Err e, const uint8_t* raw, size_t len) {
+    if (!answering(Later::Export)) return;
+    if (e != Err::None) {
+        error(e);
+    } else if (1 + len > kMaxFrame) {
+        // Over 175 bytes (an advert that came over many hops keeps its path): upstream's writeFrame drops it and
+        // the app waits for nothing; here it hears that it can't have it.
+        error(Err::TableFull);
+    } else {
+        uint8_t r[kMaxFrame] = {kContactExport};
+        reply(r, append(r, 1, raw, len));
+    }
+    if (!dispatching_) release(device_.contactsReady());
+}
+
+void Companion::contactShared(Err e) {
+    if (!answering(Later::Share)) return;
+    if (e != Err::None)
+        error(e);
+    else
+        ok();
+    if (!dispatching_) release(device_.contactsReady());
+}
+
+void Companion::factoryResetAnswered(bool erased) {
+    if (!answering(Later::Reset)) return;
+    if (erased)
+        ok();  // upstream's, which its app rarely gets: it is gone before
+    else
+        error(Err::Unsupported);  // Cancel, or no answer: nothing erased (Q487)
+    if (!dispatching_) release(device_.contactsReady());
+}
+
+// 0B <kHz 4> <Hz 4> <sf> <cr> [<client repeat>] (Q482): upstream's checks in its order, then the device's, Settings'
+// rules. Upstream reads the fields past a short frame (quirk 2); here that frame is refused.
+void Companion::setRadio(const uint8_t* f, size_t len) {
+    if (len < 11) return error(Err::IllegalArg);
+    uint32_t freq = get32(f + 1), bw = get32(f + 5);
+    uint8_t sf = f[9], cr = f[10];
+    if (len > 11 && f[11] != 0) return error(Err::IllegalArg);  // client repeat: the device doesn't repeat (Q438)
+    if (freq < 150000 || freq > 2500000 || sf < 5 || sf > 12 || cr < 5 || cr > 8 || bw < 7000 || bw > 500000)
+        return error(Err::IllegalArg);
+    if (Err e = device_.setRadio(freq, bw, sf, cr); e != Err::None) return error(e);
+    ok();
+}
+
+// 0E <lat 4> <lon 4> [<alt 4>] (Q483), degrees x 1e6; the altitude is ignored, as upstream.
+void Companion::setPosition(const uint8_t* f, size_t) {
+    int32_t lat = static_cast<int32_t>(get32(f + 1)), lon = static_cast<int32_t>(get32(f + 5));
+    if (lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000) return error(Err::IllegalArg);
+    if (Err e = device_.setPosition(lat, lon); e != Err::None) return error(e);
+    ok();
+}
+
+// 21 -> 13 00 <the most it signs, 4> (Q488): kMaxSignData, not upstream's 8 KB, held only until FINISH. A buffer
+// already there goes first; one that can't be had is `01 03`, where upstream's unchecked malloc crashes later.
+void Companion::signStart() {
+    signData_.reset();
+    signLen_ = 0;
+    signData_.reset(new (std::nothrow) uint8_t[kMaxSignData]);
+    if (!signData_) return error(Err::TableFull);
+    uint8_t r[6] = {kSignStarted, 0};
+    put32(r + 2, kMaxSignData);
+    reply(r, sizeof r);
+}
+
+// 22 <bytes>: added to what is signed. No START: `01 04`; past the most: `01 03`, what came before kept.
+void Companion::signData(const uint8_t* f, size_t len) {
+    if (!signData_) return error(Err::BadState);
+    if (signLen_ + (len - 1) > kMaxSignData) return error(Err::TableFull);
+    memcpy(signData_.get() + signLen_, f + 1, len - 1);
+    signLen_ += len - 1;
+    ok();
+}
+
+// 23 -> 14 <signature 64>: the device's Ed25519 signature of all of it; the buffer is freed either way.
+void Companion::signFinish() {
+    if (!signData_) return error(Err::BadState);
+    uint8_t r[1 + 64] = {kSignature};
+    Err e = device_.sign(signData_.get(), signLen_, r + 1);
+    signData_.reset();
+    signLen_ = 0;
+    if (e != Err::None) return error(e);
+    reply(r, sizeof r);
+}
+
+// 29 <name>:<value> (Q489), read as upstream's C string: up to a NUL.
+void Companion::setCustomVar(const uint8_t* f, size_t len) {
+    std::string text(reinterpret_cast<const char*>(f + 1), len - 1);
+    text = text.substr(0, text.find('\0'));
+    size_t colon = text.find(':');
+    if (colon == std::string::npos) return error(Err::IllegalArg);
+    if (Err e = device_.setCustomVar(text.substr(0, colon), text.substr(colon + 1)); e != Err::None) return error(e);
+    ok();
+}
+
+// 19 <path_len> <path> <payload, 4 bytes at least> (Q490): direct by the path given. Flood (0xFF) or a path length
+// that isn't valid is `01 01`, upstream's "not supported (yet)".
+void Companion::sendRawData(const uint8_t* f, size_t len) {
+    size_t bytes = 0;
+    if (len < 6 || !pathBytes(f[1], bytes)) return error(Err::Unsupported);
+    size_t at = 2 + bytes;
+    if (at + 4 > len) return error(Err::IllegalArg);
+    if (Err e = device_.sendRawData(f[1], f + 2, f + at, len - at); e != Err::None) return error(e);
+    ok();
+}
+
+// 41 <priority> <raw packet> (Q490): sent as it is once it parses; the priority is the device's to choose.
+void Companion::sendRawPacket(const uint8_t* f, size_t len) {
+    if (!rawPacketParses(f + 2, len - 2)) return error(Err::IllegalArg);
+    if (Err e = device_.sendRawPacket(f + 2, len - 2); e != Err::None) return error(e);
+    ok();
+}
+
+void Companion::rawData(float snr, int8_t rssi, const uint8_t* payload, size_t len) {
+    if (!connected_ || len + 4 > kMaxFrame) return;  // as upstream: never queued; too long for a frame, dropped
+    uint8_t r[kMaxFrame] = {kPushRawData, static_cast<uint8_t>(snrQuarterDb(snr)), static_cast<uint8_t>(rssi), 0xFF};
+    reply(r, append(r, 4, payload, len));
 }
 
 void Companion::deviceInfo() {
@@ -354,7 +613,7 @@ void Companion::deviceInfo() {
     putPadded(r + 20, 40, a.board);
     putPadded(r + 60, 20, a.version);
     r[80] = 0;  // no client repeat (Q438)
-    r[81] = 0;  // 1-byte path hashes (Q440)
+    r[81] = device_.pathHashMode();  // 0: 1-byte path hashes (Q490)
     reply(r, sizeof r);
 }
 
@@ -841,10 +1100,5 @@ void Companion::rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len) {
     uint8_t r[kMaxFrame] = {kPushLogRxData, static_cast<uint8_t>(snrQuarterDb(snr)), static_cast<uint8_t>(rssi)};
     reply(r, append(r, 3, raw, len));
 }
-
-// M7 step 3: written by its protocol stream.
-void Companion::contactExported(Err, const uint8_t*, size_t) {}
-void Companion::contactShared(Err) {}
-void Companion::rawData(float, int8_t, const uint8_t*, size_t) {}
 
 }  // namespace roro::companion
