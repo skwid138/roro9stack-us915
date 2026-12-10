@@ -97,7 +97,7 @@ A repeater's **conversation** holds the commands sent to it, from Repeater Admin
 
 ## What is kept, and where
 
-Everything heard and sent goes to the SD card, in `/mesh/`, as **plain text**: `nodes.log` for the nodes, a file per channel, and `dm-<key>.log` per private conversation. Anyone holding the card can read them. Removing a channel stops following it; what it had stays on the card.
+Everything heard and sent goes to the SD card, in `/mesh/`, as **plain text**: `nodes.log` for the nodes (each line with the node's advert as received, for the [app's export](/guide/bluetooth/#a-node-on-the-map)), a file per channel, and `dm-<key>.log` per private conversation. Anyone holding the card can read them. Removing a channel stops following it; what it had stays on the card.
 
 Without a card, or with a card over 90 % full, nothing is saved: the App says **not saved**, and keeps the newest messages in memory until the device restarts. The App shows the messages kept in memory, 50 a channel or conversation at most: older ones are on the card.
 

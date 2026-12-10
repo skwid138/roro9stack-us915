@@ -22,6 +22,10 @@ Press **<kbd>Fn</kbd> + <kbd>h</kbd>**, on any screen: it lists the keys that wo
 
 **Yes, from the keyboard or from the MeshCore app.** [Repeater Admin](/guide/repeater-admin/) logs in with the repeater's admin password, shows its status, neighbours, access list, owner and telemetry, and lists every setting it takes, each with its default, presets and a short explanation (<kbd>i</kbd>). Commands that could cut you off ask first. The MeshCore app's admin screens work through the device too, over [Bluetooth](/guide/bluetooth/#a-repeater-from-the-app). Both need the device's clock set: a repeater ignores a login stamped earlier than the last one it saw. See [Administer your repeater](/howto/administer-repeater/).
 
+## Can I put my repeater on the MeshCore map?
+
+**Yes, from the MeshCore app through the device.** Publish the repeater's contact on the map from the app: the device gives it the advert it received from the repeater and signs the request. The repeater must have advertised since the device's update to v0.38.0. See [a node on the map](/guide/bluetooth/#a-node-on-the-map).
+
 ## Is this Meshtastic?
 
 No. roro9stack is its own firmware, written from scratch. Its mesh is **MeshCore**, the one heard around here, built on MeshCore's own protocol code; the LoRa Scanner also reads Meshtastic packets' headers. The project isn't affiliated with or endorsed by Meshtastic, MeshCore or M5Stack.
