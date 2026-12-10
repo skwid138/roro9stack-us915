@@ -134,6 +134,15 @@ class Listener {
    public:
     virtual ~Listener() = default;
     virtual void onNode(const NodeRecord& node, bool isNew) = 0;  // a verified advert, not a replay
+    // What the node calls for a verified advert, not a replay, in onNode's place: with its bytes (M7 step 3,
+    // Q481) as upstream keeps them to share it, its route flood, without transport codes. Only for a node on the
+    // list, as upstream; otherwise none (nullptr, 0). Valid during the call only: kept on the card, never in RAM.
+    // By default, onNode.
+    virtual void onAdvert(const NodeRecord& node, bool isNew, const uint8_t* raw, size_t len) {
+        (void)raw;
+        (void)len;
+        onNode(node, isNew);
+    }
     virtual void onChannelMessage(const ChannelMessage& message) = 0;
     virtual void onDirectMessage(const DirectMessage& message) { (void)message; }
     virtual void onSendUpdate(const SendUpdate& update) { (void)update; }
@@ -203,6 +212,15 @@ class Listener {
         (void)snr;
         (void)rssi;
         (void)raw;
+        (void)len;
+    }
+
+    // M7 step 3 (Q490): raw data (RAW_CUSTOM) heard direct and not seen before, for this device (its path used
+    // up), its payload as sent. Upstream never passes one on, nor does the node.
+    virtual void onRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+        (void)snr;
+        (void)rssi;
+        (void)payload;
         (void)len;
     }
 };
@@ -444,6 +462,31 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // The RX log (Q480): every packet heard to Listener::onRawPacket, while on.
     void setRawLog(bool on) { rawLog_ = on; }
 
+    // M7 step 3. Q481, adverts as bytes, as upstream's companion exports, shares and imports a contact:
+    // This device's own advert, fresh and signed (createSelfAdvert), its route flood and its path empty, written
+    // raw as it would go out (Packet::writeTo). Nothing is sent. False if no packet could be made.
+    bool exportSelf(const std::string& name, bool hasPosition, double lat, double lon, std::vector<uint8_t>& raw,
+                    std::string* why = nullptr);
+    // An advert as received, sent again zero hop with transport codes {0, 0} ("send this nowhere"), so that
+    // repeaters don't pass it on (upstream's shareContactZeroHop). It must be an advert that parses.
+    bool shareAdvert(const uint8_t* raw, size_t len, std::string* why = nullptr);
+    // An advert as received or exported, handled at the next loop() as if heard by flood (upstream's
+    // importContact): its signature checked, then on the list by its rules (Q326), replays dropped, with an
+    // onAdvert as any advert's, its RSSI and SNR 0 (nothing was heard). Nothing goes on air. Refused only when
+    // it isn't an advert that parses; a forged one is taken here and dropped there, as upstream.
+    bool importAdvert(const uint8_t* raw, size_t len, std::string* why = nullptr);
+    // Q490. Raw data (upstream's CMD_SEND_RAW_DATA): `payload` unencrypted in a RAW_CUSTOM packet, direct by
+    // `path` (upstream's encoded pathLen, its bytes read from `path`; zero hop with 0), 4 to 184 bytes. A flood
+    // (0xFF) is refused, as upstream.
+    bool sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len, std::string* why = nullptr);
+    // A whole packet as it goes on air (upstream's CMD_SEND_RAW_PACKET): sent as it is, only if it parses
+    // (Dispatcher::tryParsePacket: version 1, a path that fits, at most 184 bytes of payload).
+    bool sendRawPacket(const uint8_t* raw, size_t len, std::string* why = nullptr);
+    // Upstream's path hash mode: every flood this device starts asks repeaters for (mode + 1)-byte hashes in
+    // its path. 0 (upstream's default) to 2; anything else is taken as 0.
+    void setPathHashMode(uint8_t mode) { pathHashMode_ = mode <= 2 ? mode : 0; }
+    uint8_t pathHashMode() const { return pathHashMode_; }
+
    protected:
     // Mesh and BaseChatMesh
     ::mesh::DispatcherAction onRecvPacket(::mesh::Packet* pkt) override;
@@ -483,6 +526,13 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     void onChannelDataRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint16_t dataType,
                            const uint8_t* data, size_t len) override;
     void onControlDataRecv(::mesh::Packet* pkt) override;
+    void onRawDataRecv(::mesh::Packet* pkt) override;  // Q490
+    // Upstream keeps each listed node's advert here (onAdvertRecv); the node only points at it until onAdvert
+    // has written it (Q481): nothing more in RAM. Upstream's getBlobByKey stays empty: the card has them.
+    bool putBlobByKey(const uint8_t key[], int keyLen, const uint8_t src[], int len) override;
+    // Every flood this device starts, with the path hash mode's hashes (Q490), as upstream's companion.
+    void sendFloodScoped(const ContactInfo& recipient, ::mesh::Packet* pkt, uint32_t delayMillis) override;
+    void sendFloodScoped(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint32_t delayMillis) override;
     uint8_t onContactRequest(const ContactInfo& from, uint32_t timestamp, const uint8_t* data, uint8_t len,
                              uint8_t* reply) override;
     void onContactResponse(const ContactInfo& from, const uint8_t* data, uint8_t len) override;
@@ -583,6 +633,16 @@ class MeshNode : private detail::Parts, public BaseChatMesh {
     // The advert being read: set in onAdvertRecv for onDiscoveredContact.
     bool advertIsNew_ = false;
     uint8_t advertHops_ = 0;
+    bool advertImported_ = false;  // looped back by importAdvert, not heard (Q481)
+    const uint8_t* advertRaw_ = nullptr;  // upstream's copy of it (putBlobByKey), while it is read
+    uint8_t advertRawLen_ = 0;
+    // The advert importAdvert handed upstream, until the next loop() has looped it back: told from one heard by
+    // its key's first bytes and its timestamp.
+    bool importPending_ = false;
+    uint8_t importKey_[4] = {};
+    uint32_t importTimestamp_ = 0;
+    uint8_t pathHashMode_ = 0;  // Q490
+    void floodOwn(::mesh::Packet* pkt, uint32_t delayMillis = 0);  // sendFlood with the path hash mode
 };
 
 }  // namespace roro::mesh

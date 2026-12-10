@@ -55,6 +55,7 @@ enum class Setting : uint8_t {
     Bluetooth,        // bool: the MeshCore app over Bluetooth (M6, Q322: off). Read before setup() too
     MeshRooms,        // string: the rooms' and repeaters' passwords, one "16 hex digits<TAB>password" a line (mesh_passwords.h, Q341, Q463): never shown
     Volume,           // int: how loud every sound is, 0 (silent) to 10 (lib/sound/src/volume.h)
+    MeshPathHash,     // int: upstream's path hash mode, 0-2: the floods the mesh starts ask for (n + 1)-byte hashes (M7, Q490)
     Count
 };
 

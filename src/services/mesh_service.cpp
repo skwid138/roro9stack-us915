@@ -56,6 +56,29 @@ std::string firstPart(const std::string& text) {
     return out;
 }
 
+// nodes.log's lines in order, one at a time, never the whole file: it grows with every advert. A line longer
+// than any the device writes (about 700 bytes with an advert, Q481) is skipped, not cut. Storage task only.
+void forEachNodeLine(const std::function<void(const std::string&)>& each) {
+    constexpr size_t kMaxLine = 1024;
+    File f = card::open(kNodesFile, "r");
+    if (!f) return;
+    std::string line;
+    bool tooLong = false;
+    while (f.available()) {
+        int c = f.read();
+        if (c < 0) break;
+        if (c != '\n') {
+            if (line.size() < kMaxLine) line += static_cast<char>(c);
+            else tooLong = true;
+            continue;
+        }
+        if (!tooLong) each(line);
+        line.clear();
+        tooLong = false;
+    }
+    f.close();
+}
+
 bool onMeshSettings(const lora::RxInfo& rx) {
     lora::RadioSettings m = lora::meshSettings();
     return rx.frequencyHz == m.frequencyHz && rx.bandwidthKHz == m.bwKHz && rx.spreadingFactor == m.sf &&
@@ -94,6 +117,7 @@ void MeshService::enable(uint32_t nowMs) {
     keyed_ = storedIdentity(own);
     node_->begin(keyed_ ? &own : nullptr);
     node_->setRawLog(rawLog_);  // the phone may be connected already (Q480)
+    node_->setPathHashMode(pathHashMode());  // before anything floods (Q490)
     channelText_.clear();
     applyChannels();
     readSeq_ = radio_.received();  // from now on
@@ -229,40 +253,27 @@ void MeshService::applyChannels() {
 // table holds) are given to the node. A room left out of the table hands over its "since" apart.
 void MeshService::loadNodes(Loaded& loaded, const std::vector<mesh::ChannelSpec>& channels, uint32_t startUtc) {
     std::map<std::string, mesh::NodeRecord> found;
-    File f = card::open(kNodesFile, "r");
-    if (f) {
-        std::string line;
-        while (f.available()) {
-            int c = f.read();
-            if (c < 0) break;
-            if (c != '\n') {
-                if (line.size() < 300) line += static_cast<char>(c);
-                continue;
-            }
-            mesh::NodeRecord n;
-            if (mesh::parseNodeLine(line, n)) {
-                std::string key = n.keyHex();
-                auto it = found.find(key);
-                if (it == found.end()) {
-                    found[key] = n;
-                } else {
-                    // A line heard since this start began was written by this start's node, before the
-                    // card was read (its lines are flushed before the job runs): it can't know the marks,
-                    // so it doesn't clear a favourite or permissions the card holds (mergeCardNodeLines).
-                    it->second = mesh::mergeCardNodeLines(it->second, n, startUtc);
-                }
-                if (found.size() > kNodesRead) {  // forget the least recently heard, a favourite last (Q336)
-                    auto oldest = std::min_element(found.begin(), found.end(), [](const auto& a, const auto& b) {
-                        if (a.second.favourite != b.second.favourite) return !a.second.favourite;
-                        return a.second.heardUtc < b.second.heardUtc;
-                    });
-                    found.erase(oldest);
-                }
-            }
-            line.clear();
+    forEachNodeLine([&](const std::string& line) {
+        mesh::NodeRecord n;
+        if (!mesh::parseNodeLine(line, n)) return;
+        std::string key = n.keyHex();
+        auto it = found.find(key);
+        if (it == found.end()) {
+            found[key] = n;
+        } else {
+            // A line heard since this start began was written by this start's node, before the
+            // card was read (its lines are flushed before the job runs): it can't know the marks,
+            // so it doesn't clear a favourite or permissions the card holds (mergeCardNodeLines).
+            it->second = mesh::mergeCardNodeLines(it->second, n, startUtc);
         }
-        f.close();
-    }
+        if (found.size() > kNodesRead) {  // forget the least recently heard, a favourite last (Q336)
+            auto oldest = std::min_element(found.begin(), found.end(), [](const auto& a, const auto& b) {
+                if (a.second.favourite != b.second.favourite) return !a.second.favourite;
+                return a.second.heardUtc < b.second.heardUtc;
+            });
+            found.erase(oldest);
+        }
+    });
     std::vector<mesh::NodeRecord> out;
     for (auto& kv : found) out.push_back(kv.second);
     // The favourites first (Q336), then the most recently heard, to fill the table.
@@ -363,6 +374,7 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
 }
 
 void MeshService::tick(uint32_t nowMs) {
+    answerAdverts();  // the card's, read with the mesh on or off
     bool want = settings_.getBool(Setting::MeshEnabled);
     if (want && !node_) enable(nowMs);
     if (!want) {
@@ -375,6 +387,7 @@ void MeshService::tick(uint32_t nowMs) {
         return;
     }
     if (settings_.getString(Setting::MeshChannels) != channelText_) applyChannels();
+    node_->setPathHashMode(pathHashMode());  // Q490: however Settings got it
     // The first time Mesh is "Sending" (Q306, Q316): the device's key is made, kept, and used from now on.
     if (sending() && !hasIdentity()) {
         ::mesh::LocalIdentity id;
@@ -479,10 +492,7 @@ std::string MeshService::advertise(bool flood) {
     // with the hour's airtime spent, was refused by the radio and never sent.
     if (std::string why = sendable(); !why.empty()) return why;
     double lat = 0, lon = 0;
-    const gnss::GnssState& g = gnss_.state();
-    bool known = gnss_.on() && g.positionValid && g.fix != gnss::FixType::None;
-    bool hasPosition = mesh::advertPosition(static_cast<mesh::AdvertPosition>(settings_.getInt(Setting::MeshPosition)),
-                                            known, g.latitude, g.longitude, lat, lon);
+    bool hasPosition = advertPosition(lat, lon);
     if (!node_->advertise(flood, settings_.getString(Setting::LongName), hasPosition, lat, lon))
         return "no packet free: try again";
     console.printf("mesh: advert queued, %s%s\n", flood ? "flood (every repeater passes it on)" : "zero-hop",
@@ -499,9 +509,19 @@ uint32_t MeshService::utc() {
 
 void MeshService::random(uint8_t* out, size_t len) { esp_fill_random(out, len); }
 
-void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) {
+bool MeshService::advertPosition(double& lat, double& lon) const {
+    const gnss::GnssState& g = gnss_.state();
+    bool known = gnss_.on() && g.positionValid && g.fix != gnss::FixType::None;
+    return mesh::advertPosition(static_cast<mesh::AdvertPosition>(settings_.getInt(Setting::MeshPosition)), known,
+                                g.latitude, g.longitude, lat, lon);
+}
+
+void MeshService::onNode(const mesh::NodeRecord& node, bool isNew) { onAdvert(node, isNew, nullptr, 0); }
+
+// A node's line, with its advert as received when it comes from one (Q481): only on the card.
+void MeshService::onAdvert(const mesh::NodeRecord& node, bool isNew, const uint8_t* raw, size_t len) {
     ++revision_;
-    storage_.appendLine(kNodesFile, mesh::formatNodeLine(node));
+    storage_.appendLine(kNodesFile, mesh::formatNodeLine(node, raw, len));
     ++nodesSaved_;
     if (observer_) observer_->meshNode(node);
     if (echo_ || isNew)
@@ -615,6 +635,10 @@ void MeshService::onPathDiscovered(const mesh::DiscoveredPath& path) {
 
 void MeshService::onRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
     if (observer_) observer_->meshRawPacket(snr, rssi, raw, len);
+}
+
+void MeshService::onRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+    if (observer_) observer_->meshRawData(snr, rssi, payload, len);
 }
 
 void MeshService::setRawLog(bool on) {
@@ -1052,14 +1076,111 @@ void MeshService::printChannels(Out& out) const {
     }
 }
 
-// M7 step 3: written by its mesh stream.
-void MeshService::lastAdvert(const meshcore::PublicKey&, std::function<void(std::vector<uint8_t>)> done) { done({}); }
-std::string MeshService::selfAdvert(std::vector<uint8_t>&) { return "not yet"; }
-std::string MeshService::shareAdvert(const std::vector<uint8_t>&) { return "not yet"; }
-std::string MeshService::importAdvert(const uint8_t*, size_t) { return "not yet"; }
-bool MeshService::sign(const uint8_t*, size_t, uint8_t[64]) { return false; }
-std::string MeshService::sendRawData(uint8_t, const uint8_t*, const uint8_t*, size_t) { return "not yet"; }
-std::string MeshService::sendRawPacket(const uint8_t*, size_t) { return "not yet"; }
-std::string MeshService::setPathHashMode(uint8_t) { return "not yet"; }
+// Q481: read on the storage task, a line at a time (LastAdvert), never in the caller's pass. `done` is called
+// from a later tick, never from here, with or without a card, the mesh on or off.
+void MeshService::lastAdvert(const meshcore::PublicKey& node, std::function<void(std::vector<uint8_t>)> done) {
+    auto read = std::make_shared<AdvertRead>();
+    adverts_.push_back({read, std::move(done)});
+    if (!storage_.state().present) {  // nothing to read: answered empty
+        read->ended.store(true, std::memory_order_release);
+        return;
+    }
+    // Held by the job alone: it ends the read when the job is gone, run or dropped (the card taken out since).
+    struct End {
+        explicit End(std::shared_ptr<AdvertRead> r) : read(std::move(r)) {}
+        ~End() { read->ended.store(true, std::memory_order_release); }
+        std::shared_ptr<AdvertRead> read;
+    };
+    auto end = std::make_shared<End>(read);
+    storage_.runJob([end, node]() {
+        mesh::LastAdvert last(node);
+        forEachNodeLine([&](const std::string& line) { last.line(line); });
+        end->read->advert = std::move(last.advert());
+        end->read->ended.store(true, std::memory_order_release);  // now, not when the job is freed after a wait
+    });
+}
+
+void MeshService::answerAdverts() {
+    if (adverts_.empty()) return;
+    // Taken out first: a `done` may ask again.
+    std::vector<AdvertAsk> ready;
+    for (auto it = adverts_.begin(); it != adverts_.end();) {
+        if (it->read->ended.load(std::memory_order_acquire)) {
+            ready.push_back(std::move(*it));
+            it = adverts_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (AdvertAsk& a : ready) a.done(std::move(a.read->advert));
+}
+
+// As upstream's companion exports itself (Q481), with what this device's adverts carry: its name, and the
+// position exactly when they do, as Settings rounds it. Not sent, so not under sendable(); but only with the
+// device's own key and the time known, as each of its adverts is: one stamped seconds since start would be
+// taken as the oldest of all.
+std::string MeshService::selfAdvert(std::vector<uint8_t>& raw) {
+    if (!node_) return "the mesh is off";
+    if (!keyed_) return "no key yet";
+    if (utc() == 0) return "waiting for the time (Wi-Fi or a GNSS fix)";
+    double lat = 0, lon = 0;
+    bool hasPosition = advertPosition(lat, lon);
+    std::string why;
+    if (!node_->exportSelf(settings_.getString(Setting::LongName), hasPosition, lat, lon, raw, &why))
+        return why.empty() ? "not made" : why;
+    return "";
+}
+
+// A transmission, zero hop: as every send, only while sendable() (Mesh Sending, the time, the airtime cap).
+std::string MeshService::shareAdvert(const std::vector<uint8_t>& raw) {
+    std::string why = sendable();
+    if (why.empty() && !node_->shareAdvert(raw.data(), raw.size(), &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+// Nothing on air: only the mesh running is needed. Its line goes to the card as any advert's (onAdvert).
+std::string MeshService::importAdvert(const uint8_t* raw, size_t len) {
+    if (!node_) return "the mesh is off";
+    std::string why;
+    if (!node_->importAdvert(raw, len, &why)) return why.empty() ? "not taken" : why;
+    return "";
+}
+
+// Q488: the device's own key, the node's while it runs with it, otherwise Settings'.
+bool MeshService::sign(const uint8_t* data, size_t len, uint8_t signature[64]) {
+    ::mesh::LocalIdentity own;
+    const ::mesh::LocalIdentity* id = nullptr;
+    if (node_ && keyed_) id = &node_->identity();
+    else if (storedIdentity(own)) id = &own;
+    if (!id) return false;
+    // The port's ed25519_sign hashes a copy of the data, and on no room for it leaves the signature unwritten
+    // without saying so (port/ed_25519.h).
+    if (sys::largestBlock() < len + 64 + 1024) return false;
+    id->sign(signature, data, static_cast<int>(len));
+    return true;
+}
+
+// Q490: arbitrary bytes on air, so each under sendable() as every send, the hour's airtime cap included.
+std::string MeshService::sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len) {
+    std::string why = sendable();
+    if (why.empty() && !node_->sendRawData(pathLen, path, payload, len, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+std::string MeshService::sendRawPacket(const uint8_t* raw, size_t len) {
+    std::string why = sendable();
+    if (why.empty() && !node_->sendRawPacket(raw, len, &why) && why.empty()) why = "not sent";
+    return why;
+}
+
+// Kept in Settings, so it holds after a restart, and given to the node now and at each start (tick, enable).
+std::string MeshService::setPathHashMode(uint8_t mode) {
+    if (mode > 2) return "the path hash mode is 0, 1 or 2";
+    if (!settings_.setInt(Setting::MeshPathHash, mode)) return "it couldn't be kept";
+    if (node_) node_->setPathHashMode(mode);
+    return "";
+}
+
+uint8_t MeshService::pathHashMode() const { return static_cast<uint8_t>(settings_.getInt(Setting::MeshPathHash)); }
 
 }  // namespace roro

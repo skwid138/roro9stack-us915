@@ -67,6 +67,7 @@ constexpr Definition kDefinitions[] = {
     {Setting::Bluetooth, "ble_on", Kind::Bool, 0, nullptr, 0, 1},  // off (Q322); src/platform/ble_link.cpp reads it before setup(), by Settings::key()
     {Setting::MeshRooms, "mesh_rooms", Kind::String, 0, "", 0, 400},  // 12 rooms and repeaters (Q341, Q463); checked by mesh_passwords.h
     {Setting::Volume, "volume", Kind::Int, 8, nullptr, 0, 10},  // 8: a beep as loud as before there was a Volume (volume.h)
+    {Setting::MeshPathHash, "mesh_path_hash", Kind::Int, 0, nullptr, 0, 2},  // 1-byte hashes, upstream's default; set from the phone's app (Q490)
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");
