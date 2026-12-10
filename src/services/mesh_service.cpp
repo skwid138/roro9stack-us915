@@ -666,7 +666,9 @@ std::string MeshService::login(const meshcore::PublicKey& key, const std::string
     if (!why.empty()) return why;
     std::string pw = password;
     if (pw.empty() && !mesh::NodePasswords(settings_.getString(Setting::MeshRooms)).find(key, pw)) return "no password kept";
-    if (pw.size() > mesh::NodePasswords::kMaxPassword) return "too long: 15 characters at most";
+    // Cut to 15, as upstream's sendLogin does, not refused: a repeater keeps only the first 15 of what `password`
+    // set (its prefs hold 16 bytes), and the phone's app sends the password as it was typed (2026-12-10: 28).
+    if (pw.size() > mesh::NodePasswords::kMaxPassword) pw.resize(mesh::NodePasswords::kMaxPassword);
     if (!node_->login(key, pw, &why)) return why;
     Room* r = roomOf(key);
     if (!r) {
