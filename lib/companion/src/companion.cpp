@@ -842,4 +842,9 @@ void Companion::rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len) {
     reply(r, append(r, 3, raw, len));
 }
 
+// M7 step 3: written by its protocol stream.
+void Companion::contactExported(Err, const uint8_t*, size_t) {}
+void Companion::contactShared(Err) {}
+void Companion::rawData(float, int8_t, const uint8_t*, size_t) {}
+
 }  // namespace roro::companion

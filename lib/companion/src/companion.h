@@ -282,7 +282,45 @@ class Device {
     }
     // A path discovery (Q479), always by flood: out.id is the tag; the answer by pathDiscovered().
     virtual Err discoverPath(const PublicKey&, Sending&) { return Err::Unsupported; }
+
+    // M7 step 3 (Q481-Q490).
+    // Q481: a node's last advert as received (`key`), or a fresh advert of the device's own (nullptr), read from
+    // the card: None means it is on its way, answered by Companion::contactExported(); anything else at once.
+    virtual Err exportContact(const PublicKey* /*key*/) { return Err::Unsupported; }
+    // Its last advert sent again, zero-hop, with transport codes {0, 0} (NotFound: not on the list; TableFull:
+    // no advert kept, or no packet). Like exportContact, None may still be followed by an error: see contactShared.
+    virtual Err shareContact(const PublicKey&) { return Err::Unsupported; }
+    // A raw advert, as EXPORT gives it: on the node list as an advert heard, once its signature checks out.
+    virtual Err importContact(const uint8_t* /*raw*/, size_t) { return Err::Unsupported; }
+    // Q482: the radio, under Settings' rules (the region's frequencies, at most +22 dBm), saved as Settings.
+    virtual Err setRadio(uint32_t /*freqKhz*/, uint32_t /*bwHz*/, uint8_t /*sf*/, uint8_t /*cr*/) { return Err::Unsupported; }
+    virtual Err setTxPower(int8_t /*dbm*/) { return Err::Unsupported; }
+    // What GET_TUNING_PARAMS answers: the receive delay and the airtime factor the device uses, each x1000.
+    virtual void tuning(uint32_t& rxDelayX1000, uint32_t& airtimeFactorX1000) {
+        rxDelayX1000 = 0;
+        airtimeFactorX1000 = 1000;
+    }
+    // Q483: Settings' mesh position, degrees x 1e6, rounded as Settings rounds it.
+    virtual Err setPosition(int32_t /*lat*/, int32_t /*lon*/) { return Err::Unsupported; }
+    // Q486: a restart, as the `reboot` CLI does (Q431); no reply.
+    virtual Err reboot() { return Err::Unsupported; }
+    // Q487: asks on the device's screen, Cancel first; None means asked (a yes erases and restarts).
+    virtual Err factoryReset() { return Err::Unsupported; }
+    // Q488: the device's Ed25519 signature of `data` (at most kMaxSignData bytes).
+    virtual Err sign(const uint8_t* /*data*/, size_t, uint8_t /*signature*/[64]) { return Err::Unsupported; }
+    // Q489: "gps:1" while the GNSS is on, "gps:0" otherwise; `gps` sets it as Settings does.
+    virtual std::string customVars() { return {}; }
+    virtual Err setCustomVar(const std::string& /*name*/, const std::string& /*value*/) { return Err::Unsupported; }
+    // Q490, under the airtime cap: raw data, direct by the path given (encoded length); a raw packet that parses;
+    // the path hash mode of the floods the device starts (0-2).
+    virtual Err sendRawData(uint8_t /*pathLen*/, const uint8_t* /*path*/, const uint8_t* /*payload*/, size_t) {
+        return Err::Unsupported;
+    }
+    virtual Err sendRawPacket(const uint8_t* /*raw*/, size_t) { return Err::Unsupported; }
+    virtual Err setPathHashMode(uint8_t /*mode*/) { return Err::Unsupported; }
 };
+
+constexpr size_t kMaxSignData = 2048;  // Q488: upstream's is 8 KB
 
 // A login's answer (Q464), as upstream's 14-byte LOGIN_SUCCESS carries it.
 struct LoginAnswer {
@@ -385,6 +423,11 @@ class Companion {
     // A packet heard, as received (Q480): 88; one over 173 bytes isn't pushed, as upstream. The link drops what
     // it can't take.
     void rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len);
+    // M7 step 3. Q481: the answer to an EXPORT_CONTACT that was on its way (`0B <raw>`, or the error), and to a
+    // SHARE_CONTACT whose advert couldn't be read (`01 xx`). Q490: a direct raw data packet heard (push `84`).
+    void contactExported(Err error, const uint8_t* raw, size_t len);
+    void contactShared(Err error);
+    void rawData(float snr, int8_t rssi, const uint8_t* payload, size_t len);
 
     // SET_FLOOD_SCOPE_KEY's, kept while Bluetooth runs, so until the next start (Q439): stored only, nothing is
     // scoped on air.

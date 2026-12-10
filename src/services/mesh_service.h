@@ -4,6 +4,7 @@
 #include "platform/out.h"
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -55,6 +56,10 @@ class MeshObserver {
     virtual void meshPathDiscovered(const mesh::DiscoveredPath& path) { (void)path; }
     virtual void meshRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
         (void)snr, (void)rssi, (void)raw, (void)len;
+    }
+    // M7 step 3 (Q490): a direct raw data packet heard (RAW_CUSTOM), its payload as sent.
+    virtual void meshRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+        (void)snr, (void)rssi, (void)payload, (void)len;
     }
 };
 
@@ -143,6 +148,21 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     std::string sendTrace(uint32_t tag, uint32_t authCode, uint8_t flags, const uint8_t* hashes, size_t len, mesh::Sent& out);
     std::string discoverPath(const meshcore::PublicKey& node, mesh::Sent& out);
     void setRawLog(bool on);
+
+    // M7 step 3, for the phone's app. Q481: a node's last advert as received, read back from its line on the
+    // card in the storage task, then handed to `done` on the main loop (empty: none kept, or not on the card);
+    // the device's own, a fresh advert (its position as Settings rounds it, when adverts carry it); a raw advert
+    // sent again zero-hop with transport codes {0, 0}; one imported, handled as an advert heard. Q488: the
+    // device's signature. Q490, under the airtime cap: raw data direct by a path, a raw packet that parses,
+    // the path hash mode (0-2) of the floods the device starts. Each send says "" or why not.
+    void lastAdvert(const meshcore::PublicKey& node, std::function<void(std::vector<uint8_t>)> done);
+    std::string selfAdvert(std::vector<uint8_t>& raw);
+    std::string shareAdvert(const std::vector<uint8_t>& raw);
+    std::string importAdvert(const uint8_t* raw, size_t len);
+    bool sign(const uint8_t* data, size_t len, uint8_t signature[64]);
+    std::string sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len);
+    std::string sendRawPacket(const uint8_t* raw, size_t len);
+    std::string setPathHashMode(uint8_t mode);
 
     // The Repeater Admin App (M7 step 2, Q467-Q475): one repeater at a time. While `admin` is set, what the App
     // sends that repeater is answered to it, not to the phone's app: its login, its commands' replies (matched by

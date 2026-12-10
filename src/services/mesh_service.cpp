@@ -1052,4 +1052,14 @@ void MeshService::printChannels(Out& out) const {
     }
 }
 
+// M7 step 3: written by its mesh stream.
+void MeshService::lastAdvert(const meshcore::PublicKey&, std::function<void(std::vector<uint8_t>)> done) { done({}); }
+std::string MeshService::selfAdvert(std::vector<uint8_t>&) { return "not yet"; }
+std::string MeshService::shareAdvert(const std::vector<uint8_t>&) { return "not yet"; }
+std::string MeshService::importAdvert(const uint8_t*, size_t) { return "not yet"; }
+bool MeshService::sign(const uint8_t*, size_t, uint8_t[64]) { return false; }
+std::string MeshService::sendRawData(uint8_t, const uint8_t*, const uint8_t*, size_t) { return "not yet"; }
+std::string MeshService::sendRawPacket(const uint8_t*, size_t) { return "not yet"; }
+std::string MeshService::setPathHashMode(uint8_t) { return "not yet"; }
+
 }  // namespace roro
