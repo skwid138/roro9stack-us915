@@ -23,7 +23,7 @@ It speaks to **repeater-v1.19.0**, the latest MeshCore repeater; an older one an
 The first screen lists the repeaters of the node list, **favourites first** (marked `*`), with how far away they are (`direct` or in hops) and `saved` once their password is kept.
 
 1. <kbd>Enter</kbd> on one logs in with the password kept for it, or asks for it (shown as stars). <kbd>p</kbd> asks for a password even when one is kept.
-2. **Logging in to …** waits for the answer. A password that works is **kept on the device**, as a room's: at most 15 characters, never shown again, for 12 rooms and repeaters in all.
+2. **Logging in to …** waits for the answer. A password that works is **kept on the device**, as a room's: at most 15 characters (a longer one is cut to 15, as upstream sends it and the repeater keeps it), never shown again, for 12 rooms and repeaters in all.
 3. **A wrong password gets no answer at all**: after the time the answer would take, plus 2 seconds, it says **No answer**. Try another with <kbd>p</kbd>.
 
 Logged in as admin, the repeater becomes a **favourite** of the node list, so a full list never drops it; unmark it in the [MeshCore app](/guide/bluetooth/) if you wish. The header says **admin** or **guest**.

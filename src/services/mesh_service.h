@@ -283,7 +283,7 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
         bool directToo = false;  // the private conversations were read too
         std::vector<mesh::NodeRecord> nodes;
         std::vector<KeptSince> since;  // most recently heard first
-        std::vector<mesh::Restored> messages;
+        mesh::RestoredList messages;
     };
     std::atomic<Loaded*> loaded_{nullptr};
     // Moved on by each start and stop (main loop only): a job whose number is no longer it was queued by

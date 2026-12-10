@@ -170,7 +170,7 @@ void test_the_card_comes_back_by_channel_name() {
     FakeCard card;
     Conversations c(card);
     c.setChannels({publicChannel(), hashtag("#b")});
-    std::vector<Restored> back(3);
+    RestoredList back(3);
     back[0].channel = "#b";
     back[0].message = on(5, "old on b", 500);  // its index on the card's list doesn't matter
     back[1].channel = "#gone";
@@ -183,6 +183,32 @@ void test_the_card_comes_back_by_channel_name() {
     TEST_ASSERT_EQUAL(1, (int)c.direct().threads().size());
     TEST_ASSERT_EQUAL(0, c.totalUnread());  // read back, not unread
     TEST_ASSERT_TRUE(card.lines.empty());  // nothing written again
+}
+
+// 2026-12-10: a repeater's CLI exchanges filled its conversation, and the mesh's start, reading every file whole,
+// ran out of memory with Bluetooth on. What is read back is cut to the caps, the newest kept, as each file is.
+void test_what_is_read_back_is_cut_to_the_caps() {
+    RestoredList back;
+    for (uint32_t i = 0; i < 6; ++i) {
+        Restored r;
+        r.channel = "#b";
+        r.message = on(1, std::string(10, static_cast<char>('a' + i)).c_str(), 600 - i * 10);  // heard newest first, as files come
+        back.push_back(r);
+        Restored d;
+        d.node.bytes[0] = 0x43;
+        d.message = on(0, std::string(4, static_cast<char>('k' + i)).c_str(), 601 - i * 10);
+        back.push_back(d);
+    }
+    keepNewest(back, 25, 8);  // two channel messages of 10 and two private ones of 4
+    TEST_ASSERT_EQUAL(4, (int)back.size());
+    TEST_ASSERT_EQUAL(590, back[0].message.heardUtc);  // oldest first
+    TEST_ASSERT_EQUAL_STRING("bbbbbbbbbb", back[0].message.text.c_str());
+    TEST_ASSERT_EQUAL_STRING("llll", back[1].message.text.c_str());
+    TEST_ASSERT_EQUAL_STRING("aaaaaaaaaa", back[2].message.text.c_str());
+    TEST_ASSERT_EQUAL_STRING("kkkk", back[3].message.text.c_str());
+    RestoredList none;
+    keepNewest(none, 25, 8);
+    TEST_ASSERT_EQUAL(0, (int)none.size());
 }
 
 // M7, Q427: a command sent from the phone's app, and the node's reply, in that node's conversation.
@@ -239,6 +265,7 @@ int main() {
     RUN_TEST(test_a_send_update_writes_a_status_line_to_its_file);
     RUN_TEST(test_stopping_forgets_the_channels_and_keeps_the_conversations);
     RUN_TEST(test_the_card_comes_back_by_channel_name);
+    RUN_TEST(test_what_is_read_back_is_cut_to_the_caps);
     RUN_TEST(test_a_command_and_its_reply_are_kept_written_and_not_unread);
     RUN_TEST(test_a_direct_file_name_is_read_back_as_it_is_made);
     return UNITY_END();
