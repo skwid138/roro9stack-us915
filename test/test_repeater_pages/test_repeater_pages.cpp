@@ -129,6 +129,19 @@ void test_neighbour_lines() {
     TEST_ASSERT_EQUAL_STRING(("aabb  " + n.list[0].snr() + "  " + n.list[0].heard()).c_str(), lines[1].c_str());
 }
 
+// Seen on the device (2026-12-10): `neighbors` answered three lines, drawn in one row over its label.
+void test_a_reply_of_several_lines() {
+    std::string reply = "B16516:1652:-40\nEC8F0C:684:12\r\nAABBCC:96423:-7\n";
+    TEST_ASSERT_EQUAL_STRING("3 lines, i", rowSummary(reply).c_str());
+    auto lines = replyLines(reply);
+    TEST_ASSERT_EQUAL(3, lines.size());
+    TEST_ASSERT_EQUAL_STRING("EC8F0C:684:12", lines[1].c_str());
+    TEST_ASSERT_EQUAL_STRING("868.0,62.5,8,8", rowSummary("868.0,62.5,8,8").c_str());
+    TEST_ASSERT_EQUAL_STRING("on", rowSummary("on\n").c_str());
+    TEST_ASSERT_EQUAL_STRING("", rowSummary("").c_str());
+    TEST_ASSERT_EQUAL(0, replyLines("\n \n").size());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_a_trace_to_a_neighbour);
@@ -139,5 +152,6 @@ int main() {
     RUN_TEST(test_telemetry_lines);
     RUN_TEST(test_access_and_owner_lines);
     RUN_TEST(test_neighbour_lines);
+    RUN_TEST(test_a_reply_of_several_lines);
     return UNITY_END();
 }

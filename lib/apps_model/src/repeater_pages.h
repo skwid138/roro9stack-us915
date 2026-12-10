@@ -33,4 +33,9 @@ std::vector<std::string> neighbourLines(const Neighbours& n);
 std::vector<std::string> accessLines(const std::vector<AccessEntry>& list, const std::string& ownKeyHex);
 std::vector<std::string> ownerLines(const OwnerInfo& o);
 
+// A CLI reply as its row shows it: one line as it is; several (`neighbors`, `get acl`...) counted, RptAdmHelp
+// (`i`) showing them in full. replyLines splits a reply on its line ends, `\r` dropped, blank lines left out.
+std::string rowSummary(const std::string& reply);
+std::vector<std::string> replyLines(const std::string& reply);
+
 }  // namespace roro::rpt

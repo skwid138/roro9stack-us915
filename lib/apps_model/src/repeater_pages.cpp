@@ -95,4 +95,24 @@ std::vector<std::string> ownerLines(const OwnerInfo& o) {
     return out;
 }
 
+std::vector<std::string> replyLines(const std::string& reply) {
+    std::vector<std::string> out;
+    size_t start = 0;
+    while (start <= reply.size()) {
+        size_t end = reply.find('\n', start);
+        if (end == std::string::npos) end = reply.size();
+        std::string line = reply.substr(start, end - start);
+        std::erase(line, '\r');
+        if (line.find_first_not_of(' ') != std::string::npos) out.push_back(std::move(line));
+        start = end + 1;
+    }
+    return out;
+}
+
+std::string rowSummary(const std::string& reply) {
+    std::vector<std::string> lines = replyLines(reply);
+    if (lines.size() <= 1) return lines.empty() ? std::string() : lines[0];
+    return std::to_string(lines.size()) + " lines, i";
+}
+
 }  // namespace roro::rpt
