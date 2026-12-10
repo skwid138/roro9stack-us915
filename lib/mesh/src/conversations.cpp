@@ -1,5 +1,6 @@
 #include "conversations.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace roro::mesh {
@@ -121,7 +122,35 @@ bool Conversations::update(const SendUpdate& update, uint32_t utc) {
     return false;
 }
 
-size_t Conversations::restore(std::vector<Restored>& messages) {
+void keepNewest(RestoredList& messages, size_t channelBytes, size_t directBytes) {
+    std::stable_sort(messages.begin(), messages.end(),
+                     [](const Restored& a, const Restored& b) { return a.message.heardUtc < b.message.heardUtc; });
+    size_t channels = 0, direct = 0;
+    bool channelsFull = false, directFull = false;
+    std::vector<bool> keep(messages.size(), false);
+    for (size_t i = messages.size(); i-- > 0;) {
+        bool isDirect = messages[i].channel.empty();
+        size_t& used = isDirect ? direct : channels;
+        bool& full = isDirect ? directFull : channelsFull;
+        size_t size = messages[i].message.text.size();
+        if (full || used + size > (isDirect ? directBytes : channelBytes)) {
+            full = true;  // older ones go too: what is kept is the newest, unbroken
+            continue;
+        }
+        used += size;
+        keep[i] = true;
+    }
+    size_t out = 0;
+    for (size_t i = 0; i < messages.size(); ++i)
+        if (keep[i]) {
+            if (out != i) messages[out] = std::move(messages[i]);
+            ++out;
+        }
+    messages.erase(messages.begin() + static_cast<std::ptrdiff_t>(out), messages.end());
+    messages.shrink_to_fit();
+}
+
+size_t Conversations::restore(RestoredList& messages) {
     size_t n = history_.restore([&](auto put) {
         for (Restored& r : messages) {
             if (r.channel.empty()) continue;

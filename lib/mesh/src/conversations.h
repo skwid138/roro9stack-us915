@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,15 @@ struct Restored {
     std::string nodeName;
     ChannelMessage message;
 };
+// In pieces, not one block: a vector of them, doubling as the card was read, wanted a block of tens of KB.
+using RestoredList = std::deque<Restored>;
+
+// The card's messages, oldest first, cut to what restore() can keep: the newest whose text fits in
+// `channelBytes` for the channels and `directBytes` for the private conversations (MessageHistory's and
+// DirectHistory's caps), the rest dropped. Called as each file is read, so what is read back never holds more
+// than the caps and one file: read whole, a conversation full of a repeater's CLI exchanges took the list past
+// the largest free block with Bluetooth on, and the mesh's start aborted (2026-12-10).
+void keepNewest(RestoredList& messages, size_t channelBytes, size_t directBytes);
 
 // The mesh's conversations (re-check of 2026-11-19, item 9): the channels' messages and the private ones, their
 // unread counts (Q301), and their lines on the card, which file each goes to. The Mesh Service gives it what the
@@ -70,7 +80,7 @@ class Conversations {
 
     // The read-back, "restored, then live" (MessageHistory::restore, DirectHistory::restore): each channel's by
     // its name. The number taken from the card.
-    size_t restore(std::vector<Restored>& messages);
+    size_t restore(RestoredList& messages);
 
     // What the App has open: a channel (-1: none), or a private conversation (nullptr: none). Its messages
     // aren't unread and raise no Notification. True when an unread count went to 0.

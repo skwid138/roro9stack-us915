@@ -316,7 +316,7 @@ void readTail(const std::string& path, size_t tail, const std::function<void(con
 void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpec>& channels,
                               const std::map<std::string, mesh::NodeRecord>& known) {
     constexpr size_t kTail = 12 * 1024;  // 50 messages of up to 160 bytes and their status lines, and room
-    std::vector<Restored> out;
+    mesh::RestoredList out;
     for (size_t i = 0; i < channels.size(); ++i) {
         mesh::HistoryReader reader(static_cast<uint8_t>(i), kPerChannel);
         readTail(mesh::channelPath(channels[i]), kTail,
@@ -327,6 +327,7 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
             r.message = std::move(m);
             out.push_back(std::move(r));
         }
+        mesh::keepNewest(out, mesh::Conversations::kHistoryBytes, mesh::Conversations::kDirectBytes);
     }
     // The private conversations most recently written to, as many as are kept in RAM; each named by the
     // node on the card whose key starts as its file's name.
@@ -355,9 +356,9 @@ void MeshService::loadHistory(Loaded& loaded, const std::vector<mesh::ChannelSpe
             r.message = std::move(m);
             out.push_back(std::move(r));
         }
+        mesh::keepNewest(out, mesh::Conversations::kHistoryBytes, mesh::Conversations::kDirectBytes);
     }
-    std::stable_sort(out.begin(), out.end(),
-                     [](const Restored& a, const Restored& b) { return a.message.heardUtc < b.message.heardUtc; });
+    mesh::keepNewest(out, mesh::Conversations::kHistoryBytes, mesh::Conversations::kDirectBytes);  // oldest first
     loaded.messages = std::move(out);
 }
 
