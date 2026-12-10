@@ -581,6 +581,7 @@ static void loopPass() {
     }
     dialogs.autoUpdateStep(now);
     dialogs.pinStep();
+    dialogs.resetStep(now);
 
     if (now - lastLog > 10000) {
         lastLog = now;
@@ -616,7 +617,7 @@ static void loopPass() {
         redrawAfterUpdate = false;
         device.autoRedraw = false;
         int volumeShown = device.volumeShownUntil ? device.settings.getInt(Setting::Volume) : -1;
-        std::optional<Screen::Question> question = dialogs.question(now);  // the PIN, or the update's
+        std::optional<Screen::Question> question = dialogs.question(now);  // the PIN, the phone's reset, or the update's
         device.screen.render(*device.apps, status, toast, question ? &*question : nullptr, volumeShown);
         device.update->firstFrameDrawn();
     }
