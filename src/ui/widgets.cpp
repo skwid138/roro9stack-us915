@@ -1,5 +1,7 @@
 #include "widgets.h"
 
+#include <algorithm>
+
 #include "fonts.h"
 #include "icons.h"
 
@@ -79,11 +81,14 @@ void list(Canvas& c, const ListModel& model, Rect area, const std::function<std:
         bool selected = i == model.selected();
         if (selected) c.fillRect(area.x, y, area.w - 4, kLineHeight, kSelection);
         c.setTextColor(selected ? kOnAccent : kText);
-        c.drawString(label(i).c_str(), area.x + 4, y + 1);
+        std::string name = label(i);
+        c.drawString(name.c_str(), area.x + 4, y + 1);
         if (value) {
+            // What the label leaves, a space between: a longer value is shortened, never drawn over the label.
+            int room = area.w - 12 - c.textWidth(name.c_str()) - c.textWidth("  ");
             c.setTextColor(selected ? kOnAccent : kMuted);
             c.setTextDatum(top_right);
-            c.drawString(value(i).c_str(), area.x + area.w - 8, y + 1);
+            c.drawString(fitText(c, value(i), std::max(0, room)).c_str(), area.x + area.w - 8, y + 1);
             c.setTextDatum(top_left);
         }
     }

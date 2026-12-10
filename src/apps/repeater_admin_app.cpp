@@ -340,6 +340,14 @@ void openHelp(RepeaterAdminApp::Session& s, int row) {
     if (text.empty()) return;
     s.helpLines.clear();
     s.helpLines.push_back(text);  // wrapped when drawn
+    // The value read, whole: a row shows only what fits, or a count of lines.
+    const rpt::Command* c = s.menu->command(row);
+    std::vector<std::string> value = rpt::replyLines(s.menu->value(row));
+    if (c && !c->secret && s.menu->state(row) == State::Value && !value.empty()) {
+        s.helpLines.push_back("");
+        s.helpLines.push_back("Read:");
+        s.helpLines.insert(s.helpLines.end(), value.begin(), value.end());
+    }
     s.helpTop = 0;
     s.helpOpen = true;
 }
@@ -632,7 +640,7 @@ std::string rowValue(const RepeaterAdminMenu& m, int i) {
         case State::Value:
         case State::Unknown: break;
     }
-    return m.value(i);
+    return rpt::rowSummary(m.value(i));  // several lines (`neighbors`): counted, `i` shows them
 }
 
 std::string pageValue(const RepeaterAdminMenu& m) {
