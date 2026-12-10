@@ -68,6 +68,7 @@
 #include "services/lora_capture_service.h"
 #include "services/noise_test.h"
 #include "platform/memory_holders.h"
+#include "region_plan.h"
 #include "services/radio_service.h"
 #include "services/mesh_service.h"
 #include "services/companion_service.h"
@@ -221,6 +222,9 @@ void setup() {
     usb::begin(2 * FileReceiver::kChunk, 1024);
 
     device.settings.load();
+    // The Region the radio works in, from now until the next start: before the Radio Service is made, which
+    // tunes to the mesh's settings (region_plan.h). An unknown one can't be stored (Settings), so this holds.
+    lora::selectRegion(device.settings.getString(Setting::Region));
     audio::begin(device.settings.getInt(Setting::Volume));  // before any sound
     // Before anything uses libsodium: it has no random source of its own here. One that failed to start
     // would sign all the same, so it is a crash: the crash report says why, and three in a row bring
@@ -528,7 +532,7 @@ static void loopPass() {
     static StatusInfo lastStatus;
     static uint32_t lastLog = 0;
     uint32_t now = nowMs();
-    // Nothing transmits until the region is confirmed, and only EU868's mesh setting exists (M5).
+    // Nothing transmits until the region is confirmed and is the one the radio started in (M5, region_plan.h).
     if (device.radioService) device.radioService->allowTransmit(device.settings.canTransmit());
 
     commands.serialCommands();

@@ -3,16 +3,20 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "../memory_store.h"
+#include "choices.h"
 #include "event_bus.h"
+#include "region_plan.h"
 #include "settings.h"
 
 using namespace roro;
 
 
-void setUp() {}
-void tearDown() {}
+// The Region the radio works in is chosen at start-up: every test starts, and leaves, in the default one.
+void setUp() { roro::lora::selectRegion("EU868"); }
+void tearDown() { roro::lora::selectRegion("EU868"); }
 
 void test_defaults_when_store_is_empty() {
     MemoryStore store;
@@ -95,8 +99,37 @@ void test_only_known_regions_are_accepted() {
     EventBus bus;
     Settings s(store, bus);
     s.load();
-    TEST_ASSERT_FALSE(s.setString(Setting::Region, "US915"));
+    TEST_ASSERT_TRUE(s.setString(Setting::Region, "US915"));
+    TEST_ASSERT_EQUAL_STRING("US915", s.getString(Setting::Region).c_str());
     TEST_ASSERT_TRUE(s.setString(Setting::Region, "EU868"));
+    for (const char* bad : {"", "US", "us915", "AU915", "US915 ", "EU433"}) TEST_ASSERT_FALSE(s.setString(Setting::Region, bad));
+    TEST_ASSERT_EQUAL_STRING("EU868", s.getString(Setting::Region).c_str());
+}
+
+// Settings and the setup wizard offer the Regions the radio is made for, in its order, and no other.
+void test_the_regions_offered_are_the_radios() {
+    TEST_ASSERT_EQUAL_size_t(roro::lora::regionCount(), sizeof(kRegions) / sizeof(kRegions[0]));
+    for (size_t i = 0; i < roro::lora::regionCount(); ++i) {
+        TEST_ASSERT_EQUAL_STRING(roro::lora::regionAt(i).id, kRegions[i].value);
+        TEST_ASSERT_TRUE(std::string(kRegions[i].label).find(kRegions[i].value) == 0);  // the label starts with its id
+    }
+}
+
+// A stored Region survives a restart, and one the firmware doesn't know falls back to the default.
+void test_the_region_survives_a_restart() {
+    MemoryStore store;
+    EventBus bus;
+    {
+        Settings s(store, bus);
+        s.load();
+        TEST_ASSERT_TRUE(s.setString(Setting::Region, "US915"));
+    }
+    Settings again(store, bus);
+    again.load();
+    TEST_ASSERT_EQUAL_STRING("US915", again.getString(Setting::Region).c_str());
+    store.strings[Settings::key(Setting::Region)] = "XX999";
+    again.load();
+    TEST_ASSERT_EQUAL_STRING("EU868", again.getString(Setting::Region).c_str());
 }
 
 void test_type_mismatch_is_rejected() {
@@ -137,6 +170,151 @@ void test_transmit_requires_confirmed_region() {
     TEST_ASSERT_FALSE(s.canTransmit());
     s.setBool(Setting::RegionConfirmed, true);
     TEST_ASSERT_TRUE(s.canTransmit());
+}
+
+// The radio's Region is chosen at start-up: a Region chosen since transmits only after a restart, so nothing goes
+// out on the other Region's preset in the meantime.
+void test_a_region_chosen_since_start_up_transmits_only_after_a_restart() {
+    MemoryStore store;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_TRUE(s.confirmRegion("EU868"));
+    TEST_ASSERT_TRUE(s.regionActive());
+    TEST_ASSERT_TRUE(s.canTransmit());
+    TEST_ASSERT_TRUE(s.confirmRegion("US915"));
+    TEST_ASSERT_TRUE(s.regionConfirmed());
+    TEST_ASSERT_FALSE(s.regionActive());
+    TEST_ASSERT_FALSE(s.canTransmit());  // the radio still works in EU868
+    TEST_ASSERT_TRUE(roro::lora::selectRegion(s.getString(Setting::Region)));  // what start-up does
+    TEST_ASSERT_TRUE(s.regionActive());
+    TEST_ASSERT_TRUE(s.canTransmit());
+    TEST_ASSERT_TRUE(s.confirmRegion("EU868"));
+    TEST_ASSERT_TRUE(s.regionConfirmed());
+    TEST_ASSERT_FALSE(s.canTransmit());  // and back: not until the next start either
+    TEST_ASSERT_FALSE(s.confirmRegion("AU915"));
+    TEST_ASSERT_EQUAL_STRING("EU868", s.getString(Setting::Region).c_str());
+}
+
+// A Region set without being confirmed (an older firmware's store, a stray write) is not confirmed: EU868's
+// confirmation doesn't carry over to US915, nor US915's to EU868.
+void test_one_regions_confirmation_does_not_confirm_another() {
+    MemoryStore store;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_TRUE(s.confirmRegion("EU868"));
+    TEST_ASSERT_TRUE(roro::lora::selectRegion("US915"));
+    TEST_ASSERT_TRUE(s.setString(Setting::Region, "US915"));
+    TEST_ASSERT_TRUE(s.getBool(Setting::RegionConfirmed));  // EU868's, from before
+    TEST_ASSERT_FALSE(s.regionConfirmed());
+    TEST_ASSERT_FALSE(s.canTransmit());
+    TEST_ASSERT_TRUE(s.confirmRegion("US915"));
+    TEST_ASSERT_TRUE(s.canTransmit());
+    TEST_ASSERT_TRUE(roro::lora::selectRegion("EU868"));
+    TEST_ASSERT_TRUE(s.setString(Setting::Region, "EU868"));
+    TEST_ASSERT_FALSE(s.regionConfirmed());  // US915's confirmation isn't EU868's
+    TEST_ASSERT_FALSE(s.setString(Setting::RegionConfirmedId, "AU915"));
+    TEST_ASSERT_TRUE(roro::lora::selectRegion("US915"));
+    TEST_ASSERT_TRUE(s.setString(Setting::Region, "US915"));
+    TEST_ASSERT_TRUE(s.setString(Setting::RegionConfirmedId, "EU868"));  // a confirmation recorded for another Region
+    TEST_ASSERT_FALSE(s.regionConfirmed());
+    TEST_ASSERT_FALSE(s.canTransmit());
+}
+
+// What a firmware from before US915 makes of the store (a model of v0.38.0's Settings::load() and canTransmit(),
+// settings.cpp at 7f418b1): it knows only EU868, so its Region is EU868 whatever is stored, and it transmits when
+// region_ok holds 1. It never reads region_conf.
+static bool olderFirmwareTransmits(const MemoryStore& store) {
+    auto ok = store.ints.find("region_ok");
+    return ok != store.ints.end() && ok->second == 1;
+}
+
+// After a rollback or an older release, a device confirmed for US915 must not transmit on EU868's preset.
+void test_an_older_firmware_never_transmits_on_a_region_confirmed_here_for_us915() {
+    MemoryStore store;
+    EventBus bus;
+    Settings s(store, bus);
+    s.load();
+    TEST_ASSERT_TRUE(s.confirmRegion("EU868"));
+    TEST_ASSERT_TRUE(olderFirmwareTransmits(store));  // EU868 as before: an older firmware transmits as it did
+    TEST_ASSERT_TRUE(s.confirmRegion("US915"));
+    TEST_ASSERT_FALSE(olderFirmwareTransmits(store));
+    TEST_ASSERT_EQUAL_STRING("US915", store.strings["region"].c_str());
+    TEST_ASSERT_EQUAL_STRING("US915", store.strings["region_conf"].c_str());
+    TEST_ASSERT_EQUAL_INT32(0, store.ints["region_ok"]);
+    Settings again(store, bus);  // and this firmware, restarted, still has US915 confirmed
+    again.load();
+    TEST_ASSERT_TRUE(again.regionConfirmed());
+    TEST_ASSERT_TRUE(s.confirmRegion("EU868"));
+    TEST_ASSERT_TRUE(olderFirmwareTransmits(store));
+    TEST_ASSERT_EQUAL_STRING("", store.strings["region_conf"].c_str());
+}
+
+// Each NVS write is committed on its own (nvs_store.h): power lost after any of confirmRegion()'s writes leaves a
+// store in which neither firmware finds a confirmed Region the owner didn't confirm. Every prefix of the writes, for
+// every change between the Regions, from a fresh device and from each confirmed one.
+struct Write {
+    std::string key;
+    bool isInt;
+    int32_t i;
+    std::string str;
+};
+struct RecordingStore : MemoryStore {
+    std::vector<Write> writes;
+    void putInt(const char* key, int32_t v) override {
+        writes.push_back({key, true, v, ""});
+        MemoryStore::putInt(key, v);
+    }
+    void putString(const char* key, const std::string& v) override {
+        writes.push_back({key, false, 0, v});
+        MemoryStore::putString(key, v);
+    }
+};
+
+void test_confirming_a_region_is_safe_after_every_write() {
+    const char* const starts[] = {"", "EU868", "US915"};  // "": a fresh device, nothing confirmed
+    const char* const targets[] = {"EU868", "US915"};
+    for (const char* start : starts) {
+        for (const char* target : targets) {
+            RecordingStore store;
+            EventBus bus;
+            {
+                Settings s(store, bus);
+                s.load();
+                if (*start) TEST_ASSERT_TRUE(s.confirmRegion(start));
+            }
+            MemoryStore before = store;
+            store.writes.clear();
+            {
+                Settings s(store, bus);
+                s.load();
+                TEST_ASSERT_TRUE(s.confirmRegion(target));
+            }
+            for (size_t n = 0; n <= store.writes.size(); ++n) {
+                MemoryStore torn = before;
+                for (size_t k = 0; k < n; ++k) {
+                    const Write& w = store.writes[k];
+                    if (w.isInt) torn.ints[w.key] = w.i;
+                    else torn.strings[w.key] = w.str;
+                }
+                std::string where = std::string(start) + " -> " + target + ", writes kept: " + std::to_string(n);
+                Settings s(torn, bus);
+                s.load();
+                std::string region = s.getString(Setting::Region);
+                if (s.regionConfirmed())  // only the Region confirmed before, or the one being confirmed
+                    TEST_ASSERT_TRUE_MESSAGE(region == start || region == target, where.c_str());
+                // An older firmware transmits only when EU868 is confirmed before, or after the last write.
+                bool euBefore = std::string(start) == "EU868", euAfter = std::string(target) == "EU868";
+                if (olderFirmwareTransmits(torn))
+                    TEST_ASSERT_TRUE_MESSAGE((n == 0 && euBefore) || (n == store.writes.size() && euAfter), where.c_str());
+                if (n == store.writes.size()) {
+                    TEST_ASSERT_EQUAL_STRING_MESSAGE(target, region.c_str(), where.c_str());
+                    TEST_ASSERT_TRUE_MESSAGE(s.regionConfirmed(), where.c_str());
+                }
+            }
+        }
+    }
 }
 
 void test_storage_keys_fit_nvs_limit() {
@@ -343,7 +521,7 @@ void test_every_setting_keeps_its_storage_key() {
         "debug_token", "help_told", "vpn_config", "vpn_auto", "ssh_hosts", "ssh_known", "ssh_key",
         "ssh_public", "ssh_font", "launcher_list", "theme", "theme_light", "auto_install", "mesh_on",
         "mesh_channels", "mesh_sound", "mesh_send", "mesh_key", "mesh_pos", "ble_on", "mesh_rooms", "volume",
-        "mesh_path_hash",
+        "mesh_path_hash", "region_conf",
     };
     TEST_ASSERT_EQUAL(static_cast<int>(Setting::Count), static_cast<int>(sizeof(keys) / sizeof(keys[0])));
     TEST_ASSERT_EQUAL_STRING("dim_s", Settings::key(Setting::DimTimeoutS));
@@ -367,9 +545,15 @@ int main() {
     RUN_TEST(test_dim_timeout_must_stay_below_off_timeout);
     RUN_TEST(test_long_name_is_limited_to_39_bytes);
     RUN_TEST(test_only_known_regions_are_accepted);
+    RUN_TEST(test_the_regions_offered_are_the_radios);
+    RUN_TEST(test_the_region_survives_a_restart);
     RUN_TEST(test_type_mismatch_is_rejected);
     RUN_TEST(test_change_publishes_setting_changed_once);
     RUN_TEST(test_transmit_requires_confirmed_region);
+    RUN_TEST(test_a_region_chosen_since_start_up_transmits_only_after_a_restart);
+    RUN_TEST(test_one_regions_confirmation_does_not_confirm_another);
+    RUN_TEST(test_an_older_firmware_never_transmits_on_a_region_confirmed_here_for_us915);
+    RUN_TEST(test_confirming_a_region_is_safe_after_every_write);
     RUN_TEST(test_storage_keys_fit_nvs_limit);
     RUN_TEST(test_dns_and_ntp_defaults);
     RUN_TEST(test_dns_and_ntp_are_checked);

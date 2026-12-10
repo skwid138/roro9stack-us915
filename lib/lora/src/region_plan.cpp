@@ -14,10 +14,12 @@ constexpr RegionPlan kRegions[] = {
     // sub-band's, so the channel must stay in it, not only in 863-870 MHz.
     {"EU868", 869400000, 869650000,
      {meshcore::kEuNarrowHz, meshcore::kEuNarrowBwKHz, meshcore::kEuNarrowSf, meshcore::kEuNarrowCr, meshcore::kSyncWord,
-      meshcore::kPreambleLength}},
+      meshcore::kPreambleLength},
+     true},
     // The 902-928 MHz ISM band (47 CFR 15.247). There the 10% cap is our own limit, not the law's.
     {"US915", 902000000, 928000000,
-     {meshcore::kUsaHz, meshcore::kUsaBwKHz, meshcore::kUsaSf, meshcore::kUsaCr, meshcore::kSyncWord, meshcore::kPreambleLength}},
+     {meshcore::kUsaHz, meshcore::kUsaBwKHz, meshcore::kUsaSf, meshcore::kUsaCr, meshcore::kSyncWord, meshcore::kPreambleLength},
+     false},
 };
 constexpr size_t kRegionCount = sizeof kRegions / sizeof kRegions[0];
 

@@ -13,7 +13,7 @@ namespace roro {
 enum class Setting : uint8_t {
     SetupDone,        // bool: first-boot wizard completed
     LongName,         // string, 1..39 bytes
-    Region,           // string, a known Region ("EU868")
+    Region,           // string, a Region the radio is made for (lora::findRegion): "EU868", "US915"
     RegionConfirmed,  // bool: nothing transmits until true
     Timezone,         // string, POSIX TZ
     Brightness,       // int, 10..100 %
@@ -56,6 +56,7 @@ enum class Setting : uint8_t {
     MeshRooms,        // string: the rooms' and repeaters' passwords, one "16 hex digits<TAB>password" a line (mesh_passwords.h, Q341, Q463): never shown
     Volume,           // int: how loud every sound is, 0 (silent) to 10 (lib/sound/src/volume.h)
     MeshPathHash,     // int: upstream's path hash mode, 0-2: the floods the mesh starts ask for (n + 1)-byte hashes (M7, Q490)
+    RegionConfirmedId,  // string: the Region confirmed, when it isn't EU868 (whose confirmation stays RegionConfirmed); else empty
     Count
 };
 
@@ -78,9 +79,20 @@ class Settings {
     // Several strings together: each checked first, then all set, or none (DNS's and NTP's two servers).
     bool setStrings(std::initializer_list<std::pair<Setting, std::string>> values);
 
-    // May the radio transmit at all: the Region is confirmed, and it's one the radio's settings are made for
-    // (kKnownRegions). The one rule: the radio's gate and the mesh's Sending both ask it (re-check item 11).
+    // May the radio transmit at all: the Region is confirmed, and it's the one the radio works in, chosen at
+    // start-up (lora::activeRegion()). The one rule: the radio's gate and the mesh's Sending both ask it (re-check
+    // item 11).
     bool canTransmit() const;
+    // Whether the Region kept here is the one the radio works in; false after another is chosen, until a restart.
+    bool regionActive() const;
+
+    // Whether the Region kept here is confirmed. EU868's confirmation is RegionConfirmed (region_ok), as it always
+    // was; any other Region's is RegionConfirmedId, and region_ok is then false. A firmware from before that Region
+    // (a rollback, an older release) reads an unknown Region as EU868, unconfirmed, and transmits nothing.
+    bool regionConfirmed() const;
+    // Chooses the Region and confirms it (the setup wizard, Settings). Each write leaves the store safe if it is the
+    // last: region_ok goes false first, and true again only last, and only for EU868. False for an unknown Region.
+    bool confirmRegion(const std::string& id);
 
     static const char* key(Setting s);
     static int32_t maxLength(Setting s);  // a string setting's, in bytes

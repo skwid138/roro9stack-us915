@@ -16,6 +16,9 @@ struct RegionPlan {
     uint32_t bandLowHz;      // the band the mesh's channel must lie in, whole: its centre +/- half its bandwidth
     uint32_t bandHighHz;
     RadioSettings mesh;      // MeshCore's preset there: what the Mesh Service listens and sends on
+    // Known to every firmware, also those from before this table (EU868 alone): its confirmation is Settings'
+    // RegionConfirmed (region_ok), which they read. Any other Region's is kept where they never look (Settings).
+    bool legacy;
 };
 
 size_t regionCount();

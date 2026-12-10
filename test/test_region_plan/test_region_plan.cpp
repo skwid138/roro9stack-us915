@@ -89,6 +89,12 @@ void test_in_band_refuses_a_channel_over_either_edge() {
     TEST_ASSERT_FALSE(inBand(eu, wide));
 }
 
+// Only EU868 is known to firmware from before this table: its confirmation alone may stay where they read it.
+void test_only_eu868_is_legacy() {
+    for (size_t i = 0; i < regionCount(); ++i)
+        TEST_ASSERT_EQUAL(std::strcmp(regionAt(i).id, "EU868") == 0, regionAt(i).legacy);
+}
+
 void test_find_takes_only_exact_ids() {
     TEST_ASSERT_NULL(findRegion(""));
     TEST_ASSERT_NULL(findRegion("US"));
@@ -159,6 +165,7 @@ int main() {
     RUN_TEST(test_us915_is_meshcores_usa_preset);
     RUN_TEST(test_every_regions_mesh_channel_is_inside_its_band);
     RUN_TEST(test_in_band_refuses_a_channel_over_either_edge);
+    RUN_TEST(test_only_eu868_is_legacy);
     RUN_TEST(test_find_takes_only_exact_ids);
     RUN_TEST(test_selecting_us915_moves_the_mesh_and_the_scanners_meshcore_preset);
     RUN_TEST(test_the_other_regions_preset_is_not_on_the_mesh);

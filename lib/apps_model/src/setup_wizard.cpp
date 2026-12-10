@@ -66,9 +66,8 @@ void SetupWizard::back() {
 
 void SetupWizard::save() {
     settings_.setString(Setting::LongName, longName_);
-    settings_.setString(Setting::Region, kRegions[region_].value);
+    settings_.confirmRegion(kRegions[region_].value);
     settings_.setString(Setting::Timezone, kTimezones[timezone_].value);
-    settings_.setBool(Setting::RegionConfirmed, true);
     settings_.setBool(Setting::SetupDone, true);
 }
 

@@ -213,13 +213,15 @@ int SettingsMenu::currentChoice(int i) const {
 std::string SettingsMenu::choose(int i, int c) {
     switch (row(i)) {
         case Row::Region:
-            settings_.setString(Setting::Region, kRegions[c].value);
-            settings_.setBool(Setting::RegionConfirmed, true);
+            settings_.confirmRegion(kRegions[c].value);
             return "";
         case Row::Timezone: settings_.setString(Setting::Timezone, kTimezones[c].value); return "";
         case Row::Theme: settings_.setInt(Setting::Theme, c); return "";
         case Row::Mesh:
-            if (c == 2 && !settings_.canTransmit()) return "Confirm the Region first: nothing transmits before";
+            if (c == 2 && !settings_.canTransmit())
+                return settings_.regionConfirmed() && !settings_.regionActive()
+                           ? "Restart to use the new Region: nothing transmits before"
+                           : "Confirm the Region first: nothing transmits before";
             settings_.setBool(Setting::MeshEnabled, c > 0);
             settings_.setBool(Setting::MeshSend, c == 2);
             return "";

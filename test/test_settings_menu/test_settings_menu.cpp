@@ -2,6 +2,7 @@
 
 #include "../memory_store.h"
 #include "event_bus.h"
+#include "region_plan.h"
 #include "settings_menu.h"
 
 using namespace roro;
@@ -19,8 +20,8 @@ struct Fixture {
     }
 };
 
-void setUp() {}
-void tearDown() {}
+void setUp() { roro::lora::selectRegion("EU868"); }
+void tearDown() { roro::lora::selectRegion("EU868"); }
 
 void test_every_row_has_a_label() {
     Fixture f;
@@ -285,6 +286,26 @@ void test_mesh_rows() {  // M4 Q290, Q301; M5 Q316, Q307, Q317
     TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshSound));
 }
 
+// The Region row offers EU868 then US915. One chosen since start-up is kept and confirmed, but the radio takes it at
+// the next start: until then Sending is refused, and says why.
+void test_region_row_and_a_region_chosen_since_start_up() {
+    Fixture f;
+    int region = f.row(SettingsMenu::Row::Region);
+    TEST_ASSERT_EQUAL_size_t(2, f.menu.choices(region).size());
+    TEST_ASSERT_TRUE(f.menu.choices(region)[0].find("EU868") == 0);
+    TEST_ASSERT_TRUE(f.menu.choices(region)[1].find("US915") == 0);
+    TEST_ASSERT_EQUAL_STRING("", f.menu.choose(region, 1).c_str());
+    TEST_ASSERT_EQUAL_STRING("US915", f.settings.getString(Setting::Region).c_str());
+    TEST_ASSERT_TRUE(f.settings.regionConfirmed());
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::RegionConfirmed));
+    int mesh = f.row(SettingsMenu::Row::Mesh);
+    TEST_ASSERT_EQUAL_STRING("Restart to use the new Region: nothing transmits before", f.menu.choose(mesh, 2).c_str());
+    TEST_ASSERT_FALSE(f.settings.getBool(Setting::MeshSend));
+    roro::lora::selectRegion(f.settings.getString(Setting::Region));  // what the next start does
+    TEST_ASSERT_EQUAL_STRING("", f.menu.choose(mesh, 2).c_str());
+    TEST_ASSERT_TRUE(f.settings.getBool(Setting::MeshSend));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_every_row_has_a_label);
@@ -306,6 +327,7 @@ int main() {
     RUN_TEST(test_installing_updates_by_itself_is_off_by_default);
     RUN_TEST(test_gnss_and_coordinate_rows_toggle);
     RUN_TEST(test_mesh_rows);
+    RUN_TEST(test_region_row_and_a_region_chosen_since_start_up);
     RUN_TEST(test_volume_steps_and_says_muted);
     RUN_TEST(test_the_debug_console_is_a_page_that_says_off);
     return UNITY_END();

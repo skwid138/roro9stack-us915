@@ -16,9 +16,10 @@ inline const Choice kTimezones[] = {
     {"UTC", "UTC0"},
 };
 
-// Regions the radio may be used in (see Region in CONTEXT.md).
+// Regions the radio may be used in (see Region in CONTEXT.md), in lora::regionAt()'s order (test_settings checks).
 inline const Choice kRegions[] = {
     {"EU868 (Europe, 869.5 MHz)", "EU868"},
+    {"US915 (USA, 910.5 MHz)", "US915"},
 };
 
 }  // namespace roro

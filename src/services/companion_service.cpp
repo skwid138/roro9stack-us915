@@ -733,13 +733,13 @@ Err CompanionService::importContact(const uint8_t* raw, size_t len) {
     return Err::IllegalArg;
 }
 
-// Q482, under Settings' rules. Settings have no radio row: the mesh keeps MeshCore's EU/UK Narrow preset, a constant
-// its airtime cap is reckoned on (M4, Q292), and +22 dBm, fixed (M5, Q315). So what they allow is what the device
+// Q482, under Settings' rules. Settings have no radio row: the mesh keeps MeshCore's preset for the Region (EU/UK
+// Narrow in EU868, M4 Q292; region_plan.h), and +22 dBm, fixed (M5, Q315). So what they allow is what the device
 // uses already: that is taken (nothing changes), anything else refused.
 Err CompanionService::setRadio(uint32_t freqKhz, uint32_t bwHz, uint8_t sf, uint8_t cr) {
     lora::RadioSettings m = lora::meshSettings();
     if (freqKhz == m.frequencyHz / 1000 && bwHz == lora::bandwidthHz(m.bwKHz) && sf == m.sf && cr == m.cr) return Err::None;
-    console.printf("bluetooth: the app's radio (%lu kHz, %lu Hz, SF%u, CR%u) refused: the mesh keeps MeshCore's EU/UK preset\n",
+    console.printf("bluetooth: the app's radio (%lu kHz, %lu Hz, SF%u, CR%u) refused: the mesh keeps MeshCore's preset for the Region\n",
                    (unsigned long)freqKhz, (unsigned long)bwHz, (unsigned)sf, (unsigned)cr);
     return Err::IllegalArg;
 }

@@ -793,7 +793,10 @@ void ConsoleCommands::runCommand(std::string line, bool fromSerial) {
         case Cmd::MeshRx: d_.meshService->setEcho(on); break;
         case Cmd::MeshOnOff: d_.settings.setBool(Setting::MeshEnabled, on); break;
         case Cmd::MeshSendMode:  // Settings > Mesh: Sending, or back to Listening (Q316)
-            if (on && !d_.settings.canTransmit()) console.println("mesh: confirm the Region in Settings first: nothing transmits before");
+            if (on && !d_.settings.canTransmit())
+                console.println(d_.settings.regionConfirmed() && !d_.settings.regionActive()
+                                    ? "mesh: restart to use the new Region: nothing transmits before"
+                                    : "mesh: confirm the Region in Settings first: nothing transmits before");
             else {
                 if (on) d_.settings.setBool(Setting::MeshEnabled, true);
                 d_.settings.setBool(Setting::MeshSend, on);

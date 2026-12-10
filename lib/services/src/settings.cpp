@@ -2,6 +2,7 @@
 
 #include "debug_auth.h"
 #include "ipv4.h"
+#include "region_plan.h"
 #include "wg_config.h"
 
 namespace roro {
@@ -68,6 +69,7 @@ constexpr Definition kDefinitions[] = {
     {Setting::MeshRooms, "mesh_rooms", Kind::String, 0, "", 0, 400},  // 12 rooms and repeaters (Q341, Q463); checked by mesh_passwords.h
     {Setting::Volume, "volume", Kind::Int, 8, nullptr, 0, 10},  // 8: a beep as loud as before there was a Volume (volume.h)
     {Setting::MeshPathHash, "mesh_path_hash", Kind::Int, 0, nullptr, 0, 2},  // 1-byte hashes, upstream's default; set from the phone's app (Q490)
+    {Setting::RegionConfirmedId, "region_conf", Kind::String, 0, "", 0, 8},  // empty: no Region but EU868 confirmed
 };
 static_assert(sizeof(kDefinitions) / sizeof(kDefinitions[0]) == static_cast<size_t>(Setting::Count),
               "every Setting needs a definition");
@@ -77,8 +79,6 @@ constexpr bool inEnumOrder() {
     return true;
 }
 static_assert(inEnumOrder(), "kDefinitions must be in the Setting enum's order: a row is out of place");
-
-const char* const kKnownRegions[] = {"EU868"};
 
 const Definition& def(Setting s) { return kDefinitions[static_cast<size_t>(s)]; }
 
@@ -133,22 +133,32 @@ bool Settings::validInt(Setting s, int32_t value) const {
     return true;
 }
 
-bool Settings::canTransmit() const {
-    if (!getBool(Setting::RegionConfirmed)) return false;
-    for (auto region : kKnownRegions)
-        if (getString(Setting::Region) == region) return true;
-    return false;
+bool Settings::canTransmit() const { return regionConfirmed() && regionActive(); }
+
+bool Settings::regionConfirmed() const {
+    const lora::RegionPlan* r = lora::findRegion(getString(Setting::Region));
+    if (!r) return false;
+    return r->legacy ? getBool(Setting::RegionConfirmed) : getString(Setting::RegionConfirmedId) == r->id;
 }
+
+bool Settings::confirmRegion(const std::string& id) {
+    const lora::RegionPlan* r = lora::findRegion(id);
+    if (!r) return false;
+    setBool(Setting::RegionConfirmed, false);
+    setString(Setting::RegionConfirmedId, r->legacy ? "" : r->id);
+    setString(Setting::Region, r->id);
+    if (r->legacy) setBool(Setting::RegionConfirmed, true);
+    return true;
+}
+
+bool Settings::regionActive() const { return getString(Setting::Region) == lora::activeRegion().id; }
 
 bool Settings::validString(Setting s, const std::string& value) const {
     const auto& d = def(s);
     if (d.kind != Kind::String) return false;
     if (value.size() < static_cast<size_t>(d.min) || value.size() > static_cast<size_t>(d.max)) return false;
-    if (s == Setting::Region) {
-        for (auto region : kKnownRegions)
-            if (value == region) return true;
-        return false;
-    }
+    if (s == Setting::Region) return lora::findRegion(value) != nullptr;
+    if (s == Setting::RegionConfirmedId) return value.empty() || lora::findRegion(value) != nullptr;
     uint32_t address;
     if (s == Setting::Dns1) return net::parseIpv4(value, address);
     if (s == Setting::Dns2) return value.empty() || net::parseIpv4(value, address);
