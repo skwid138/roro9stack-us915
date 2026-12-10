@@ -22,6 +22,25 @@ constexpr uint8_t kReqTelemetry = 0x03;  // upstream's REQ_TYPE_GET_TELEMETRY_DA
 constexpr uint8_t kRoleMask = 0x03, kRoleAdmin = 0x03;  // upstream's PERM_ACL_ROLE_MASK, PERM_ACL_ADMIN (ClientACL.h)
 constexpr size_t kMaxChannelDataHeard = 167;  // what upstream's companion hands its app (MAX_CHANNEL_DATA_LENGTH)
 
+// Where the payload of an advert's raw bytes starts (Q481), or 0 when they aren't an advert that parses: the
+// header (version 1), its transport codes when its route has them, the path, then a payload with the key, the
+// timestamp and the signature at least, and no more than a packet's. Upstream's Packet::readFrom checks less,
+// and would read past bytes this short.
+size_t advertPayload(const uint8_t* raw, size_t len) {
+    if (!raw || len < 2 || len > MAX_TRANS_UNIT) return 0;
+    uint8_t header = raw[0];
+    if (((header >> PH_TYPE_SHIFT) & PH_TYPE_MASK) != PAYLOAD_TYPE_ADVERT) return 0;
+    if (((header >> PH_VER_SHIFT) & PH_VER_MASK) > PAYLOAD_VER_1) return 0;
+    uint8_t route = header & PH_ROUTE_MASK;
+    size_t i = 1 + (route == ROUTE_TYPE_TRANSPORT_FLOOD || route == ROUTE_TYPE_TRANSPORT_DIRECT ? 4 : 0);
+    if (i >= len) return 0;
+    uint8_t pathLen = raw[i++];
+    if (!::mesh::Packet::isValidPathLen(pathLen)) return 0;
+    i += static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
+    if (i + PUB_KEY_SIZE + 4 + SIGNATURE_SIZE > len || len - i > MAX_PACKET_PAYLOAD) return 0;
+    return i;
+}
+
 // `len` bytes of `text` at most, not cutting a UTF-8 character.
 size_t utf8Prefix(const std::string& text, size_t len) {
     if (text.size() <= len) return text.size();
@@ -85,9 +104,21 @@ void MeshNode::setChannels(const std::vector<ChannelSpec>& channels) {
 bool MeshNode::advertise(bool flood, const std::string& name, bool hasPosition, double lat, double lon) {
     ::mesh::Packet* pkt = hasPosition ? createSelfAdvert(name.c_str(), lat, lon) : createSelfAdvert(name.c_str());
     if (!pkt) return false;
-    if (flood) sendFlood(pkt);
+    if (flood) floodOwn(pkt);
     else sendZeroHop(pkt);
     return true;
+}
+
+void MeshNode::floodOwn(::mesh::Packet* pkt, uint32_t delayMillis) {
+    sendFlood(pkt, delayMillis, static_cast<uint8_t>(pathHashMode_ + 1));
+}
+
+void MeshNode::sendFloodScoped(const ContactInfo&, ::mesh::Packet* pkt, uint32_t delayMillis) {
+    floodOwn(pkt, delayMillis);
+}
+
+void MeshNode::sendFloodScoped(const ::mesh::GroupChannel&, ::mesh::Packet* pkt, uint32_t delayMillis) {
+    floodOwn(pkt, delayMillis);
 }
 
 bool MeshNode::receive(const uint8_t* data, size_t len, float rssi, float snr) {
@@ -102,6 +133,7 @@ void MeshNode::loop() {
     // Upstream reads one packet a pass; each pass also runs its timers.
     do {
         BaseChatMesh::loop();
+        importPending_ = false;  // looped back at the end of the first pass, if it was taken
     } while (radio.pending());
     pumpDirect();
 }
@@ -127,7 +159,7 @@ uint32_t MeshNode::sendChannel(uint8_t channel, const std::string& name, const s
     pkt->calculatePacketHash(post.hash);
     posts_.push_back(post);
     if (posts_.size() > 8) posts_.pop_front();
-    sendFlood(pkt);
+    floodOwn(pkt);
     listener_.onSendUpdate({post.id, SendState::Sent, 0});
     return post.id;
 }
@@ -510,6 +542,114 @@ void MeshNode::onControlDataRecv(::mesh::Packet* pkt) {
     listener_.onControlData(pkt->getSNR(), static_cast<int16_t>(radio.getLastRSSI()), pkt->payload, pkt->payload_len);
 }
 
+// Upstream calls it for a direct RAW_CUSTOM not seen before (Mesh::onRecvPacket): one still on its way along a
+// path is passed on or dropped before, so this one is for this device.
+void MeshNode::onRawDataRecv(::mesh::Packet* pkt) {
+    listener_.onRawData(pkt->getSNR(), static_cast<int16_t>(radio.getLastRSSI()), pkt->payload, pkt->payload_len);
+}
+
+// As upstream's companion exports itself (CMD_EXPORT_CONTACT without a key): its route set to flood, the way an
+// advert goes, the path empty, then written and the packet given back unsent.
+bool MeshNode::exportSelf(const std::string& name, bool hasPosition, double lat, double lon, std::vector<uint8_t>& raw,
+                          std::string* why) {
+    ::mesh::Packet* pkt = hasPosition ? createSelfAdvert(name.c_str(), lat, lon) : createSelfAdvert(name.c_str());
+    if (!pkt) {
+        if (why) *why = "no packet free: try again";
+        return false;
+    }
+    pkt->header = static_cast<uint8_t>((pkt->header & ~PH_ROUTE_MASK) | ROUTE_TYPE_FLOOD);
+    pkt->path_len = 0;
+    raw.resize(MAX_TRANS_UNIT);
+    raw.resize(pkt->writeTo(raw.data()));
+    releasePacket(pkt);
+    return true;
+}
+
+bool MeshNode::shareAdvert(const uint8_t* raw, size_t len, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    if (!advertPayload(raw, len)) return fail("not an advert");
+    ::mesh::Packet* pkt = obtainNewPacket();
+    if (!pkt) return fail("no packet free: try again");
+    if (!tryParsePacket(pkt, raw, static_cast<int>(len))) {
+        releasePacket(pkt);
+        return fail("not an advert");
+    }
+    uint16_t codes[2] = {0, 0};  // "send this nowhere": repeaters don't pass it on
+    sendZeroHop(pkt, codes);
+    return true;
+}
+
+// Upstream's importContact, given a copy of the advert already set to flood, without the transport codes of a
+// transport route: upstream parses it first, then ORs the flood bit into its route, which makes a direct one a
+// transport direct one, routed as such.
+bool MeshNode::importAdvert(const uint8_t* raw, size_t len, std::string* why) {
+    size_t at = advertPayload(raw, len);
+    if (!at) {
+        if (why) *why = "not an advert";
+        return false;
+    }
+    uint8_t flood[MAX_TRANS_UNIT];
+    uint8_t route = raw[0] & PH_ROUTE_MASK;
+    bool codes = route == ROUTE_TYPE_TRANSPORT_FLOOD || route == ROUTE_TYPE_TRANSPORT_DIRECT;
+    flood[0] = static_cast<uint8_t>((raw[0] & ~PH_ROUTE_MASK) | ROUTE_TYPE_FLOOD);
+    size_t from = codes ? 5 : 1;
+    std::memcpy(flood + 1, raw + from, len - from);
+    size_t n = len - from + 1;
+    if (!importContact(flood, static_cast<uint8_t>(n))) {
+        if (why) *why = "no packet free: try again";
+        return false;
+    }
+    std::memcpy(importKey_, raw + at, sizeof importKey_);
+    std::memcpy(&importTimestamp_, raw + at + PUB_KEY_SIZE, 4);
+    importPending_ = true;
+    return true;
+}
+
+bool MeshNode::sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    if (pathLen == OUT_PATH_UNKNOWN) return fail("raw data goes direct: a flood isn't supported");
+    if (!::mesh::Packet::isValidPathLen(pathLen)) return fail("not a path");
+    size_t bytes = static_cast<size_t>(pathLen & 63) * ((pathLen >> 6) + 1);
+    if (bytes && !path) return fail("not a path");
+    if (len < 4 || !payload) return fail("too short: 4 bytes at least");
+    if (len > MAX_PACKET_PAYLOAD) return fail("too long: 184 bytes at most");
+    ::mesh::Packet* pkt = createRawData(payload, len);
+    if (!pkt) return fail("no packet free: try again");
+    uint8_t route[MAX_PATH_SIZE] = {};
+    if (bytes) std::memcpy(route, path, bytes);
+    ::mesh::Mesh::sendDirect(pkt, route, pathLen);
+    return true;
+}
+
+// As upstream's companion: no seen-table mark, no path built, no scope. Its priority is the one upstream gives
+// a flood of its own (1); the app's own priority byte isn't asked for.
+bool MeshNode::sendRawPacket(const uint8_t* raw, size_t len, std::string* why) {
+    auto fail = [&](const char* w) {
+        if (why) *why = w;
+        return false;
+    };
+    // Dispatcher::tryParsePacket reads the header, the transport codes and the path's length unchecked.
+    if (!raw || len < 2) return fail("too short to be a packet");
+    if (len > MAX_TRANS_UNIT) return fail("too long: 255 bytes at most");
+    uint8_t route = raw[0] & PH_ROUTE_MASK;
+    if ((route == ROUTE_TYPE_TRANSPORT_FLOOD || route == ROUTE_TYPE_TRANSPORT_DIRECT) && len < 6)
+        return fail("too short to be a packet");
+    ::mesh::Packet* pkt = obtainNewPacket();
+    if (!pkt) return fail("no packet free: try again");
+    if (!tryParsePacket(pkt, raw, static_cast<int>(len))) {
+        releasePacket(pkt);
+        return fail("not a packet that parses");
+    }
+    sendPacket(pkt, 1);
+    return true;
+}
+
 // Upstream's hook, before the packet is parsed (Dispatcher::checkRecv): the bytes as the radio gave them.
 void MeshNode::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
     if (rawLog_ && len > 0) listener_.onRawPacket(snr, rssi, raw, static_cast<size_t>(len));
@@ -544,7 +684,19 @@ void MeshNode::onAdvertRecv(::mesh::Packet* packet, const ::mesh::Identity& id, 
     }
     advertIsNew_ = known == nullptr;
     advertHops_ = packet->getPathHashCount();
+    advertImported_ = importPending_ && timestamp == importTimestamp_ &&
+                      std::memcmp(id.pub_key, importKey_, sizeof importKey_) == 0;
+    if (advertImported_) importPending_ = false;
+    advertRaw_ = nullptr;
     BaseChatMesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len);
+    advertRaw_ = nullptr;  // upstream's buffer: it holds something else next
+    advertImported_ = false;
+}
+
+bool MeshNode::putBlobByKey(const uint8_t[], int, const uint8_t src[], int len) {
+    advertRaw_ = len > 0 ? src : nullptr;
+    advertRawLen_ = static_cast<uint8_t>(len);
+    return true;
 }
 
 MeshNode::Heard* MeshNode::heardOf(const uint8_t* key) {
@@ -588,8 +740,9 @@ void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t path_len,
         std::memcpy(h->key, contact.id.pub_key, sizeof h->key);
     }
     h->heardUtc = host_.utc();
-    h->rssi = static_cast<int16_t>(radio.getLastRSSI());
-    h->snr = radio.getLastSNR();
+    // An imported advert wasn't heard: the last packet's signal isn't its (Q481).
+    h->rssi = advertImported_ ? 0 : static_cast<int16_t>(radio.getLastRSSI());
+    h->snr = advertImported_ ? 0 : radio.getLastSNR();
     h->hops = advertHops_;
     if (path && ::mesh::Packet::isValidPathLen(path_len)) {  // as upstream's table of advert paths
         size_t bytes = static_cast<size_t>(path_len & 63) * ((path_len >> 6) + 1);
@@ -606,7 +759,7 @@ void MeshNode::onDiscoveredContact(ContactInfo& contact, bool, uint8_t path_len,
                 --keptSinceCount_;
                 break;
             }
-    listener_.onNode(recordOf(contact), advertIsNew_);
+    listener_.onAdvert(recordOf(contact), advertIsNew_, advertRaw_, advertRaw_ ? advertRawLen_ : 0);
 }
 
 void MeshNode::onChannelMessageRecv(const ::mesh::GroupChannel& channel, ::mesh::Packet* pkt, uint32_t timestamp,

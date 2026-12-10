@@ -82,8 +82,34 @@ void SystemDialogs::pinStep() {
     }
 }
 
+// A factory reset the phone asked for (M7, Q487): over everything, Cancel first, for as long as the Companion
+// Service waits (30 s); only Erase erases. The answer goes back to it, and its timeout closes the question.
+void SystemDialogs::resetStep(uint32_t now) {
+    CompanionService* c = d_.companionService;
+    if (auto answer = resetQuestion_.answer()) {
+        if (c) c->answerReset(answer->confirmed());
+        d_.autoRedraw = true;
+    }
+    bool asked = c && c->resetAsked();
+    if (asked && !resetQuestion_.open()) {
+        resetQuestion_.ask(Asked::It, {"Cancel", "Erase"});
+        d_.power->onNotification(now, now + CompanionService::kResetAskMs);  // a screen that is off lights up for it
+        d_.autoRedraw = true;
+    }
+    if (!asked && resetQuestion_.open()) {
+        resetQuestion_.close();
+        d_.autoRedraw = true;
+    }
+    int seconds = asked ? static_cast<int>(c->resetSecondsLeft(now)) : -1;
+    if (seconds != resetShownSeconds_) {
+        resetShownSeconds_ = seconds;
+        d_.autoRedraw = true;
+    }
+}
+
 bool SystemDialogs::onKey(const KeyEvent& e) {
     if (pinQuestion_.onKey(e)) return true;
+    if (resetQuestion_.onKey(e)) return true;
     return autoQuestion_.onKey(e);  // the question takes every key until it is answered
 }
 
@@ -93,6 +119,10 @@ std::optional<Screen::Question> SystemDialogs::question(uint32_t now) const {
         snprintf(pin, sizeof pin, "%03u %03u", (unsigned)(pinShown_ / 1000 % 1000), (unsigned)(pinShown_ % 1000));
         return Screen::Question{"Pair with the phone", "Type this PIN on the phone:", &pinQuestion_.dialog(), pin};
     }
+    if (resetQuestion_.open() && d_.companionService)  // three lines of 32 characters: what goes, and what stays
+        return Screen::Question{"Factory reset? Cancel in " + std::to_string(d_.companionService->resetSecondsLeft(now)) + " s",
+                                "Asked by the phone: erase the mesh key, channels, passwords, nodes and messages. Wi-Fi stays.",
+                                &resetQuestion_.dialog()};
     if (autoQuestion_.open())
         return Screen::Question{"Update to " + autoUpdate_.tag() + "?",
                                 "It installs in " + std::to_string(autoUpdate_.secondsLeft(now)) + " s unless you cancel, and the device restarts.", &autoQuestion_.dialog()};

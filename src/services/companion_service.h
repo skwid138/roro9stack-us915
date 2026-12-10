@@ -4,6 +4,7 @@
 #include "platform/out.h"
 
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,6 +52,13 @@ class CompanionService : public Service, private companion::Device, private comp
     std::string advertisedName() const;
     const std::string& startError() const { return startError_; }
     void printStatus(Out& out) const;
+
+    // A factory reset the phone asked for (Q487), asked on the device's own screen (SystemDialogs) while open:
+    // Erase, or Cancel, which is also what no answer within kResetAskMs means.
+    static constexpr uint32_t kResetAskMs = 30000;
+    bool resetAsked() const { return resetAskedMs_ != 0; }
+    uint32_t resetSecondsLeft(uint32_t nowMs) const;
+    void answerReset(bool erase);
 
     static constexpr uint32_t kStartFloor = memory::floorFor(memory::cost::kBluetooth);  // 60 KB: it holds 50 running (ADR 0012)
 
@@ -104,6 +112,23 @@ class CompanionService : public Service, private companion::Device, private comp
     companion::Err tracePath(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* hashes, size_t len,
                              companion::Sending& out) override;
     companion::Err discoverPath(const meshcore::PublicKey& key, companion::Sending& out) override;
+    // M7 step 3 (Q481-Q490)
+    companion::Err exportContact(const meshcore::PublicKey* key) override;
+    companion::Err shareContact(const meshcore::PublicKey& key) override;
+    companion::Err importContact(const uint8_t* raw, size_t len) override;
+    companion::Err setRadio(uint32_t freqKhz, uint32_t bwHz, uint8_t sf, uint8_t cr) override;
+    companion::Err setTxPower(int8_t dbm) override;
+    void tuning(uint32_t& rxDelayX1000, uint32_t& airtimeFactorX1000) override;
+    companion::Err setPosition(int32_t lat, int32_t lon) override;
+    companion::Err reboot() override;
+    companion::Err factoryReset() override;
+    companion::Err sign(const uint8_t* data, size_t len, uint8_t signature[64]) override;
+    std::string customVars() override;
+    companion::Err setCustomVar(const std::string& name, const std::string& value) override;
+    companion::Err sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len) override;
+    companion::Err sendRawPacket(const uint8_t* raw, size_t len) override;
+    companion::Err setPathHashMode(uint8_t mode) override;
+    uint8_t pathHashMode() override { return pathHashMode_; }
     // companion::Sink
     void send(const uint8_t* frame, size_t len) override;
     // MeshObserver
@@ -121,8 +146,14 @@ class CompanionService : public Service, private companion::Device, private comp
     void meshTrace(const mesh::TraceResult& trace) override;
     void meshPathDiscovered(const mesh::DiscoveredPath& path) override;
     void meshRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) override;
+    void meshRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override;
 
     uint32_t sendTimeoutMs(bool flood, uint8_t hops) const;
+    // A node's last advert, read from the card for an export or a share (Q481): handed to `use` on the main loop,
+    // unless the app went away meanwhile (its answer then reaches nobody).
+    void readAdvert(const meshcore::PublicKey& key, std::function<void(std::vector<uint8_t>&)> use);
+    void resetStep(uint32_t nowMs);
+    bool eraseMesh();
     void logLink();
     // What the app asked and the device refused, on the console: `refusedBefore` the count before answering,
     // `len` the frame's length when one frame was answered (0: commands held for the node list).
@@ -167,6 +198,13 @@ class CompanionService : public Service, private companion::Device, private comp
     // `reboot` from the phone (Q431): asked, and when to restart, once its reply has gone out.
     bool rebootAsked_ = false;
     uint32_t rebootAtMs_ = 0;
+    // M7 step 3. Each connection's number: a card read answered after the app went away is dropped (Q481).
+    uint32_t connection_ = 0;
+    // The factory reset (Q487): when it was asked (0: not open), and once Erase was chosen, when to erase and
+    // restart (its `00` out first), and until when a busy card may be tried again.
+    uint32_t resetAskedMs_ = 0;
+    uint32_t eraseAtMs_ = 0, eraseGiveUpMs_ = 0;
+    uint8_t pathHashMode_ = 0;  // as set from the app this start (Q490): DEVICE_INFO says it
 };
 
 }  // namespace roro

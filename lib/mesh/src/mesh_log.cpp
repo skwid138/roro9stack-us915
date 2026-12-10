@@ -56,6 +56,21 @@ bool decimal(const std::string& s, float& out) {
     return *end == 0;
 }
 
+int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// An advert's field (Q481): bytes as hex, one at least, kMaxAdvertBytes at most.
+bool advertHex(const std::string& s) {
+    if (s.empty() || s.size() % 2 != 0 || s.size() > 2 * kMaxAdvertBytes) return false;
+    for (char c : s)
+        if (hexDigit(c) < 0) return false;
+    return true;
+}
+
 }  // namespace
 
 std::string NodeRecord::keyHex() const { return key.hex(); }
@@ -72,7 +87,7 @@ const char* nodeTypeName(uint8_t type) {
     }
 }
 
-// heardUtc  key  advertTimestamp  type  lat  lon  L|-[F]  rssi  snr  hops  since  name
+// heardUtc  key  advertTimestamp  type  lat  lon  L|-[F]  rssi  snr  hops  since  [advert]  name
 namespace {
 
 // A node's permissions in its line (M7, Q422), a letter each, in this order.
@@ -104,8 +119,9 @@ bool parseMarks(const std::string& s, NodeRecord& n) {
 // L|-[F][t][l][e][c]: F a favourite (Q336); t, l, e, c the permissions (M7, Q422). A line without
 // permissions is as before them; an older firmware refuses one with some, and keeps the node's
 // earlier line or waits for its next advert. since: a room's last post (Q342); a line from before it
-// has no such field.
-std::string formatNodeLine(const NodeRecord& n) {
+// has no such field. advert: the advert as received, in hex (M7 step 3, Q481), only in a line written for
+// one, so a line without it reads as before; an older firmware takes the hex for the start of the name.
+std::string formatNodeLine(const NodeRecord& n, const uint8_t* advert, size_t advertLen) {
     std::string marks(1, n.hasLocation ? 'L' : '-');
     if (n.favourite) marks += 'F';
     for (const PermissionLetter& p : kPermissionLetters)
@@ -116,12 +132,30 @@ std::string formatNodeLine(const NodeRecord& n) {
                   marks.c_str(), n.rssi, n.snr, n.hops);
     char since[16];
     std::snprintf(since, sizeof since, "%lu\t", (unsigned long)n.syncSince);
-    return head + std::string(since) + tidyText(n.name);
+    std::string out = head;
+    out.reserve(out.size() + 16 + (advert ? 2 * advertLen + 1 : 0) + n.name.size());
+    out += since;
+    if (advert && advertLen) {
+        static const char kDigits[] = "0123456789abcdef";
+        for (size_t i = 0; i < advertLen; ++i) {
+            out += kDigits[advert[i] >> 4];
+            out += kDigits[advert[i] & 0x0f];
+        }
+        out += '\t';
+    }
+    return out + tidyText(n.name);
 }
 
-bool parseNodeLine(const std::string& line, NodeRecord& out) {
-    // 12 fields since Q342, 11 before (no "since"): a name has no tabs, so the count tells which.
-    std::vector<std::string> f = fields(line, 12);
+bool parseNodeLine(const std::string& line, NodeRecord& out, std::vector<uint8_t>* advert) {
+    // 13 fields with an advert (Q481), 12 since Q342, 11 before (no "since"): a name has no tabs, so the count
+    // tells which.
+    std::vector<std::string> f = fields(line, 13);
+    std::string hex;
+    if (f.size() == 13) {
+        hex = std::move(f[11]);
+        f.erase(f.begin() + 11);
+        if (!advertHex(hex)) return false;
+    }
     long long since = 0;
     if (f.size() == 12) {
         if (!number(f[10], since)) return false;
@@ -145,7 +179,25 @@ bool parseNodeLine(const std::string& line, NodeRecord& out) {
     n.name = f[10];
     n.syncSince = static_cast<uint32_t>(since);
     out = n;
+    if (advert) {
+        advert->clear();
+        advert->reserve(hex.size() / 2);
+        for (size_t i = 0; i < hex.size(); i += 2)
+            advert->push_back(static_cast<uint8_t>(hexDigit(hex[i]) << 4 | hexDigit(hex[i + 1])));
+    }
     return true;
+}
+
+void LastAdvert::line(const std::string& line) {
+    // The key is the second field: another node's line is skipped without being parsed.
+    size_t tab = line.find('\t');
+    if (tab == std::string::npos || line.compare(tab + 1, keyHex_.size(), keyHex_) != 0) return;
+    NodeRecord n;
+    std::vector<uint8_t> advert;
+    if (!parseNodeLine(line, n, &advert) || advert.empty()) return;
+    if (!advert_.empty() && n.advertTimestamp < timestamp_) return;
+    timestamp_ = n.advertTimestamp;
+    advert_ = std::move(advert);
 }
 
 NodeRecord mergeNodeLines(const NodeRecord& kept, const NodeRecord& later) {

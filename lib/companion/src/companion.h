@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -37,13 +38,21 @@ enum Cmd : uint8_t {
     kSetAdvertName = 8,
     kAddUpdateContact = 9,
     kSyncNextMessage = 10,
+    kSetRadioParams = 11,
+    kSetRadioTxPower = 12,
     kResetPath = 13,
     kSetAdvertLatLon = 14,
     kRemoveContact = 15,
+    kShareContact = 16,
+    kExportContact = 17,
+    kImportContact = 18,
+    kReboot = 19,
     kGetBattAndStorage = 20,
+    kSetTuningParams = 21,
     kDeviceQuery = 22,
     kExportPrivateKey = 23,
     kImportPrivateKey = 24,
+    kSendRawData = 25,
     kSendLogin = 26,
     kSendStatusReq = 27,
     kHasConnection = 28,
@@ -51,11 +60,19 @@ enum Cmd : uint8_t {
     kGetContactByKey = 30,
     kGetChannel = 31,
     kSetChannel = 32,
+    kSignStart = 33,
+    kSignData = 34,
+    kSignFinish = 35,
     kSendTracePath = 36,
+    kSetDevicePin = 37,
     kSetOtherParams = 38,
     kSendTelemetryReq = 39,
+    kGetCustomVars = 40,
+    kSetCustomVar = 41,
     kGetAdvertPath = 42,
+    kGetTuningParams = 43,
     kSendBinaryReq = 50,
+    kFactoryReset = 51,
     kSendPathDiscoveryReq = 52,
     kSetFloodScopeKey = 54,
     kSendControlData = 55,
@@ -84,12 +101,18 @@ enum Resp : uint8_t {
     kChannelMsgRecv = 8,
     kCurrTime = 9,
     kNoMoreMessages = 10,
+    kContactExport = 11,  // upstream's RESP_CODE_EXPORT_CONTACT
     kBattAndStorage = 12,
     kDeviceInfo = 13,
+    kDisabled = 15,
     kContactMsgRecvV3 = 16,
     kChannelMsgRecvV3 = 17,
     kChannelInfo = 18,
+    kSignStarted = 19,  // upstream's RESP_CODE_SIGN_START
+    kSignature = 20,
+    kCustomVars = 21,
     kAdvertPath = 22,
+    kTuningParams = 23,
     kStats = 24,
     kAutoaddConfig = 25,
     kAllowedRepeatFreq = 26,
@@ -103,6 +126,7 @@ enum Push : uint8_t {
     kPushPathUpdated = 0x81,
     kPushSendConfirmed = 0x82,
     kPushMsgWaiting = 0x83,
+    kPushRawData = 0x84,
     kPushLoginSuccess = 0x85,
     kPushLoginFail = 0x86,
     kPushStatusResponse = 0x87,
@@ -282,7 +306,48 @@ class Device {
     }
     // A path discovery (Q479), always by flood: out.id is the tag; the answer by pathDiscovered().
     virtual Err discoverPath(const PublicKey&, Sending&) { return Err::Unsupported; }
+
+    // M7 step 3 (Q481-Q490).
+    // Q481: a node's last advert as received (`key`), or a fresh advert of the device's own (nullptr), read from
+    // the card: None means it is on its way, answered by Companion::contactExported() (which may be called before
+    // this returns); anything else is the answer, at once.
+    virtual Err exportContact(const PublicKey* /*key*/) { return Err::Unsupported; }
+    // Its last advert sent again, zero-hop, with transport codes {0, 0} (NotFound: not on the list; TableFull:
+    // no advert kept, or no packet). As exportContact: None means the answer comes by Companion::contactShared().
+    virtual Err shareContact(const PublicKey&) { return Err::Unsupported; }
+    // A raw advert, as EXPORT gives it: on the node list as an advert heard, once its signature checks out.
+    virtual Err importContact(const uint8_t* /*raw*/, size_t) { return Err::Unsupported; }
+    // Q482: the radio, under Settings' rules (the region's frequencies, at most +22 dBm), saved as Settings.
+    virtual Err setRadio(uint32_t /*freqKhz*/, uint32_t /*bwHz*/, uint8_t /*sf*/, uint8_t /*cr*/) { return Err::Unsupported; }
+    virtual Err setTxPower(int8_t /*dbm*/) { return Err::Unsupported; }
+    // What GET_TUNING_PARAMS answers: the receive delay and the airtime factor the device uses, each x1000.
+    virtual void tuning(uint32_t& rxDelayX1000, uint32_t& airtimeFactorX1000) {
+        rxDelayX1000 = 0;
+        airtimeFactorX1000 = 1000;
+    }
+    // Q483: Settings' mesh position, degrees x 1e6, rounded as Settings rounds it.
+    virtual Err setPosition(int32_t /*lat*/, int32_t /*lon*/) { return Err::Unsupported; }
+    // Q486: a restart, as the `reboot` CLI does (Q431); no reply.
+    virtual Err reboot() { return Err::Unsupported; }
+    // Q487: asks on the device's screen, Cancel first; None means asked, answered by
+    // Companion::factoryResetAnswered() (a yes erases and restarts).
+    virtual Err factoryReset() { return Err::Unsupported; }
+    // Q488: the device's Ed25519 signature of `data` (at most kMaxSignData bytes).
+    virtual Err sign(const uint8_t* /*data*/, size_t, uint8_t /*signature*/[64]) { return Err::Unsupported; }
+    // Q489: "gps:1" while the GNSS is on, "gps:0" otherwise; `gps` sets it as Settings does.
+    virtual std::string customVars() { return {}; }
+    virtual Err setCustomVar(const std::string& /*name*/, const std::string& /*value*/) { return Err::Unsupported; }
+    // Q490, under the airtime cap: raw data, direct by the path given (encoded length); a raw packet that parses;
+    // the path hash mode of the floods the device starts (0-2).
+    virtual Err sendRawData(uint8_t /*pathLen*/, const uint8_t* /*path*/, const uint8_t* /*payload*/, size_t) {
+        return Err::Unsupported;
+    }
+    virtual Err sendRawPacket(const uint8_t* /*raw*/, size_t) { return Err::Unsupported; }
+    virtual Err setPathHashMode(uint8_t /*mode*/) { return Err::Unsupported; }
+    virtual uint8_t pathHashMode() { return 0; }  // what DEVICE_INFO says: 1-byte hashes until set
 };
+
+constexpr size_t kMaxSignData = 2048;  // Q488: upstream's is 8 KB
 
 // A login's answer (Q464), as upstream's 14-byte LOGIN_SUCCESS carries it.
 struct LoginAnswer {
@@ -385,6 +450,18 @@ class Companion {
     // A packet heard, as received (Q480): 88; one over 173 bytes isn't pushed, as upstream. The link drops what
     // it can't take.
     void rxLog(float snr, int8_t rssi, const uint8_t* raw, size_t len);
+    // M7 step 3: the answers that come later. While one is on its way the app gets nothing else, and what it sends
+    // meanwhile waits behind it, as behind the node list (Q441); a disconnection drops it, and a late answer
+    // with it. Q481: an EXPORT_CONTACT's (`0B <raw>`, or the error; an advert too long for a frame is `01 03`,
+    // where upstream sends nothing) and a SHARE_CONTACT's (`00`, or the error). Q487: the question on the device's
+    // screen answered: `00` for a yes (the device then erases and restarts), `01 01` otherwise.
+    void contactExported(Err error, const uint8_t* raw, size_t len);
+    void contactShared(Err error);
+    void factoryResetAnswered(bool erased);
+    bool answerOnItsWay() const { return later_ != Later::None; }
+    // Q490: a direct raw data packet heard, pushed as `84 <SNR x4> <RSSI> FF <payload>` to a connected app only.
+    void rawData(float snr, int8_t rssi, const uint8_t* payload, size_t len);
+    bool signing() const { return signData_ != nullptr; }  // between SIGN_START and SIGN_FINISH (Q488)
 
     // SET_FLOOD_SCOPE_KEY's, kept while Bluetooth runs, so until the next start (Q439): stored only, nothing is
     // scoped on air.
@@ -420,6 +497,9 @@ class Companion {
     void startContacts(uint32_t since);
     void contactFrame(const Contact& c);
     void dispatch(const uint8_t* frame, size_t len);
+    void run(const uint8_t* frame, size_t len);
+    void release(bool contactsReady);
+    void disabled();
     void sendTxt(const uint8_t* frame, size_t len);
     void sendCli(uint8_t txtType, const uint8_t* prefix, const std::string& text);
     void sent(bool flood, uint32_t tagOrAck, uint32_t timeoutMs);
@@ -438,6 +518,19 @@ class Companion {
     void telemetry(const PublicKey& key, const uint8_t* lpp, size_t len);
     void syncNext();
     void channelDataFrame(const Received& m);
+    // M7 step 3 (Q481-Q490).
+    enum class Later : uint8_t { None, Export, Share, Reset };
+    void expect(Later what);
+    void askLater(Later what, Err asked);
+    bool answering(Later what);
+    void setRadio(const uint8_t* frame, size_t len);
+    void setPosition(const uint8_t* frame, size_t len);
+    void signStart();
+    void signData(const uint8_t* frame, size_t len);
+    void signFinish();
+    void setCustomVar(const uint8_t* frame, size_t len);
+    void sendRawData(const uint8_t* frame, size_t len);
+    void sendRawPacket(const uint8_t* frame, size_t len);
 
     Device& device_;
     Sink& sink_;
@@ -466,6 +559,13 @@ class Companion {
     // Commands waiting for the node list, in the app's order (Q441). The app waits for each reply before it
     // sends the next, so a few are enough.
     std::vector<std::vector<uint8_t>> held_;
+    // An answer the device gives later (Q481, Q487), and the command it answers, for lastRefusal().
+    Later later_ = Later::None;
+    uint8_t laterCommand_ = 0;
+    bool dispatching_ = false;  // a later answer given while its command is still being handled
+    // What SIGN_DATA gathered since SIGN_START (Q488): kMaxSignData bytes, only while signing.
+    std::unique_ptr<uint8_t[]> signData_;
+    size_t signLen_ = 0;
 };
 
 }  // namespace roro::companion

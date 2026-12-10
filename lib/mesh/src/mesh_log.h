@@ -65,13 +65,33 @@ struct ChannelMessage {
 // together by mergeNodeLines; <channel>.log (mesh_channels.h) a line per message, and dm-<key's first 8 hex>.log a
 // line per private message (M5). This device's own have "me" where the hops go; their state isn't
 // written. Tabs and line breaks in names and messages become spaces.
-std::string formatNodeLine(const NodeRecord& n);
+// A node's line written for its advert carries the advert as received (M7 step 3, Q481), `advertLen` bytes
+// of it in hex, before the name: what sharing and exporting it send again. Kept on the card only, never in
+// RAM (NodeRecord doesn't hold it). A line written for anything else (a favourite, a room's "since") has none.
+constexpr size_t kMaxAdvertBytes = 255;  // a LoRa packet's most: a longer advert field is refused
+std::string formatNodeLine(const NodeRecord& n, const uint8_t* advert = nullptr, size_t advertLen = 0);
 // A name or a message's text as the files keep it: tabs and line breaks as spaces.
 std::string tidyText(const std::string& text);
 // `card`, read back, is the card's line of `kept`, a message in RAM: the same own flag and timestamps,
 // and kept's text as written (tidyText). Its state may differ: the card's is the last one written.
 bool sameAsCard(const ChannelMessage& kept, const ChannelMessage& card);
-bool parseNodeLine(const std::string& line, NodeRecord& out);
+// `advert`, when given, is set to the line's advert, or emptied when it has none (Q481).
+bool parseNodeLine(const std::string& line, NodeRecord& out, std::vector<uint8_t>* advert = nullptr);
+// A node's last advert kept on the card (Q481): feed it nodes.log's lines in order. Of that node's lines with
+// an advert, the newest advert's wins, on a tie the later line, as mergeNodeLines takes a line: a line
+// without one (a favourite marked since) leaves the advert found before it, and an older advert written later
+// (a clock that was ahead) doesn't replace a newer one. Other nodes' lines aren't parsed.
+class LastAdvert {
+   public:
+    explicit LastAdvert(const PublicKey& key) : keyHex_(key.hex()) {}
+    void line(const std::string& line);
+    std::vector<uint8_t>& advert() { return advert_; }  // empty: none found
+
+   private:
+    std::string keyHex_;
+    uint32_t timestamp_ = 0;
+    std::vector<uint8_t> advert_;
+};
 // Two lines of one node in nodes.log, `later` read after `kept`: the line of the newer advert wins (on a
 // tie the later line), with its favourite and permissions, as one cleared on purpose stays cleared; a room's "since" is
 // the larger of the two, as a line written from an advert alone (the room overwritten, or not given to

@@ -120,6 +120,27 @@ struct Recorder : Listener {
     void onRawPacket(float snr, float rssi, const uint8_t* bytes, size_t len) override {
         raw.push_back({snr, rssi, std::vector<uint8_t>(bytes, bytes + len)});
     }
+
+    // M7 step 3: each advert's bytes as the node hands them over (Q481), and raw data heard (Q490).
+    struct Advert {
+        NodeRecord node;
+        bool isNew;
+        std::vector<uint8_t> raw;
+    };
+    std::vector<Advert> adverts;
+    void onAdvert(const NodeRecord& n, bool isNew, const uint8_t* bytes, size_t len) override {
+        adverts.push_back({n, isNew, bytes ? std::vector<uint8_t>(bytes, bytes + len) : std::vector<uint8_t>()});
+        onNode(n, isNew);
+    }
+    struct RawData {
+        float snr;
+        int16_t rssi;
+        std::vector<uint8_t> payload;
+    };
+    std::vector<RawData> rawData;
+    void onRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override {
+        rawData.push_back({snr, rssi, std::vector<uint8_t>(payload, payload + len)});
+    }
 };
 
 struct SodiumRng : ::mesh::RNG {

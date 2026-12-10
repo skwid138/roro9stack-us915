@@ -84,6 +84,8 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 
 ### 2.1 Commands, app → radio (`MyMesh.cpp:9-68`)
 
+In subset: what ours answers, and from which step; how it differs from upstream is in section 8. Anything else is `01 01`.
+
 | Dec | Hex | Name | In subset |
 |---|---|---|---|
 | 1 | 0x01 | CMD_APP_START | ✔ |
@@ -96,21 +98,21 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 8 | 0x08 | CMD_SET_ADVERT_NAME | ✔ |
 | 9 | 0x09 | CMD_ADD_UPDATE_CONTACT | ✔ |
 | 10 | 0x0A | CMD_SYNC_NEXT_MESSAGE | ✔ |
-| 11 | 0x0B | CMD_SET_RADIO_PARAMS | |
-| 12 | 0x0C | CMD_SET_RADIO_TX_POWER | |
+| 11 | 0x0B | CMD_SET_RADIO_PARAMS | ✔ (M7 step 3, Q482: under Settings' rules) |
+| 12 | 0x0C | CMD_SET_RADIO_TX_POWER | ✔ (M7 step 3, Q482: under Settings' rules) |
 | 13 | 0x0D | CMD_RESET_PATH | ✔ |
-| 14 | 0x0E | CMD_SET_ADVERT_LATLON | ✔ |
+| 14 | 0x0E | CMD_SET_ADVERT_LATLON | ✔ (M7 step 3, Q483) |
 | 15 | 0x0F | CMD_REMOVE_CONTACT | ✔ |
-| 16 | 0x10 | CMD_SHARE_CONTACT | |
-| 17 | 0x11 | CMD_EXPORT_CONTACT | |
-| 18 | 0x12 | CMD_IMPORT_CONTACT | |
-| 19 | 0x13 | CMD_REBOOT | |
+| 16 | 0x10 | CMD_SHARE_CONTACT | ✔ (M7 step 3, Q481) |
+| 17 | 0x11 | CMD_EXPORT_CONTACT | ✔ (M7 step 3, Q481) |
+| 18 | 0x12 | CMD_IMPORT_CONTACT | ✔ (M7 step 3, Q481) |
+| 19 | 0x13 | CMD_REBOOT | ✔ (M7 step 3, Q486) |
 | 20 | 0x14 | CMD_GET_BATT_AND_STORAGE (was GET_BATTERY_VOLTAGE) | ✔ |
-| 21 | 0x15 | CMD_SET_TUNING_PARAMS | |
+| 21 | 0x15 | CMD_SET_TUNING_PARAMS | refused, `01 01` (Q482) |
 | 22 | 0x16 | CMD_DEVICE_QUERY | ✔ |
-| 23 | 0x17 | CMD_EXPORT_PRIVATE_KEY | |
-| 24 | 0x18 | CMD_IMPORT_PRIVATE_KEY | |
-| 25 | 0x19 | CMD_SEND_RAW_DATA | |
+| 23 | 0x17 | CMD_EXPORT_PRIVATE_KEY | `0F` DISABLED (Q484) |
+| 24 | 0x18 | CMD_IMPORT_PRIVATE_KEY | `0F` DISABLED (Q484) |
+| 25 | 0x19 | CMD_SEND_RAW_DATA | ✔ (M7 step 3, Q490) |
 | 26 | 0x1A | CMD_SEND_LOGIN | ✔ (any node from M7 step 2, Q462) |
 | 27 | 0x1B | CMD_SEND_STATUS_REQ | ✔ (M7 step 2, Q478) |
 | 28 | 0x1C | CMD_HAS_CONNECTION | ✔ |
@@ -118,35 +120,35 @@ This is a Nordic-UART-style service (`SBI.cpp:7-9`).
 | 30 | 0x1E | CMD_GET_CONTACT_BY_KEY | ✔ |
 | 31 | 0x1F | CMD_GET_CHANNEL | ✔ |
 | 32 | 0x20 | CMD_SET_CHANNEL | ✔ |
-| 33 | 0x21 | CMD_SIGN_START | |
-| 34 | 0x22 | CMD_SIGN_DATA | |
-| 35 | 0x23 | CMD_SIGN_FINISH | |
+| 33 | 0x21 | CMD_SIGN_START | ✔ (M7 step 3, Q488: 2 KB) |
+| 34 | 0x22 | CMD_SIGN_DATA | ✔ (M7 step 3, Q488) |
+| 35 | 0x23 | CMD_SIGN_FINISH | ✔ (M7 step 3, Q488) |
 | 36 | 0x24 | CMD_SEND_TRACE_PATH | ✔ (M7 step 2, Q479) |
-| 37 | 0x25 | CMD_SET_DEVICE_PIN | |
-| 38 | 0x26 | CMD_SET_OTHER_PARAMS | |
-| 39 | 0x27 | CMD_SEND_TELEMETRY_REQ | |
-| 40 | 0x28 | CMD_GET_CUSTOM_VARS | |
-| 41 | 0x29 | CMD_SET_CUSTOM_VAR | |
+| 37 | 0x25 | CMD_SET_DEVICE_PIN | refused, `01 01` (Q322, Q485) |
+| 38 | 0x26 | CMD_SET_OTHER_PARAMS | ✔ (M7 step 1, Q423: what the device does) |
+| 39 | 0x27 | CMD_SEND_TELEMETRY_REQ | ✔ (M7 step 1) |
+| 40 | 0x28 | CMD_GET_CUSTOM_VARS | ✔ (M7 step 3, Q489: `gps`) |
+| 41 | 0x29 | CMD_SET_CUSTOM_VAR | ✔ (M7 step 3, Q489: `gps`) |
 | 42 | 0x2A | CMD_GET_ADVERT_PATH | ✔ |
-| 43 | 0x2B | CMD_GET_TUNING_PARAMS | |
+| 43 | 0x2B | CMD_GET_TUNING_PARAMS | ✔ (M7 step 3, Q482) |
 | 44–49 | 0x2C–0x31 | *(parked, "potentially for WiFi")* | |
-| 50 | 0x32 | CMD_SEND_BINARY_REQ | |
-| 51 | 0x33 | CMD_FACTORY_RESET | |
+| 50 | 0x32 | CMD_SEND_BINARY_REQ | ✔ (M7 step 1) |
+| 51 | 0x33 | CMD_FACTORY_RESET | ✔ (M7 step 3, Q487: after a yes on the device) |
 | 52 | 0x34 | CMD_SEND_PATH_DISCOVERY_REQ | ✔ (M7 step 2, Q479) |
 | 53 | 0x35 | *(not defined)* | |
-| 54 | 0x36 | CMD_SET_FLOOD_SCOPE_KEY (v8+) | |
-| 55 | 0x37 | CMD_SEND_CONTROL_DATA (v8+) | |
-| 56 | 0x38 | CMD_GET_STATS (v8+) | |
-| 57 | 0x39 | CMD_SEND_ANON_REQ | |
-| 58 | 0x3A | CMD_SET_AUTOADD_CONFIG | |
-| 59 | 0x3B | CMD_GET_AUTOADD_CONFIG | |
-| 60 | 0x3C | CMD_GET_ALLOWED_REPEAT_FREQ | |
-| 61 | 0x3D | CMD_SET_PATH_HASH_MODE | |
-| 62 | 0x3E | CMD_SEND_CHANNEL_DATA | |
-| 63 | 0x3F | CMD_SET_DEFAULT_FLOOD_SCOPE | |
-| 64 | 0x40 | CMD_GET_DEFAULT_FLOOD_SCOPE | |
-| 65 | 0x41 | CMD_SEND_RAW_PACKET | |
-| 66 | 0x42 | CMD_RUN_CLI_COMMAND (v14+) | |
+| 54 | 0x36 | CMD_SET_FLOOD_SCOPE_KEY (v8+) | ✔ (M7 step 1, Q439: stored) |
+| 55 | 0x37 | CMD_SEND_CONTROL_DATA (v8+) | ✔ (M7 step 1) |
+| 56 | 0x38 | CMD_GET_STATS (v8+) | ✔ (M7 step 1) |
+| 57 | 0x39 | CMD_SEND_ANON_REQ | ✔ (M7 step 1) |
+| 58 | 0x3A | CMD_SET_AUTOADD_CONFIG | ✔ (M7 step 1, Q437: what the device does) |
+| 59 | 0x3B | CMD_GET_AUTOADD_CONFIG | ✔ (M7 step 1) |
+| 60 | 0x3C | CMD_GET_ALLOWED_REPEAT_FREQ | ✔ (M7 step 1) |
+| 61 | 0x3D | CMD_SET_PATH_HASH_MODE | ✔ (M7 step 3, Q490) |
+| 62 | 0x3E | CMD_SEND_CHANNEL_DATA | ✔ (M7 step 1) |
+| 63 | 0x3F | CMD_SET_DEFAULT_FLOOD_SCOPE | ✔ (M7 step 1, Q439: stored) |
+| 64 | 0x40 | CMD_GET_DEFAULT_FLOOD_SCOPE | ✔ (M7 step 1) |
+| 65 | 0x41 | CMD_SEND_RAW_PACKET | ✔ (M7 step 3, Q490) |
+| 66 | 0x42 | CMD_RUN_CLI_COMMAND (v14+) | ✔ (M7 step 1, Q431: the device's own commands) |
 
 `CMD_GET_STATS` sub-types: `STATS_TYPE_CORE 0`, `RADIO 1`, `PACKETS 2` (`MyMesh.cpp:71-73`).
 
@@ -697,7 +699,7 @@ The "contacts since" watermark is **app-side**: the app remembers the `END_OF_CO
 
 ## 8. Where ours differs (lib/companion, M6 and M7)
 
-Upstream's behaviour above is what the app was written against. Ours answers protocol 14, as upstream at our pin (M7, Q421), keeps the frames identical, and differs only where the device's own rules (M6, Q320–Q327; M7, Q420–Q441 and Q460–Q480) or a quirk call for it. `test/test_companion` checks each point.
+Upstream's behaviour above is what the app was written against. Ours answers protocol 14, as upstream at our pin (M7, Q421), keeps the frames identical, and differs only where the device's own rules (M6, Q320–Q327; M7, Q420–Q441, Q460–Q480 and Q481–Q490) or a quirk call for it. `test/test_companion` checks each point.
 
 | Upstream | Ours | Why |
 |---|---|---|
@@ -706,13 +708,26 @@ Upstream's behaviour above is what the app was written against. Ours answers pro
 | ADD_UPDATE_CONTACT: adds a contact or replaces every field of one | For a node in the list, only its flags (offset 34, bits 0–4: the favourite and the four permissions) are taken, `00`; bits 5–7 are ignored; the same flags (another change) or an unknown key: `01 01`. A device without permissions yet takes the favourite alone | The node list is the contacts (Q326); a favourite stays on it when it's full, as upstream's (Q336); the permissions are what the node may ask of this device (Q422). |
 | Telemetry modes: three settings, SELF_INFO byte 46, set by SET_OTHER_PARAMS, which stores whatever it is sent and always answers `00` (it reads byte 1 even from a 1-byte frame) | Fixed: byte 46 is `0x05` (base and location by each node's flags, environment never). SET_OTHER_PARAMS is `00` only when every byte it carries is what SELF_INFO says (manual add 0, modes `0x05`, the position policy as the device's, multi-acks 0), `01 01` otherwise, and for `26` alone | No new Settings rows (Q423). |
 | SET_AUTOADD_CONFIG: stored, always `00` (byte 1 read even from a 1-byte frame) | `00` only for `3A 1F` or `3A 1F 00`, what GET answers; `01 01` otherwise, and for `3A` alone | The device adds every node heard and overwrites the oldest non-favourite (Q326, Q437). |
-| SET_PATH_HASH_MODE, SEND_RAW_PACKET | `01 01` | A setting of every flood the device starts, and any bytes on the air with nothing to check them (Q440). |
+| SET_PATH_HASH_MODE (`3D 00 <mode>`): saved in the prefs, DEVICE_INFO byte 81 says it | As upstream (`01 06` for 3 and up, `01 01` for another form): the device's mode for the floods it starts, kept by the Mesh Service; DEVICE_INFO byte 81 says the mode set from the app since the start (0 before) | M7 step 3 (Q490), reversing Q440. Until then `01 01`. |
+| SEND_RAW_PACKET (`41 <priority> <packet>`): a packet free first (`01 03`), then `tryParsePacket` (`01 06`), which reads the transport codes and path length past a short packet | Parsed first, as `tryParsePacket` does, and a packet too short for its transport codes or path length doesn't parse (`01 06`); then sent by the device under the airtime cap, `01 03` when it can't go. The priority is the device's | M7 step 3 (Q490), reversing Q440: arbitrary bytes on the air, but within the cap and only a packet that parses. |
+| SEND_RAW_DATA (`19 <path_len> <path> <payload>`): direct by the path, `01 01` for flood or a path length not valid, `01 06` for a payload under 4 bytes, `01 03` with no packet; a direct `RAW_CUSTOM` heard is pushed `84 <SNR×4> <RSSI> FF <payload>` while connected | The same, sent under the airtime cap (`01 03` when it can't go); `84` likewise, never queued, dropped when longer than a frame | M7 step 3 (Q490). |
+| SHARE_CONTACT (`10 <key 32>`, the key read unguarded), EXPORT_CONTACT (`11 [<key 32>]`): answered at once from the advert kept per contact (`/bl/<key>`) | The same answers, but a node's advert is read back from its line on the card first: the answer comes when it is read (`00`, `0B <advert>` or the error), and meanwhile what the app sends waits behind it, as for the node list (at most 4, a fifth `01 04`); a disconnect drops it. The device's own export is made at once. A share shorter than its key: `01 02`. Both, and IMPORT_CONTACT, wait for the node list after a start | M7 step 3 (Q481): nothing more in RAM. Quirk 2. |
+| EXPORT_CONTACT of an advert over 175 bytes (one that came over many hops keeps its path): `writeFrame` drops it, and the app waits for nothing | `01 03` | M7 step 3: an answer rather than the app's timeout. |
+| IMPORT_CONTACT (`12 <advert>`, more than 98 bytes): `00` at once, the signature checked as it loops back | The same; `01 06` when the device won't take it (not an advert, no packet) | M7 step 3 (Q481). |
+| SET_RADIO_PARAMS (`0B <kHz 4> <Hz 4> <sf> <cr> [<repeat>]`, no guard), SET_RADIO_TX_POWER (`0C <dBm>`, no guard): saved and applied at once | Upstream's checks in its order (client repeat on: `01 06`, as the device doesn't repeat, Q438; then the ranges, and -9 to SELF_INFO's most for the power), then the device's: Settings' rules. A frame too short for its fields: `01 06`. Settings have no radio row (one preset, M4 Q292; +22 dBm, M5 Q315), so the device takes only the values it uses (`00`, nothing changes) and refuses any other, `01 06` | M7 step 3 (Q482), changing Q323 for the radio. Quirk 2. |
+| SET_TUNING_PARAMS: stored, always `00`, no guard and no range | `01 01`; GET_TUNING_PARAMS answers what the device uses: no receive delay, and its cap's airtime factor (`17 00 00 00 00 28 23 00 00`, 9.0 at 10%) | Its airtime factor could lift the airtime cap (Q482, M5 Q305). |
+| SET_ADVERT_LATLON (`0E <lat 4> <lon 4> [<alt 4>]`): stored as the position adverts carry | Upstream's guard (9 bytes) and ranges, then the device's: Settings keep no position of their own (Mesh position says how much of the GNSS fix adverts carry, Q307, Q317), so 0, 0 sets Mesh position to Not sent, and another is `00` only when it is what adverts carry already, once rounded as Settings round it; `01 06` otherwise | M7 step 3 (Q483). |
+| REBOOT (`13 "reboot"`, compared past a shorter frame): no reply | The same, a 6-byte match and no reply; `01 01` for anything else, and the device's error from one that won't | M7 step 3 (Q486), as the `reboot` CLI (Q431). |
+| FACTORY_RESET (`33 "reset"`, compared past a shorter frame): the file system formatted at once (identity, contacts, channels, prefs), then a reboot; its `00` rarely reaches the app | Asked on the device's screen, Cancel first, 30 s: Erase answers `00`, then erases the mesh's state only (the key, the channels, the passwords kept for rooms and repeaters, Mesh position, the default flood scope, and `/mesh/` on the card: nodes, their permissions, conversations) and restarts; Cancel or no answer is `01 01` and keeps everything. Meanwhile what the app sends waits, as behind an export. Asked again while it is asked: `01 04` | M7 step 3 (Q487): the owner decides on the device; Wi-Fi and the other Apps' settings aren't the phone's to erase. |
+| SIGN_START, SIGN_DATA, SIGN_FINISH: 8 KB, malloc'd at START unchecked (a failure crashes at the next DATA) | 2 KB (START says so: `13 00 00 08 00 00`), allocated at START, freed at FINISH, at the next START and when the app goes away; one that can't be had is `01 03`. The errors as upstream: `01 04` without START, `01 03` past 2 KB | M7 step 3 (Q488): the only large allocation, only while signing. |
+| EXPORT_PRIVATE_KEY, IMPORT_PRIVATE_KEY: the key, in upstream's default build | `0F` (RESP_CODE_DISABLED), as a build without them; an import under 65 bytes is `01 01` first, as upstream's guard | The key never leaves by Bluetooth (Q306, Q484). |
+| SET_DEVICE_PIN | `01 01` | The PIN is random, shown on the device (Q322, Q485). |
+| GET_CUSTOM_VARS, SET_CUSTOM_VAR: the board's sensor settings | `gps` only: `15 gps:1` while the GNSS is on in Settings, `gps:0` otherwise; `29 gps:1` and `gps:0` switch it as Settings does. Any other name or value: `01 06` | M7 step 3 (Q489). |
 | SET_FLOOD_SCOPE_KEY, SET_DEFAULT_FLOOD_SCOPE: floods are scoped by them | Stored and answered as upstream (the default by the device, on flash; the override and "unscoped" until the Bluetooth session ends), but every flood goes unscoped. GET_DEFAULT_FLOOD_SCOPE's name is zero-padded | Scoping for real is a later step (Q439). Upstream's name keeps the stale tail of a longer one. |
 | SEND_CHANNEL_DATA: the path and data type read past a short frame | `01 06` when the frame doesn't hold them, checked after the path length and before the channel | Quirk 2. |
 | RUN_CLI_COMMAND: upstream's `handleCommand`, the radio settings included | The device's own commands: the read-only set, `set name`, the time zone and `reboot` (Q431); `01 01` from a device without them | Settings stays the place for the radio, Wi-Fi, the PIN and the key. |
-| Commands are answered at once: the contacts are loaded at boot, before the app can connect | After a start, the commands that name or list nodes (2, 4, 9, 13, 15, 26, 27, 30, 39, 42, 50, 52, 57; a trace, 36, names none) wait until the node list is read back from the card, and every command behind one waits too; at most 4 wait, a fifth is `01 04`. A disconnect drops them | So GET_CONTACT_BY_KEY doesn't answer "not found" for a node the card holds (Q441). The app sends one command and waits for its reply. |
+| Commands are answered at once: the contacts are loaded at boot, before the app can connect | After a start, the commands that name or list nodes (2, 4, 9, 13, 15, 16, 17, 18, 26, 27, 30, 39, 42, 50, 52, 57; a trace, 36, names none) wait until the node list is read back from the card, and every command behind one waits too; at most 4 wait, a fifth is `01 04`. A disconnect drops them | So GET_CONTACT_BY_KEY doesn't answer "not found" for a node the card holds (Q441). The app sends one command and waits for its reply. |
 | SET_ADVERT_NAME: the first 31 bytes, whatever they end on; always `00` | The first 31 bytes, ending before a NUL and on a whole UTF-8 character, kept by Settings' rules (as the console's `set name`); `01 06` when nothing is left or Settings refuses it | The mesh name, from the app as from the device console (Q443). |
-| SET_ADVERT_LATLON, radio settings, the key | `01 01` | Settings owns the position and the radio; the key never leaves by Bluetooth (Q306, Q323, Q324). |
 | REMOVE_CONTACT, SEND_CHANNEL_TXT_MSG shorter than their fields: read past the frame | `01 06` (illegal argument) | Quirk 2: refused rather than read from stale bytes. |
 | SEND_TXT_MSG: `txt_type` 0, 1 or 3; the app retries plain text with `attempt` 1, 2…, and a text over 158 bytes is refused from attempt 4 | `txt_type` 0, 1 or 3 too (2 or 4 and up: `01 01`, before the recipient is looked up). Plain text: a retry (same contact prefix, same timestamp) gets the first SENT again and nothing is sent, and 160 bytes whatever the attempt. CLI (1, 3) as upstream: each is sent anew, SENT's code 0 | Our node makes its own 3 attempts (M5, Q311), and SEND_CONFIRMED carries the attempt-0 ACK code the first SENT gave; it appends no attempt byte. A command goes with the device's clock, so a resend is a new command (Q427). |
 | SENT's timeout: one attempt's | The device's, for all its attempts, for plain text | So the app doesn't retry while the node still is. |
@@ -1718,7 +1733,7 @@ The table has 85 rows. 18 of them carry a **Danger** mark, in the command or its
 
 ### 3. Every refused command, byte by byte
 
-Each entry is in section 3's format, at the pin; v1.19.0 changes none of them. "Guard" is the handler's `if`: when it fails, the reply is `01 01`. Ours answers every one of them `01 01` today (Q323, Q324, Q306, Q440). The last two lines of each entry say what implementing it needs:
+Each entry is in section 3's format, at the pin; v1.19.0 changes none of them. "Guard" is the handler's `if`: when it fails, the reply is `01 01`. Ours answered every one of them `01 01` until M7 step 2 (Q323, Q324, Q306, Q440); steps 2 and 3 answer them all (Q460–Q490), the PIN and the tuning's SET apart, and the key with `0F`: how ours differs is in section 8. The last two lines of each entry say what implementing it needed:
 - **Layer**: *protocol* (lib/companion and the `Device` only), *mesh* (lib/mesh, `MeshNode`), or *device* (radio, flash, the key, the board).
 - **Vendored**: upstream files the work would need that lib/meshcore_upstream lacks.
 
@@ -1748,7 +1763,7 @@ Each entry is in section 3's format, at the pin; v1.19.0 changes none of them. "
 - Layer: **device**. Vendored: none.
 
 #### 3.3 CMD_SET_ADVERT_LATLON (14, 0x0E) → OK / ERR 06
-Section 3.16. Ours refuses it (Settings own the position, Q323).
+Section 3.16. Ours refused it until M7 step 3 (Settings own the position, Q323); then Q483 (section 8).
 - Layer: **device** (Settings' position).
 - **It sets the position upstream's adverts carry** when `advert_loc_policy` is 1.
 
@@ -1950,17 +1965,17 @@ Section 1.4 (`MyMesh.cpp:1839-1852`).
 #### 3.20 CMD_SEND_LOGIN (26) to a repeater
 Section 2.2. Ours: **mesh** (lift the room-only check in `MeshNode::login`, match the answer, and keep or not the password). Vendored: none.
 
-### 4. Pushes we don't send
+### 4. Pushes we didn't send (until M7 steps 2 and 3)
 
 | Push | Layout | When upstream sends it | Ours |
 |---|---|---|---|
-| `0x88` PUSH_CODE_LOG_RX_DATA | `88 <snr×4 int8> <rssi int8> <raw packet>`. The raw bytes are exactly what the radio received: header, transport codes, path_len, path, payload, still encrypted. At most 173 bytes; longer is not pushed. | For **every** packet the radio receives, before parsing, whether or not it is for us, a duplicate, or invalid. Only while connected (`Dispatcher.cpp:196-199` → `MyMesh.cpp:291-302`). | Never (section 8). `logRxRaw` is a Dispatcher hook we have (`Dispatcher.h:159`), so it is **mesh layer only**. |
-| `0x84` PUSH_CODE_RAW_DATA | `84 <snr×4> <rssi> FF <payload>` | A direct `RAW_CUSTOM` packet (3.11) | Never |
+| `0x88` PUSH_CODE_LOG_RX_DATA | `88 <snr×4 int8> <rssi int8> <raw packet>`. The raw bytes are exactly what the radio received: header, transport codes, path_len, path, payload, still encrypted. At most 173 bytes; longer is not pushed. | For **every** packet the radio receives, before parsing, whether or not it is for us, a duplicate, or invalid. Only while connected (`Dispatcher.cpp:196-199` → `MyMesh.cpp:291-302`). | From M7 step 2 (Q480, section 8). `logRxRaw` is a Dispatcher hook we have (`Dispatcher.h:159`), so it is **mesh layer only**. |
+| `0x84` PUSH_CODE_RAW_DATA | `84 <snr×4> <rssi> FF <payload>` | A direct `RAW_CUSTOM` packet (3.11) | From M7 step 3 (Q490), while connected; never queued, and dropped when longer than a frame |
 | `0x86` PUSH_CODE_LOGIN_FAIL | `86 00 <key prefix 6>` | Only when the login's contact answers with something other than OK (2.2). Never on a wrong password. | Ours sends it for a room's refusal (M6) |
-| `0x87` PUSH_CODE_STATUS_RESPONSE | 2.4 | Answer to 27 | Never |
-| `0x89` PUSH_CODE_TRACE_DATA | 3.14 | A trace ends within earshot | Never |
-| `0x8D` PUSH_CODE_PATH_DISCOVERY_RESPONSE | 3.18 | Answer to 52 | Never |
-| `0x85` PUSH_CODE_LOGIN_SUCCESS, 14-byte form | 2.2 | Every new-style login answer | Ours sends the 8-byte form (section 8) |
+| `0x87` PUSH_CODE_STATUS_RESPONSE | 2.4 | Answer to 27 | From M7 step 2 (Q478) |
+| `0x89` PUSH_CODE_TRACE_DATA | 3.14 | A trace ends within earshot | From M7 step 2 (Q479) |
+| `0x8D` PUSH_CODE_PATH_DISCOVERY_RESPONSE | 3.18 | Answer to 52 | From M7 step 2 (Q479) |
+| `0x85` PUSH_CODE_LOGIN_SUCCESS, 14-byte form | 2.2 | Every new-style login answer | From M7 step 2 (Q464); the 8-byte form before (section 8) |
 
 What uses them (inferred: `js` and `py` parse all of these; the app's screens aren't public):
 - **The RX log**: `js` emits `LogRxData` with `lastSnr`, `lastRssi` and `raw` (`js:476-482`). `py` decodes the packet header from it. Inferred: the app's "RX log" or packet-sniffer screen shows these, and is empty without them.
@@ -1971,7 +1986,7 @@ What uses them (inferred: `js` and `py` parse all of these; the app's screens ar
 ### 5. Limits and risks on our device
 
 **RAM** (we run `MAX_CONTACTS=24`, `MAX_GROUP_CHANNELS=8`, `MAX_CONNECTIONS=1`; 75.7 KB free at idle, M7 step 1):
-- **SIGN_START mallocs 8 KB** and keeps it until FINISH or the next START (upstream doesn't check the result). A smaller `MAX_SIGN_DATA_LEN` is allowed: START tells the app the maximum (`13 00 <len>`).
+- **SIGN_START mallocs 8 KB** and keeps it until FINISH or the next START (upstream doesn't check the result). A smaller `MAX_SIGN_DATA_LEN` is allowed: START tells the app the maximum (`13 00 <len>`). Ours: 2 KB from M7 step 3 (Q488), checked, and freed when the app goes away too.
 - **Stored adverts** for SHARE/EXPORT: upstream keeps one file per contact ever heard, up to 255 bytes, written on every advert. On our card: about 24 × ≤ 198 bytes, and a card write per advert heard. In RAM: ≈ 4.8 KB.
 - **Pending requests**: upstream has one slot for each kind; ours, 8 by tag plus one login. No change is needed for status, trace or discovery: one more tag kind each.
 - `MAX_CONNECTIONS=1` doesn't matter: no current server asks for keep-alive (2.3).
@@ -2009,7 +2024,7 @@ What uses them (inferred: `js` and `py` parse all of these; the app's screens ar
 
 ### Summary: every command left
 
-"Risk" is what a decision has to weigh. Layers: *protocol* = lib/companion and the `Device`; *mesh* = lib/mesh; *device* = radio, flash, card, key, board. None needs a file lib/meshcore_upstream lacks.
+"Risk" is what a decision has to weigh. Layers: *protocol* = lib/companion and the `Device`; *mesh* = lib/mesh; *device* = radio, flash, card, key, board. None needs a file lib/meshcore_upstream lacks. The table is upstream's, as researched for the design round of 2026-12-09; what ours answers since M7 steps 2 and 3 is in section 2.1's last column and section 8.
 
 | Command | Frame → reply | Layer | Vendored files needed | Risk |
 |---|---|---|---|---|

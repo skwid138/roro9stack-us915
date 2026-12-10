@@ -345,7 +345,8 @@ void assertFrame(const Bytes& expected, const Bytes& actual) {
 
 void test_unknown_and_short_frames_get_unsupported() {
     Rig r;
-    assertFrame(hex("01 01"), r.ask(hex("2b")));  // GET_TUNING_PARAMS: not ours
+    assertFrame(hex("01 01"), r.ask(hex("2c")));  // parked by upstream ("potentially for WiFi")
+    assertFrame(hex("01 01"), r.ask(hex("35")));  // not defined
     assertFrame(hex("01 01"), r.ask(hex("42")));  // RUN_CLI_COMMAND needs 2 bytes of command
     assertFrame(hex("01 01"), r.ask(hex("16")));  // DEVICE_QUERY needs its version byte
     assertFrame(hex("01 01"), r.ask(hex("01 00 00")));  // APP_START is 8 bytes at least
@@ -387,16 +388,20 @@ void test_a_device_without_rename_refuses_it() {
     assertFrame(hex("01 01"), r.ask(hex("08 6d 61 6c 6c 6f 72 79")));  // as before M7's wiring
 }
 
-void test_the_key_and_the_radio_settings_are_refused() {
+// The key moves only over USB (Q306): upstream's RESP_CODE_DISABLED, so the app says the feature is off (Q484).
+// The PIN stays the device's random one (Q322, Q485).
+void test_the_private_key_is_disabled_and_the_pin_refused() {
     Rig r;
-    assertFrame(hex("01 01"), r.ask(hex("17")));  // EXPORT_PRIVATE_KEY (Q306)
-    Bytes import(65, 0);
+    assertFrame(hex("0f"), r.ask(hex("17")));  // EXPORT_PRIVATE_KEY, no guard
+    TEST_ASSERT_EQUAL_UINT8(kExportPrivateKey, r.c.lastRefusal().command);  // for the device's log
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Err::None), static_cast<uint8_t>(r.c.lastRefusal().err));
+    Bytes import(65, 0x11);
     import[0] = kImportPrivateKey;
+    assertFrame(hex("0f"), r.ask(import));
+    import.resize(64);  // upstream's guard comes first: too short is unsupported
     assertFrame(hex("01 01"), r.ask(import));
-    assertFrame(hex("01 01"), r.ask(hex("0b 00 00 00 00 00 00 00 00 08 08")));  // SET_RADIO_PARAMS (Q323)
-    assertFrame(hex("01 01"), r.ask(hex("0e 00 00 00 00 00 00 00 00")));  // SET_ADVERT_LATLON
-    TEST_ASSERT_EQUAL_UINT8(0x0e, r.c.lastRefusal().command);  // for the device's log
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Err::Unsupported), static_cast<uint8_t>(r.c.lastRefusal().err));
+    assertFrame(hex("01 01"), r.ask(hex("25 40 e2 01 00")));  // SET_DEVICE_PIN 123456
+    TEST_ASSERT_EQUAL_UINT8(kSetDevicePin, r.c.lastRefusal().command);
     TEST_ASSERT_EQUAL_UINT32(4, r.c.stats().refused);
 }
 
@@ -1317,14 +1322,6 @@ void test_other_params_are_accepted_only_as_the_device_does() {  // Q423
     assertFrame(hex("01 01"), r.ask(hex("26 00 05 00 00")));
 }
 
-void test_path_hash_mode_and_raw_packets_are_refused() {  // Q440
-    Rig r;
-    assertFrame(hex("01 01"), r.ask(hex("3d 00 01")));  // the reference's example: 2-byte hashes
-    TEST_ASSERT_EQUAL_UINT8(kSetPathHashMode, r.c.lastRefusal().command);
-    assertFrame(hex("01 01"), r.ask(hex("41 00 3e 00 de ad be ef")));  // a zero-hop RAW_CUSTOM
-    TEST_ASSERT_EQUAL_UINT8(kSendRawPacket, r.c.lastRefusal().command);
-}
-
 // After a start, the node list is read back from the card: a command that names or lists nodes waits for it,
 // so the app doesn't hear "not found" for a node the card holds (Q441).
 void test_node_list_commands_wait_for_the_card() {
@@ -1651,10 +1648,547 @@ void test_status_and_discovery_wait_for_the_card() {
     TEST_ASSERT_EQUAL_HEX8(kSent, t.ask(hex("24 04 03 02 01 00 00 00 00 00 5a 5a"))[0]);
 }
 
+// ---- M7 step 3: every other command (Q481-Q490) ----
+
+namespace {
+
+// A device that offers step 3's calls too. Its own export is answered before exportContact() returns, as the
+// device's is (a fresh advert); a node's export and a share are answered later, by the test, as the card is read.
+struct S3Device : M7Device {
+    Companion* companion = nullptr;
+    Bytes ownAdvert = hex("11 00 40 41 42 43");  // what the device's own export gives: its raw advert
+    std::vector<bool> exportsOfSelf;  // each export asked: the device's own, or a node's
+    std::vector<PublicKey> shares;
+    bool known(const PublicKey& key) {
+        for (auto& n : nodes)
+            if (n.key == key) return true;
+        return false;
+    }
+    Err exportContact(const PublicKey* key) override {
+        if (key && !known(*key)) return Err::NotFound;
+        exportsOfSelf.push_back(key == nullptr);
+        if (!key && companion) companion->contactExported(Err::None, ownAdvert.data(), ownAdvert.size());
+        return Err::None;
+    }
+    Err shareContact(const PublicKey& key) override {
+        if (!known(key)) return Err::NotFound;
+        shares.push_back(key);
+        return Err::None;
+    }
+    std::vector<Bytes> imports;
+    Err importErr = Err::None;
+    Err importContact(const uint8_t* raw, size_t len) override {
+        if (importErr != Err::None) return importErr;
+        imports.emplace_back(raw, raw + len);
+        return Err::None;
+    }
+    struct Radio {
+        uint32_t freqKhz, bwHz;
+        uint8_t sf, cr;
+    };
+    std::vector<Radio> radios;
+    std::vector<int8_t> powers;
+    Err radioErr = Err::None;
+    Err setRadio(uint32_t freqKhz, uint32_t bwHz, uint8_t sf, uint8_t cr) override {
+        if (radioErr != Err::None) return radioErr;
+        radios.push_back({freqKhz, bwHz, sf, cr});
+        return Err::None;
+    }
+    Err setTxPower(int8_t dbm) override {
+        if (radioErr != Err::None) return radioErr;
+        powers.push_back(dbm);
+        return Err::None;
+    }
+    void tuning(uint32_t& rx, uint32_t& af) override {
+        rx = 0;  // nothing relayed: no delay
+        af = 9000;  // the 10% airtime cap
+    }
+    std::vector<std::pair<int32_t, int32_t>> positions;
+    Err positionErr = Err::None;
+    Err setPosition(int32_t lat, int32_t lon) override {
+        if (positionErr != Err::None) return positionErr;
+        positions.emplace_back(lat, lon);
+        return Err::None;
+    }
+    int reboots = 0, resets = 0;
+    Err resetErr = Err::None;
+    Err reboot() override {
+        ++reboots;
+        return Err::None;
+    }
+    Err factoryReset() override {
+        if (resetErr != Err::None) return resetErr;
+        ++resets;
+        return Err::None;
+    }
+    Bytes signedData;
+    Err signErr = Err::None;
+    Err sign(const uint8_t* data, size_t len, uint8_t signature[64]) override {
+        if (signErr != Err::None) return signErr;
+        signedData.assign(data, data + len);
+        for (int i = 0; i < 64; ++i) signature[i] = static_cast<uint8_t>(0xA0 + i);
+        return Err::None;
+    }
+    bool gnss = true;
+    std::string customVars() override { return gnss ? "gps:1" : "gps:0"; }
+    Err setCustomVar(const std::string& name, const std::string& value) override {
+        if (name != "gps" || (value != "0" && value != "1")) return Err::IllegalArg;
+        gnss = value == "1";
+        return Err::None;
+    }
+    struct RawData {
+        uint8_t pathLen;
+        Bytes path, payload;
+    };
+    std::vector<RawData> rawData;
+    std::vector<Bytes> rawPackets;
+    Err rawErr = Err::None;
+    Err sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len) override {
+        if (rawErr != Err::None) return rawErr;
+        size_t bytes = (pathLen & 63) * ((pathLen >> 6) + 1);
+        rawData.push_back({pathLen, Bytes(path, path + bytes), Bytes(payload, payload + len)});
+        return Err::None;
+    }
+    Err sendRawPacket(const uint8_t* raw, size_t len) override {
+        if (rawErr != Err::None) return rawErr;
+        rawPackets.emplace_back(raw, raw + len);
+        return Err::None;
+    }
+    uint8_t hashMode = 0;
+    Err setPathHashMode(uint8_t mode) override {
+        hashMode = mode;
+        return Err::None;
+    }
+    uint8_t pathHashMode() override { return hashMode; }
+};
+
+struct S3Rig : RigOf<S3Device> {
+    S3Rig() { dev.companion = &c; }
+};
+
+Bytes ascii(uint8_t code, const char* text) {
+    Bytes f = {code};
+    for (const char* p = text; *p; ++p) f.push_back(static_cast<uint8_t>(*p));
+    return f;
+}
+
+}  // namespace
+
+// A device without step 3's calls answers each as before, once upstream's own checks pass.
+void test_a_device_without_step_3_refuses_as_before() {
+    OldRig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    assertFrame(hex("01 01"), r.ask(withKey(kShareContact, a.key)));
+    assertFrame(hex("01 01"), r.ask(hex("11")));
+    assertFrame(hex("01 01"), r.ask(withKey(kExportContact, a.key)));
+    assertFrame(hex("01 01"), r.ask(cat(hex("12"), repeat(0x11, 98))));
+    assertFrame(hex("01 01"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 08 08")));
+    assertFrame(hex("01 01"), r.ask(hex("0c 16")));
+    assertFrame(hex("01 01"), r.ask(hex("0e 00 00 00 00 00 00 00 00")));
+    assertFrame(hex("01 01"), r.ask(ascii(kReboot, "reboot")));
+    assertFrame(hex("01 01"), r.ask(ascii(kFactoryReset, "reset")));
+    assertFrame(hex("13 00 00 08 00 00"), r.ask(hex("21")));  // signing starts: the device is asked at the end
+    assertFrame(hex("01 01"), r.ask(hex("23")));
+    assertFrame(hex("15"), r.ask(hex("28")));  // as upstream on a board without sensor settings
+    assertFrame(hex("01 01"), r.ask(ascii(kSetCustomVar, "gps:1")));
+    assertFrame(hex("01 01"), r.ask(hex("19 00 de ad be ef")));
+    assertFrame(hex("01 01"), r.ask(hex("41 00 3e 00 de ad be ef")));
+    assertFrame(hex("01 01"), r.ask(hex("3d 00 01")));
+    assertFrame(hex("17 00 00 00 00 e8 03 00 00"), r.ask(hex("2b")));  // the reference's example: af 1.0
+}
+
+// EXPORT_CONTACT for the device itself (Q481): `11` alone, or anything shorter than a key, is its own advert, which
+// the device makes at once.
+void test_the_devices_own_export_is_answered_at_once() {
+    S3Rig r;
+    assertFrame(cat(hex("0b"), r.dev.ownAdvert), r.ask(hex("11")));
+    assertFrame(cat(hex("0b"), r.dev.ownAdvert), r.ask(hex("11 ab cd")));
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.exportsOfSelf.size());
+    TEST_ASSERT_TRUE(r.dev.exportsOfSelf[0] && r.dev.exportsOfSelf[1]);
+    TEST_ASSERT_FALSE(r.c.answerOnItsWay());
+    assertFrame(hex("09 c0 3e 15 69"), r.ask(hex("05")));  // nothing held behind it
+}
+
+// A node's export is its last advert, read back from the card: the answer comes later. Meanwhile the app gets
+// nothing, and what it sends waits behind it, in order.
+void test_a_nodes_export_is_answered_when_the_card_is_read() {
+    S3Rig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    TEST_ASSERT_TRUE(r.ask(withKey(kExportContact, a.key)).empty());
+    TEST_ASSERT_TRUE(r.c.answerOnItsWay());
+    TEST_ASSERT_FALSE(r.dev.exportsOfSelf[0]);
+    TEST_ASSERT_TRUE(r.ask(hex("05")).empty());  // held behind it
+    Bytes advert = hex("12 02 5a 7c ab cd ef 01");  // as received, by two hops
+    r.sink.out.clear();
+    r.c.contactExported(Err::None, advert.data(), advert.size());
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    assertFrame(cat(hex("0b"), advert), r.sink.out[0]);
+    TEST_ASSERT_EQUAL_HEX8(kCurrTime, r.sink.out[1][0]);
+    // Nothing kept on the card: upstream's "not found".
+    TEST_ASSERT_TRUE(r.ask(withKey(kExportContact, a.key)).empty());
+    r.c.contactExported(Err::NotFound, nullptr, 0);
+    assertFrame(hex("01 02"), r.sink.last());
+    TEST_ASSERT_EQUAL_UINT8(kExportContact, r.c.lastRefusal().command);
+    // Not on the list: at once.
+    PublicKey other;
+    keyOf(other, 0x90);
+    assertFrame(hex("01 02"), r.ask(withKey(kExportContact, other)));
+    // A second answer, or one nobody asked for: nothing.
+    r.sink.out.clear();
+    r.c.contactExported(Err::None, advert.data(), advert.size());
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+}
+
+// 175 bytes of advert fill a frame; longer (one that came over many hops keeps its path) can't go: upstream's
+// writeFrame drops it and the app waits for nothing, here it hears `01 03`.
+void test_an_export_longer_than_a_frame_is_refused() {
+    S3Rig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    Bytes most = repeat(0x5a, 175), over = repeat(0x5a, 176);
+    r.ask(withKey(kExportContact, a.key));
+    r.c.contactExported(Err::None, most.data(), most.size());
+    assertFrame(cat(hex("0b"), most), r.sink.last());
+    r.ask(withKey(kExportContact, a.key));
+    r.c.contactExported(Err::None, over.data(), over.size());
+    assertFrame(hex("01 03"), r.sink.last());
+}
+
+// The phone going away drops the answer on its way, and the commands behind it; a late answer reaches nobody, and
+// the next connection is answered at once.
+void test_a_pending_export_goes_with_the_phone() {
+    S3Rig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    r.ask(withKey(kExportContact, a.key));
+    r.ask(hex("05"));
+    r.c.connected(false);
+    r.c.connected(true);
+    TEST_ASSERT_FALSE(r.c.answerOnItsWay());
+    r.sink.out.clear();
+    Bytes advert = hex("12 00 ab cd");
+    r.c.contactExported(Err::None, advert.data(), advert.size());
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+    assertFrame(hex("09 c0 3e 15 69"), r.ask(hex("05")));
+}
+
+// A second export, or anything else, while one is on its way: held, at most four, as behind the node list (Q441).
+void test_commands_wait_behind_an_answer_on_its_way() {
+    S3Rig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    r.ask(withKey(kExportContact, a.key));
+    TEST_ASSERT_TRUE(r.ask(withKey(kExportContact, a.key)).empty());
+    TEST_ASSERT_TRUE(r.ask(hex("05")).empty());
+    TEST_ASSERT_TRUE(r.ask(hex("05")).empty());
+    TEST_ASSERT_TRUE(r.ask(hex("05")).empty());
+    assertFrame(hex("01 04"), r.ask(hex("05")));  // a fifth
+    Bytes first = hex("12 00 01"), second = hex("12 00 02");
+    r.sink.out.clear();
+    r.c.contactExported(Err::None, first.data(), first.size());
+    TEST_ASSERT_EQUAL_size_t(1, r.sink.out.size());  // the second export is on its way now: the rest wait for it
+    assertFrame(hex("0b 12 00 01"), r.sink.out[0]);
+    r.c.contactExported(Err::None, second.data(), second.size());
+    TEST_ASSERT_EQUAL_size_t(5, r.sink.out.size());
+    assertFrame(hex("0b 12 00 02"), r.sink.out[1]);
+    for (size_t i = 2; i < 5; ++i) TEST_ASSERT_EQUAL_HEX8(kCurrTime, r.sink.out[i][0]);
+}
+
+// SHARE_CONTACT (Q481): the node's last advert sent again once read from the card; `00`, or why not.
+void test_a_contact_is_shared_once_its_advert_is_read() {
+    S3Rig r;
+    Contact a = alice();
+    r.dev.nodes.push_back(a);
+    TEST_ASSERT_TRUE(r.ask(withKey(kShareContact, a.key)).empty());
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.shares.size());
+    TEST_ASSERT_TRUE(r.dev.shares[0] == a.key);
+    r.c.contactShared(Err::None);
+    assertFrame(hex("00"), r.sink.last());
+    r.ask(withKey(kShareContact, a.key));
+    r.c.contactShared(Err::TableFull);  // no advert kept, or no packet
+    assertFrame(hex("01 03"), r.sink.last());
+    TEST_ASSERT_EQUAL_UINT8(kShareContact, r.c.lastRefusal().command);
+    r.c.contactExported(Err::None, nullptr, 0);  // not the answer on its way: ignored
+    PublicKey other;
+    keyOf(other, 0x90);
+    assertFrame(hex("01 02"), r.ask(withKey(kShareContact, other)));
+    assertFrame(hex("01 02"), r.ask(hex("10 ab cd ef")));  // upstream reads the key past the frame: nothing found
+}
+
+// IMPORT_CONTACT (Q481): longer than 98 bytes, as upstream; `00` once the device takes it.
+void test_a_contact_is_imported() {
+    S3Rig r;
+    Bytes advert = repeat(0x11, 99);
+    advert[0] = 0x11;  // FLOOD ADVERT
+    assertFrame(hex("00"), r.ask(cat(hex("12"), advert)));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.imports.size());
+    assertFrame(advert, r.dev.imports[0]);
+    assertFrame(hex("01 01"), r.ask(cat(hex("12"), repeat(0x11, 97))));  // 98 bytes in all: upstream's guard
+    r.dev.importErr = Err::IllegalArg;  // not an advert
+    assertFrame(hex("01 06"), r.ask(cat(hex("12"), advert)));
+}
+
+// Share, export and import name nodes: after a start they wait for the node list (Q441).
+void test_export_share_and_import_wait_for_the_card() {
+    S3Rig r;
+    r.dev.ready = false;
+    Contact a = alice();
+    TEST_ASSERT_TRUE(r.ask(withKey(kShareContact, a.key)).empty());
+    TEST_ASSERT_TRUE(r.ask(hex("11")).empty());
+    r.dev.nodes.push_back(a);
+    r.dev.ready = true;
+    r.sink.out.clear();
+    r.c.contactsReadyNow();
+    TEST_ASSERT_TRUE(r.sink.out.empty());  // the share is on its way, the export behind it
+    r.c.contactShared(Err::None);
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    assertFrame(hex("00"), r.sink.out[0]);
+    assertFrame(cat(hex("0b"), r.dev.ownAdvert), r.sink.out[1]);
+}
+
+// SET_RADIO_PARAMS (Q482): upstream's ranges, then the device's own rules. The optional client-repeat byte only
+// as 0: the device doesn't repeat (Q438).
+void test_radio_params_are_checked_then_the_devices() {
+    S3Rig r;
+    assertFrame(hex("00"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 08 08")));  // 869.618 MHz, 62.5 kHz, SF8, CR8
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.radios.size());
+    TEST_ASSERT_EQUAL_UINT32(869618, r.dev.radios[0].freqKhz);
+    TEST_ASSERT_EQUAL_UINT32(62500, r.dev.radios[0].bwHz);
+    TEST_ASSERT_EQUAL_UINT8(8, r.dev.radios[0].sf);
+    TEST_ASSERT_EQUAL_UINT8(8, r.dev.radios[0].cr);
+    assertFrame(hex("00"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 08 08 00")));
+    assertFrame(hex("01 06"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 08 08 01")));  // client repeat
+    assertFrame(hex("01 06"), r.ask(hex("0b ef 49 02 00 24 f4 00 00 08 08")));  // 149.999 MHz
+    assertFrame(hex("01 06"), r.ask(hex("0b f2 44 0d 00 57 1b 00 00 08 08")));  // 6.999 kHz
+    assertFrame(hex("01 06"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 0d 08")));  // SF13
+    assertFrame(hex("01 06"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 08 04")));  // CR 4/4
+    assertFrame(hex("01 06"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 08")));  // upstream reads CR past the frame
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.radios.size());
+    r.dev.radioErr = Err::IllegalArg;  // outside Settings' rules
+    assertFrame(hex("01 06"), r.ask(hex("0b f2 44 0d 00 24 f4 00 00 0b 08")));
+    TEST_ASSERT_EQUAL_UINT8(kSetRadioParams, r.c.lastRefusal().command);
+}
+
+// SET_RADIO_TX_POWER (Q482): -9 to the device's most (SELF_INFO's), then the device's rules.
+void test_tx_power_is_checked_then_the_devices() {
+    S3Rig r;
+    assertFrame(hex("00"), r.ask(hex("0c 16")));  // +22 dBm
+    assertFrame(hex("00"), r.ask(hex("0c f7")));  // -9 dBm
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.powers.size());
+    TEST_ASSERT_EQUAL_INT8(22, r.dev.powers[0]);
+    TEST_ASSERT_EQUAL_INT8(-9, r.dev.powers[1]);
+    assertFrame(hex("01 06"), r.ask(hex("0c 17")));  // over the most
+    assertFrame(hex("01 06"), r.ask(hex("0c f6")));  // -10
+    assertFrame(hex("01 06"), r.ask(hex("0c")));  // upstream reads byte 1 past the frame
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.powers.size());
+    r.dev.radioErr = Err::IllegalArg;
+    assertFrame(hex("01 06"), r.ask(hex("0c 0e")));
+}
+
+// GET_TUNING_PARAMS answers what the device uses; SET is refused, its airtime factor could lift the cap (Q482).
+void test_tuning_is_read_never_set() {
+    S3Rig r;
+    assertFrame(hex("17 00 00 00 00 28 23 00 00"), r.ask(hex("2b")));  // rx delay 0, af 9.0
+    assertFrame(hex("01 01"), r.ask(hex("15 00 00 00 00 e8 03 00 00")));
+    TEST_ASSERT_EQUAL_UINT8(kSetTuningParams, r.c.lastRefusal().command);
+    assertFrame(hex("01 01"), r.ask(hex("15")));
+}
+
+// SET_ADVERT_LATLON (Q483): within +-90 and +-180 degrees, then the device's; the altitude is ignored.
+void test_the_position_is_checked_then_the_devices() {
+    S3Rig r;
+    assertFrame(hex("00"), r.ask(hex("0e d0 e8 07 03 d0 9f bd ff")));  // 50.85, -4.35
+    assertFrame(hex("00"), r.ask(hex("0e d0 e8 07 03 d0 9f bd ff 64 00 00 00")));  // and 100 m
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.positions.size());
+    TEST_ASSERT_EQUAL_INT32(50850000, r.dev.positions[0].first);
+    TEST_ASSERT_EQUAL_INT32(-4350000, r.dev.positions[0].second);
+    assertFrame(hex("01 06"), r.ask(hex("0e 81 4a 5d 05 00 00 00 00")));  // 90.000001
+    assertFrame(hex("01 06"), r.ask(hex("0e 00 00 00 00 ff 6a 45 f5")));  // -180.000001
+    assertFrame(hex("01 01"), r.ask(hex("0e d0 e8 07 03 d0 9f bd")));  // upstream's guard: 9 bytes
+    r.dev.positionErr = Err::IllegalArg;
+    assertFrame(hex("01 06"), r.ask(hex("0e 00 00 00 00 00 00 00 00")));
+    TEST_ASSERT_EQUAL_size_t(2, r.dev.positions.size());
+}
+
+// REBOOT (Q486): "reboot", matched on its 6 bytes, and no reply.
+void test_reboot_restarts_without_a_reply() {
+    S3Rig r;
+    TEST_ASSERT_TRUE(r.ask(ascii(kReboot, "reboot")).empty());
+    TEST_ASSERT_EQUAL_INT(1, r.dev.reboots);
+    TEST_ASSERT_TRUE(r.ask(ascii(kReboot, "reboot now")).empty());  // as upstream: the first 6 bytes
+    TEST_ASSERT_EQUAL_INT(2, r.dev.reboots);
+    assertFrame(hex("01 01"), r.ask(ascii(kReboot, "reboo")));  // upstream compares past the frame
+    assertFrame(hex("01 01"), r.ask(ascii(kReboot, "rebook")));
+    assertFrame(hex("01 01"), r.ask(hex("13")));
+    TEST_ASSERT_EQUAL_INT(2, r.dev.reboots);
+}
+
+// FACTORY_RESET (Q487): asked on the device's screen; the app's answer is the owner's: `00` for a yes, `01 01` for
+// Cancel or no answer. Meanwhile what the app sends waits.
+void test_a_factory_reset_waits_for_the_owner() {
+    S3Rig r;
+    TEST_ASSERT_TRUE(r.ask(ascii(kFactoryReset, "reset")).empty());
+    TEST_ASSERT_EQUAL_INT(1, r.dev.resets);
+    TEST_ASSERT_TRUE(r.ask(hex("05")).empty());
+    r.sink.out.clear();
+    r.c.factoryResetAnswered(false);
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    assertFrame(hex("01 01"), r.sink.out[0]);
+    TEST_ASSERT_EQUAL_HEX8(kCurrTime, r.sink.out[1][0]);
+    TEST_ASSERT_EQUAL_UINT8(kFactoryReset, r.c.lastRefusal().command);
+    r.ask(ascii(kFactoryReset, "reset"));
+    r.c.factoryResetAnswered(true);
+    assertFrame(hex("00"), r.sink.last());
+    // Asked again while the question is open: the device says it is busy, at once.
+    r.dev.resetErr = Err::BadState;
+    assertFrame(hex("01 04"), r.ask(ascii(kFactoryReset, "reset")));
+    TEST_ASSERT_FALSE(r.c.answerOnItsWay());
+    assertFrame(hex("01 01"), r.ask(ascii(kFactoryReset, "rese")));
+    // The phone gone: its answer goes nowhere.
+    r.dev.resetErr = Err::None;
+    r.ask(ascii(kFactoryReset, "reset"));
+    r.c.connected(false);
+    r.c.connected(true);
+    r.sink.out.clear();
+    r.c.factoryResetAnswered(true);
+    TEST_ASSERT_TRUE(r.sink.out.empty());
+}
+
+// Signing (Q488): START tells the most, 2 KB; DATA adds to it, FINISH signs all of it. The buffer is held only
+// between START and FINISH.
+void test_signing_holds_2_kb_until_finish() {
+    S3Rig r;
+    assertFrame(hex("13 00 00 08 00 00"), r.ask(hex("21")));
+    TEST_ASSERT_TRUE(r.c.signing());
+    Bytes all;
+    for (size_t sent = 0; sent < kMaxSignData;) {
+        size_t n = std::min<size_t>(170, kMaxSignData - sent);
+        Bytes chunk(n, 0);
+        for (size_t i = 0; i < n; ++i) chunk[i] = static_cast<uint8_t>(sent + i);
+        all.insert(all.end(), chunk.begin(), chunk.end());
+        assertFrame(hex("00"), r.ask(cat(hex("22"), chunk)));
+        sent += n;
+    }
+    assertFrame(hex("01 03"), r.ask(hex("22 ff")));  // 2 KB + 1
+    Bytes sig = r.ask(hex("23"));
+    TEST_ASSERT_EQUAL_size_t(65, sig.size());
+    TEST_ASSERT_EQUAL_HEX8(kSignature, sig[0]);
+    TEST_ASSERT_EQUAL_HEX8(0xA0, sig[1]);
+    TEST_ASSERT_EQUAL_HEX8(0xDF, sig[64]);
+    assertFrame(all, r.dev.signedData);  // what came before the refusal is kept
+    TEST_ASSERT_FALSE(r.c.signing());
+    assertFrame(hex("01 04"), r.ask(hex("23")));  // no START
+    assertFrame(hex("01 04"), r.ask(hex("22 ab")));
+    assertFrame(hex("01 01"), r.ask(hex("22")));  // upstream's guard: a byte at least
+}
+
+void test_a_new_start_or_the_phone_leaving_ends_signing() {
+    S3Rig r;
+    r.ask(hex("21"));
+    r.ask(hex("22 ab cd"));
+    r.ask(hex("21"));  // anew: what came before is gone
+    TEST_ASSERT_EQUAL_HEX8(kSignature, r.ask(hex("23"))[0]);
+    TEST_ASSERT_EQUAL_size_t(0, r.dev.signedData.size());
+    r.ask(hex("21"));
+    r.c.connected(false);
+    TEST_ASSERT_FALSE(r.c.signing());
+    r.c.connected(true);
+    assertFrame(hex("01 04"), r.ask(hex("22 ab")));
+    r.ask(hex("21"));  // a device that won't sign: its error, and the buffer freed all the same
+    r.dev.signErr = Err::Unsupported;
+    assertFrame(hex("01 01"), r.ask(hex("23")));
+    TEST_ASSERT_FALSE(r.c.signing());
+}
+
+// Custom vars (Q489): `gps` only, read and set.
+void test_custom_vars_are_gps_only() {
+    S3Rig r;
+    assertFrame(ascii(kCustomVars, "gps:1"), r.ask(hex("28")));
+    assertFrame(hex("00"), r.ask(ascii(kSetCustomVar, "gps:0")));
+    assertFrame(ascii(kCustomVars, "gps:0"), r.ask(hex("28")));
+    assertFrame(hex("01 06"), r.ask(ascii(kSetCustomVar, "gps")));  // no ':'
+    assertFrame(hex("01 06"), r.ask(ascii(kSetCustomVar, "gps:2")));
+    assertFrame(hex("01 06"), r.ask(ascii(kSetCustomVar, "gps_interval:60")));
+    assertFrame(hex("01 01"), r.ask(ascii(kSetCustomVar, "g:")));  // upstream's guard: 4 bytes
+    assertFrame(hex("00"), r.ask(cat(ascii(kSetCustomVar, "gps:1"), hex("00 7a"))));  // read up to a NUL
+    TEST_ASSERT_TRUE(r.dev.gnss);
+}
+
+// SEND_RAW_DATA (Q490): direct by the path given, a payload of 4 bytes at least.
+void test_raw_data_is_sent_direct() {
+    S3Rig r;
+    assertFrame(hex("00"), r.ask(hex("19 02 5a 7c de ad be ef")));
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.rawData.size());
+    TEST_ASSERT_EQUAL_UINT8(2, r.dev.rawData[0].pathLen);
+    assertFrame(hex("5a 7c"), r.dev.rawData[0].path);
+    assertFrame(hex("de ad be ef"), r.dev.rawData[0].payload);
+    assertFrame(hex("00"), r.ask(hex("19 41 5a 7c de ad be ef")));  // one 2-byte hash
+    assertFrame(hex("5a 7c"), r.dev.rawData[1].path);
+    assertFrame(hex("00"), r.ask(hex("19 00 de ad be ef")));  // zero hop
+    assertFrame(hex("01 01"), r.ask(hex("19 ff de ad be ef")));  // flood: "not supported (yet)"
+    assertFrame(hex("01 01"), r.ask(hex("19 c1 de ad be ef")));  // 4-byte hashes: reserved
+    assertFrame(hex("01 01"), r.ask(hex("19 00 de ad be")));  // upstream's guard: 6 bytes
+    assertFrame(hex("01 06"), r.ask(hex("19 02 5a 7c de ad be")));  // a 3-byte payload
+    assertFrame(hex("01 06"), r.ask(hex("19 05 5a 7c de ad")));  // the path runs past the frame
+    TEST_ASSERT_EQUAL_size_t(3, r.dev.rawData.size());
+    r.dev.rawErr = Err::TableFull;  // not sent
+    assertFrame(hex("01 03"), r.ask(hex("19 00 de ad be ef")));
+}
+
+void test_raw_data_heard_is_pushed_to_a_connected_app() {
+    S3Rig r;
+    Bytes payload = hex("de ad be ef");
+    r.sink.out.clear();
+    r.c.rawData(7.25f, -75, payload.data(), payload.size());
+    assertFrame(hex("84 1d b5 ff de ad be ef"), r.sink.last());
+    Bytes most = repeat(0x77, 172), over = repeat(0x77, 173);
+    r.c.rawData(-3.5f, -120, most.data(), most.size());
+    assertFrame(cat(hex("84 f2 88 ff"), most), r.sink.last());
+    r.c.rawData(-3.5f, -120, over.data(), over.size());  // not cut: not pushed
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    r.c.connected(false);
+    r.c.rawData(7.25f, -75, payload.data(), payload.size());
+    TEST_ASSERT_EQUAL_size_t(2, r.sink.out.size());
+    TEST_ASSERT_EQUAL_size_t(0, r.c.waiting());  // never queued
+}
+
+// SEND_RAW_PACKET (Q490): a packet that parses as upstream's tryParsePacket, sent as it is.
+void test_a_raw_packet_must_parse() {
+    S3Rig r;
+    assertFrame(hex("00"), r.ask(hex("41 00 3e 00 de ad be ef")));  // the reference's zero-hop RAW_CUSTOM
+    TEST_ASSERT_EQUAL_size_t(1, r.dev.rawPackets.size());
+    assertFrame(hex("3e 00 de ad be ef"), r.dev.rawPackets[0]);
+    assertFrame(hex("00"), r.ask(hex("41 01 3c 01 02 03 04 00 de ad")));  // transport flood: its 4 codes
+    assertFrame(hex("00"), r.ask(hex("41 00 3e 00")));  // no payload: upstream parses it
+    assertFrame(hex("01 06"), r.ask(hex("41 00 7e 00 de ad be ef")));  // payload version 2
+    assertFrame(hex("01 06"), r.ask(hex("41 00 3e c0 de ad be ef")));  // path mode 3
+    assertFrame(hex("01 06"), r.ask(hex("41 00 3e 05 5a 7c")));  // the path past the packet
+    assertFrame(hex("01 06"), r.ask(hex("41 00 3c 01 02 03")));  // the transport codes past it
+    assertFrame(hex("01 01"), r.ask(hex("41 00 3e")));  // upstream's guard: 4 bytes
+    TEST_ASSERT_EQUAL_size_t(3, r.dev.rawPackets.size());
+    r.dev.rawErr = Err::TableFull;
+    assertFrame(hex("01 03"), r.ask(hex("41 00 3e 00 de ad be ef")));
+}
+
+// SET_PATH_HASH_MODE (Q490): 0 to 2, and DEVICE_INFO says it.
+void test_the_path_hash_mode_is_set_and_reported() {
+    S3Rig r;
+    TEST_ASSERT_EQUAL_UINT8(0, r.ask(hex("16 03"))[81]);
+    assertFrame(hex("00"), r.ask(hex("3d 00 01")));  // the reference's example: 2-byte hashes
+    TEST_ASSERT_EQUAL_UINT8(1, r.dev.hashMode);
+    TEST_ASSERT_EQUAL_UINT8(1, r.ask(hex("16 03"))[81]);
+    assertFrame(hex("01 06"), r.ask(hex("3d 00 03")));
+    assertFrame(hex("01 01"), r.ask(hex("3d 01 01")));  // upstream's guard: byte 1 is 0
+    assertFrame(hex("01 01"), r.ask(hex("3d 00")));
+    TEST_ASSERT_EQUAL_UINT8(1, r.dev.hashMode);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_unknown_and_short_frames_get_unsupported);
-    RUN_TEST(test_the_key_and_the_radio_settings_are_refused);
+    RUN_TEST(test_the_private_key_is_disabled_and_the_pin_refused);
     RUN_TEST(test_the_app_renames_the_device);
     RUN_TEST(test_a_device_without_rename_refuses_it);
     RUN_TEST(test_a_frame_over_176_bytes_is_dropped_unanswered);
@@ -1708,7 +2242,6 @@ int main(int, char**) {
     RUN_TEST(test_the_flood_scope_key_is_kept_until_the_next_start);
     RUN_TEST(test_the_default_flood_scope_is_the_devices);
     RUN_TEST(test_other_params_are_accepted_only_as_the_device_does);
-    RUN_TEST(test_path_hash_mode_and_raw_packets_are_refused);
     RUN_TEST(test_node_list_commands_wait_for_the_card);
     RUN_TEST(test_at_most_four_commands_wait_for_the_card);
     RUN_TEST(test_a_login_goes_to_any_node);
@@ -1720,5 +2253,27 @@ int main(int, char**) {
     RUN_TEST(test_a_path_discovery_is_sent_by_flood_and_its_answer_pushed);
     RUN_TEST(test_the_rx_log_goes_only_to_a_connected_app);
     RUN_TEST(test_status_and_discovery_wait_for_the_card);
+    RUN_TEST(test_a_device_without_step_3_refuses_as_before);
+    RUN_TEST(test_the_devices_own_export_is_answered_at_once);
+    RUN_TEST(test_a_nodes_export_is_answered_when_the_card_is_read);
+    RUN_TEST(test_an_export_longer_than_a_frame_is_refused);
+    RUN_TEST(test_a_pending_export_goes_with_the_phone);
+    RUN_TEST(test_commands_wait_behind_an_answer_on_its_way);
+    RUN_TEST(test_a_contact_is_shared_once_its_advert_is_read);
+    RUN_TEST(test_a_contact_is_imported);
+    RUN_TEST(test_export_share_and_import_wait_for_the_card);
+    RUN_TEST(test_radio_params_are_checked_then_the_devices);
+    RUN_TEST(test_tx_power_is_checked_then_the_devices);
+    RUN_TEST(test_tuning_is_read_never_set);
+    RUN_TEST(test_the_position_is_checked_then_the_devices);
+    RUN_TEST(test_reboot_restarts_without_a_reply);
+    RUN_TEST(test_a_factory_reset_waits_for_the_owner);
+    RUN_TEST(test_signing_holds_2_kb_until_finish);
+    RUN_TEST(test_a_new_start_or_the_phone_leaving_ends_signing);
+    RUN_TEST(test_custom_vars_are_gps_only);
+    RUN_TEST(test_raw_data_is_sent_direct);
+    RUN_TEST(test_raw_data_heard_is_pushed_to_a_connected_app);
+    RUN_TEST(test_a_raw_packet_must_parse);
+    RUN_TEST(test_the_path_hash_mode_is_set_and_reported);
     return UNITY_END();
 }

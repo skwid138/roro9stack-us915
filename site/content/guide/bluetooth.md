@@ -51,8 +51,14 @@ The app's **Configure your device** wizard fails at some steps (the device keeps
 | **The device's own telemetry** | Its battery, its temperature and, while the GNSS has a fix, its position |
 | **Device console** | Commands run on the device itself: see below |
 | **Statistics** | The device's radio and packet counts since the start |
+| **Share**, **Export**, **Import** a contact | A node's last advert as the device received it, kept with the node on the card: **Export** gives it to the app (to publish a repeater on the [MeshCore map](#a-node-on-the-map), or as a link), **Share** sends it again to the nodes in range, **Import** adds a node from one. Exporting the device itself gives a fresh advert of its own. Only adverts heard since v0.38.0 are kept: a node heard before needs a new advert first |
+| **Sign** | Signs up to 2 KB with the device's key, for a service that asks the device to prove who it is (the map does) |
+| **Reboot** | Restarts the device |
+| **Factory reset** | Asks on the device's screen first, **Cancel** chosen: see [factory reset](#factory-reset) |
+| **Custom vars** | `gps`: the GNSS on (1) or off (0), as Settings switches it |
+| **Raw data**, **raw packets**, **path hash mode** | Sent as given, within the [10% airtime limit](/guide/mesh/#rules-it-keeps); a raw packet must be one MeshCore can read. The path hash mode applies to the floods the device starts |
 
-What it **can't** do: change the device's position or radio settings (Settings owns them), or reach its key, which leaves the device by USB only. It can change the device's **Name** (1 to 31 bytes from the app), as Settings would: it goes out in the next advert. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
+What it **can't** do: change the device's position or radio settings (Settings owns them: the app's radio, power and position are taken only when they are the ones the device already uses, and a position of 0, 0 stops the adverts carrying one), change its tuning (the receive delay and airtime factor, which the airtime limit relies on), set its PIN, or reach its key, which leaves the device by USB only (the app says the export is **disabled**). It can change the device's **Name** (1 to 31 bytes from the app), as Settings would: it goes out in the next advert. The device's rules hold for the app too: with **Mesh** on **Listening**, its messages are refused (the app says **Bad State**), and the [10% airtime limit](/guide/mesh/#rules-it-keeps) counts what it sends.
 
 **Messages wait for the phone:** while it is away, the device keeps the last **16** messages it receives for it, and the app gets them when it connects again. A private message sent to the device while the phone is away is still marked delivered at once: the device received it.
 
@@ -67,6 +73,14 @@ The app administers a MeshCore repeater through the device, as [Repeater Admin](
 **A wrong password gets no answer at all**, as from MeshCore's own firmware: the app's wait ends on its own. **Without the real time**, the device refuses the login and every request to a repeater (the app says **Bad State**), since the repeater would drop them as replays: let Wi-Fi, a GNSS fix or the phone set the clock first. A successful admin login makes the repeater a **favourite**, so a full node list doesn't drop it.
 
 **Trace path** goes along the path you give and comes back with the SNR each hop heard it at. **Discover path** asks a node by flood, within the [10% airtime limit](/guide/mesh/#rules-it-keeps), and shows the way there and back without changing the route the device keeps. The **RX log** lists every packet heard while the app is connected, and costs no airtime and under 1 KB of memory; when Bluetooth can't keep up, packets are left out of it, never the app's answers.
+
+## A node on the map
+
+The app's **publish on the map** works through the device: open the node's contact (a repeater you administer, say) and publish it. The app asks the device for the node's advert as it was received, then has the device sign its request. The node must have advertised since the device's update to v0.38.0: in [Repeater Admin](/guide/repeater-admin/), **Adverts** → **Zero-hop advert** makes your repeater send one now.
+
+## Factory reset
+
+The app's **factory reset** doesn't erase anything by itself: the device asks on its screen, over any App, **Factory reset? Cancel in 30 s**, with **Cancel** chosen. **Erase** removes the mesh's state only: the device's MeshCore key (a new one is made when it next sends), its channels, the passwords kept for rooms and repeaters, its position setting, and `/mesh/` on the card, so every node and conversation. Wi-Fi, Bluetooth, the name and the other Apps' settings stay. The device then restarts. **Cancel**, or no answer in 30 seconds, keeps everything, and the app is told it was refused.
 
 ## The device console
 

@@ -4,6 +4,7 @@
 #include "platform/out.h"
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -55,6 +56,10 @@ class MeshObserver {
     virtual void meshPathDiscovered(const mesh::DiscoveredPath& path) { (void)path; }
     virtual void meshRawPacket(float snr, float rssi, const uint8_t* raw, size_t len) {
         (void)snr, (void)rssi, (void)raw, (void)len;
+    }
+    // M7 step 3 (Q490): a direct raw data packet heard (RAW_CUSTOM), its payload as sent.
+    virtual void meshRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) {
+        (void)snr, (void)rssi, (void)payload, (void)len;
     }
 };
 
@@ -144,6 +149,22 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     std::string discoverPath(const meshcore::PublicKey& node, mesh::Sent& out);
     void setRawLog(bool on);
 
+    // M7 step 3, for the phone's app. Q481: a node's last advert as received, read back from its line on the
+    // card in the storage task, then handed to `done` on the main loop (empty: none kept, or not on the card);
+    // the device's own, a fresh advert (its position as Settings rounds it, when adverts carry it); a raw advert
+    // sent again zero-hop with transport codes {0, 0}; one imported, handled as an advert heard. Q488: the
+    // device's signature. Q490, under the airtime cap: raw data direct by a path, a raw packet that parses,
+    // the path hash mode (0-2) of the floods the device starts. Each send says "" or why not.
+    void lastAdvert(const meshcore::PublicKey& node, std::function<void(std::vector<uint8_t>)> done);
+    std::string selfAdvert(std::vector<uint8_t>& raw);
+    std::string shareAdvert(const std::vector<uint8_t>& raw);
+    std::string importAdvert(const uint8_t* raw, size_t len);
+    bool sign(const uint8_t* data, size_t len, uint8_t signature[64]);
+    std::string sendRawData(uint8_t pathLen, const uint8_t* path, const uint8_t* payload, size_t len);
+    std::string sendRawPacket(const uint8_t* raw, size_t len);
+    std::string setPathHashMode(uint8_t mode);
+    uint8_t pathHashMode() const;  // as kept in Settings (DEVICE_INFO's byte 81)
+
     // The Repeater Admin App (M7 step 2, Q467-Q475): one repeater at a time. While `admin` is set, what the App
     // sends that repeater is answered to it, not to the phone's app: its login, its commands' replies (matched by
     // their `xx|` prefix), its requests' and its traces' answers (by their tags). Each send says "" or why not;
@@ -209,6 +230,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     uint32_t airtimeFor(size_t len) override;
     // mesh::Listener
     void onNode(const mesh::NodeRecord& node, bool isNew) override;
+    void onAdvert(const mesh::NodeRecord& node, bool isNew, const uint8_t* raw, size_t len) override;  // Q481
+    void onRawData(float snr, int16_t rssi, const uint8_t* payload, size_t len) override;  // Q490
     void onChannelMessage(const mesh::ChannelMessage& message) override;
     void onDirectMessage(const mesh::DirectMessage& message) override;
     void onSendUpdate(const mesh::SendUpdate& update) override;
@@ -231,6 +254,8 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
     std::string nameOf(const meshcore::PublicKey& key) const;  // the Node's name from the node list, "" when it isn't on it
     std::string authorName(const uint8_t prefix[4]) const;  // a room post's author: from the node list, or hex
     std::string sendable() const;  // "" when a message or an advert can go now, otherwise why not
+    // Where this device's adverts say it is (Q307, Q317): false when they carry no position.
+    bool advertPosition(double& lat, double& lon) const;
     void notify(const std::string& text);
 
     void enable(uint32_t nowMs);
@@ -286,6 +311,19 @@ class MeshService : public Service, private mesh::Host, private mesh::Listener, 
         mesh::RestoredList messages;
     };
     std::atomic<Loaded*> loaded_{nullptr};
+    // A node's last advert read back from the card (Q481). The storage task fills `advert` and then sets `ended`
+    // (release), or only sets it when the job is dropped (no card): the main loop reads `advert` once it sees
+    // `ended` (acquire), and it is the main loop's alone from then on. `done` stays on the main loop.
+    struct AdvertRead {
+        std::vector<uint8_t> advert;
+        std::atomic<bool> ended{false};
+    };
+    struct AdvertAsk {
+        std::shared_ptr<AdvertRead> read;
+        std::function<void(std::vector<uint8_t>)> done;
+    };
+    std::vector<AdvertAsk> adverts_;
+    void answerAdverts();  // the main loop's: each read that ended handed to its `done`
     // Moved on by each start and stop (main loop only): a job whose number is no longer it was queued by
     // a start since gone, and drops what it reads.
     std::atomic<uint32_t> generation_{0};
