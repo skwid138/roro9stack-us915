@@ -16,6 +16,11 @@ constexpr const char* kPresetName = "MeshCore";  // "EU/UK (Narrow)" in its apps
 constexpr uint32_t kEuNarrowHz = 869618000;
 constexpr float kEuNarrowBwKHz = 62.5f;
 constexpr uint8_t kEuNarrowSf = 8, kEuNarrowCr = 8;
+// The preset its apps call "USA" (upstream's docs/faq.md 2.3, "USA/Canada (Recommended)"): narrow like EU/UK's,
+// one spreading factor lower.
+constexpr uint32_t kUsaHz = 910525000;
+constexpr float kUsaBwKHz = 62.5f;
+constexpr uint8_t kUsaSf = 7, kUsaCr = 5;
 
 // The first byte of the SHA-256 of the public channel's key (izOH6cXN6mrJ5e26oRXNcg==): what a
 // group message on the channel every node has starts with.

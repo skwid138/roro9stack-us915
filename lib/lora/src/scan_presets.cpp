@@ -4,6 +4,7 @@
 
 #include "meshcore_packet.h"
 #include "meshtastic_presets.h"
+#include "region_plan.h"
 
 namespace roro::lora {
 
@@ -14,8 +15,9 @@ ScanPreset scanPreset(size_t i) {
         const meshtastic::Preset& p = meshtastic::kEu868Presets[i];
         return {p.name, meshtastic::eu868FrequencyHz(p), p.bwKHz, p.sf, p.cr, meshtastic::kSyncWord, meshtastic::kPreambleLength, Protocol::Meshtastic};
     }
-    return {meshcore::kPresetName, meshcore::kEuNarrowHz, meshcore::kEuNarrowBwKHz, meshcore::kEuNarrowSf, meshcore::kEuNarrowCr,
-            meshcore::kSyncWord, meshcore::kPreambleLength, Protocol::MeshCore};
+    // MeshCore's preset in the active Region, so the Scanner on it shares the radio with the mesh (M4, Q291).
+    const RadioSettings& m = activeRegion().mesh;
+    return {meshcore::kPresetName, m.frequencyHz, m.bwKHz, m.sf, m.cr, m.syncWord, m.preamble, Protocol::MeshCore};
 }
 
 bool findScanPreset(const char* name, ScanPreset& out) {

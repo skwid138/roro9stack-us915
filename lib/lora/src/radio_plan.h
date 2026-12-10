@@ -22,7 +22,8 @@ RadioSettings settingsOf(const ScanPreset& p);
 constexpr uint32_t bandwidthHz(float kHz) { return static_cast<uint32_t>(kHz * 1000.0f + 0.5f); }
 bool sameSettings(const RadioSettings& a, const RadioSettings& b);
 
-// The Mesh Service's settings: always MeshCore's EU/UK Narrow preset, a constant (M4, Q292).
+// The Mesh Service's settings: MeshCore's preset in the active Region, chosen at start-up (region_plan.h). In
+// EU868, MeshCore's EU/UK Narrow preset, as it has always been (M4, Q292).
 RadioSettings meshSettings();
 
 // Who has the radio, and on what (M4, Q291). The Scanner's users (its App, a Capture, `lora rx`)

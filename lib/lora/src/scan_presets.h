@@ -8,8 +8,8 @@
 namespace roro::lora {
 
 // What the LoRa Scanner can be told to listen to by name: the Meshtastic presets allowed in
-// EU_868, LongFast first, then MeshCore's EU/UK (Narrow), the default. The order is kept: the
-// chosen one is stored by its number.
+// EU_868, LongFast first, then MeshCore's preset in the active Region (EU/UK Narrow in EU868), the
+// default. The order is kept: the chosen one is stored by its number.
 struct ScanPreset {
     const char* name;
     uint32_t frequencyHz;

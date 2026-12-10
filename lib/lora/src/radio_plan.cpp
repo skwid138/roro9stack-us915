@@ -1,5 +1,7 @@
 #include "radio_plan.h"
 
+#include "region_plan.h"
+
 namespace roro::lora {
 
 RadioSettings settingsOf(const ScanPreset& p) { return {p.frequencyHz, p.bwKHz, p.sf, p.cr, p.syncWord, p.preamble}; }
@@ -9,11 +11,7 @@ bool sameSettings(const RadioSettings& a, const RadioSettings& b) {
            a.syncWord == b.syncWord && a.preamble == b.preamble;
 }
 
-RadioSettings meshSettings() {
-    ScanPreset p;
-    findScanPreset("MeshCore", p);
-    return settingsOf(p);
-}
+RadioSettings meshSettings() { return activeRegion().mesh; }
 
 RadioPlan planRadio(bool scannerWants, bool meshWants, bool sweep, const RadioSettings& scanner) {
     RadioPlan plan;
