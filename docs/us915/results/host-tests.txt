@@ -1,0 +1,145 @@
+# roro9stack host tests (pio test -e native), 2026-12-10, macOS 26.7.3 arm64, Apple clang 21.0.0, PlatformIO 6.2.0, Unity 2.6.1
+# PlatformIO counts a suite that fails to build as one test case; 'succeeded' counts passed cases.
+
+## upstream 7f418b1 unchanged
+854 test cases: 826 succeeded in 00:01:07.958
+  28 ERRORED
+  82 PASSED
+  errored (case-insensitive filesystem clash, see README): test_cayenne_lpp, test_channel_slots, 
+test_companion, test_companion_cli, test_file_list, test_file_names, test_file_views, test_image_file, 
+test_in_use, test_mesh_admin, test_mesh_adverts, test_mesh_conversations, test_mesh_identity, 
+test_mesh_messages, test_mesh_node, test_mesh_serving, test_mesh_view, test_meshcore_upstream, 
+test_part_file, test_png, test_png_reader, test_repeater_admin, test_repeater_pages, test_settings_menu, 
+test_setup_wizard, test_share_rules, test_shell_log, test_text_pager
+
+## upstream + macos-host-tests (tree cdca292d)
+1247 test cases: 1247 succeeded in 00:01:09.981
+  110 PASSED
+
+## upstream + us915 (tree b5900031)
+872 test cases: 844 succeeded in 00:00:57.509
+  28 ERRORED
+  83 PASSED
+  errored (case-insensitive filesystem clash, see README): test_cayenne_lpp, test_channel_slots, 
+test_companion, test_companion_cli, test_file_list, test_file_names, test_file_views, test_image_file, 
+test_in_use, test_mesh_admin, test_mesh_adverts, test_mesh_conversations, test_mesh_identity, 
+test_mesh_messages, test_mesh_node, test_mesh_serving, test_mesh_view, test_meshcore_upstream, 
+test_part_file, test_png, test_png_reader, test_repeater_admin, test_repeater_pages, test_settings_menu, 
+test_setup_wizard, test_share_rules, test_shell_log, test_text_pager
+
+## upstream + us915 + macos-host-tests, from the patch files (tree 08c4570f)
+1267 test cases: 1267 succeeded in 00:01:12.548
+  111 PASSED
+
+## per-suite, final run (upstream + us915 + macos-host-tests)
+test_airtime PASSED
+test_app_manager PASSED
+test_auto_update PASSED
+test_battery PASSED
+test_cayenne_lpp PASSED
+test_channel_slots PASSED
+test_cleanup_plan PASSED
+test_clock PASSED
+test_command_table PASSED
+test_companion PASSED
+test_companion_cli PASSED
+test_compass PASSED
+test_console_lines PASSED
+test_debug_auth PASSED
+test_dialog_model PASSED
+test_event_bus PASSED
+test_file_list PASSED
+test_file_names PASSED
+test_file_receiver PASSED
+test_file_views PASSED
+test_games PASSED
+test_gemini PASSED
+test_gemini_fetch PASSED
+test_gemini_start PASSED
+test_gemtext_layout PASSED
+test_geo_format PASSED
+test_grid_model PASSED
+test_http PASSED
+test_image_file PASSED
+test_in_use PASSED
+test_input_history PASSED
+test_ipv4 PASSED
+test_irc_config PASSED
+test_irc_message PASSED
+test_irc_session PASSED
+test_json_scan PASSED
+test_key_mapper PASSED
+test_line_editor PASSED
+test_line_file PASSED
+test_list_model PASSED
+test_loratap PASSED
+test_memory_room PASSED
+test_mesh_admin PASSED
+test_mesh_adverts PASSED
+test_mesh_conversations PASSED
+test_mesh_identity PASSED
+test_mesh_messages PASSED
+test_mesh_node PASSED
+test_mesh_serving PASSED
+test_mesh_view PASSED
+test_meshcore PASSED
+test_meshcore_upstream PASSED
+test_meshtastic PASSED
+test_more_games PASSED
+test_net_probe PASSED
+test_network_list_view PASSED
+test_nmea PASSED
+test_note_document PASSED
+test_note_text PASSED
+test_notice PASSED
+test_notification_log PASSED
+test_ota PASSED
+test_packet_view PASSED
+test_palette PASSED
+test_part_file PASSED
+test_places PASSED
+test_play_queue PASSED
+test_player_room PASSED
+test_png PASSED
+test_png_reader PASSED
+test_power PASSED
+test_question PASSED
+test_radio_plan PASSED
+test_region_plan PASSED
+test_release PASSED
+test_reminders PASSED
+test_repeater_admin PASSED
+test_repeater_pages PASSED
+test_saved_networks PASSED
+test_scan_log PASSED
+test_scp_args PASSED
+test_sd_card_id PASSED
+test_service_manager PASSED
+test_settings PASSED
+test_settings_menu PASSED
+test_setup_wizard PASSED
+test_share_rules PASSED
+test_shell_log PASSED
+test_sound_info PASSED
+test_status_bar PASSED
+test_storage PASSED
+test_storage_mode PASSED
+test_storage_paths PASSED
+test_sweep PASSED
+test_task_stats PASSED
+test_terminal PASSED
+test_text_pager PASSED
+test_text_wrap PASSED
+test_tls_blocklist PASSED
+test_tls_room PASSED
+test_toast_queue PASSED
+test_todo_list PASSED
+test_track PASSED
+test_traffic PASSED
+test_update_ledger PASSED
+test_version PASSED
+test_volume PASSED
+test_wav PASSED
+test_wg_config PASSED
+test_wifi_controller PASSED
+test_wifi_survey PASSED

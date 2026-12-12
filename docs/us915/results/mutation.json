@@ -1,0 +1,360 @@
+{
+ "version": 1,
+ "tree_head": "61c8258097ff0ec736e1a7b5d19c0832baab18e1",
+ "suites": [
+  "test_region_plan",
+  "test_settings",
+  "test_setup_wizard",
+  "test_settings_menu",
+  "test_radio_plan"
+ ],
+ "tree_clean_after": true,
+ "killed": 25,
+ "total": 25,
+ "results": [
+  {
+   "id": "M1",
+   "mutant": "canTransmit ignores regionActive",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings",
+    "test_settings_menu",
+    "test_setup_wizard"
+   ],
+   "failing_cases": [
+    "test_a_region_chosen_since_start_up_transmits_only_after_a_restart",
+    "test_choosing_us915_saves_it_and_transmits_after_a_restart",
+    "test_region_row_and_a_region_chosen_since_start_up"
+   ]
+  },
+  {
+   "id": "M2",
+   "mutant": "canTransmit ignores the confirmation",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings",
+    "test_settings_menu"
+   ],
+   "failing_cases": [
+    "test_mesh_rows",
+    "test_one_regions_confirmation_does_not_confirm_another",
+    "test_transmit_requires_confirmed_region"
+   ]
+  },
+  {
+   "id": "M3",
+   "mutant": "any Region string accepted",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_only_known_regions_are_accepted",
+    "test_the_region_survives_a_restart"
+   ]
+  },
+  {
+   "id": "M4",
+   "mutant": "regionActive compares with the default Region",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings",
+    "test_settings_menu",
+    "test_setup_wizard"
+   ],
+   "failing_cases": [
+    "test_a_region_chosen_since_start_up_transmits_only_after_a_restart",
+    "test_choosing_us915_saves_it_and_transmits_after_a_restart",
+    "test_one_regions_confirmation_does_not_confirm_another",
+    "test_region_row_and_a_region_chosen_since_start_up"
+   ]
+  },
+  {
+   "id": "M5",
+   "mutant": "inBand ignores half the bandwidth (low edge)",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_in_band_refuses_a_channel_over_either_edge"
+   ]
+  },
+  {
+   "id": "M6",
+   "mutant": "inBand ignores half the bandwidth (high edge)",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_in_band_refuses_a_channel_over_either_edge"
+   ]
+  },
+  {
+   "id": "M7",
+   "mutant": "inBand off by one at the high edge",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_in_band_refuses_a_channel_over_either_edge"
+   ]
+  },
+  {
+   "id": "M8",
+   "mutant": "an unknown Region resets to the default",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_an_unknown_region_changes_nothing"
+   ]
+  },
+  {
+   "id": "M9",
+   "mutant": "meshSettings ignores the active Region",
+   "file": "lib/lora/src/radio_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_selecting_us915_moves_the_mesh_and_the_scanners_meshcore_preset",
+    "test_the_other_regions_preset_is_not_on_the_mesh"
+   ]
+  },
+  {
+   "id": "M10",
+   "mutant": "the Scanner's MeshCore preset stays EU868's",
+   "file": "lib/lora/src/scan_presets.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_selecting_us915_moves_the_mesh_and_the_scanners_meshcore_preset"
+   ]
+  },
+  {
+   "id": "M11",
+   "mutant": "US915 preset at SF8",
+   "file": "lib/meshcore/src/meshcore_packet.h",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_selecting_us915_moves_the_mesh_and_the_scanners_meshcore_preset",
+    "test_us915_is_meshcores_usa_preset"
+   ]
+  },
+  {
+   "id": "M12",
+   "mutant": "US915 preset at 915.0 MHz",
+   "file": "lib/meshcore/src/meshcore_packet.h",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_selecting_us915_moves_the_mesh_and_the_scanners_meshcore_preset",
+    "test_us915_is_meshcores_usa_preset"
+   ]
+  },
+  {
+   "id": "M13",
+   "mutant": "EU868 band widened to 863-870 MHz",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_eu868_keeps_meshcores_eu_uk_narrow",
+    "test_in_band_refuses_a_channel_over_either_edge"
+   ]
+  },
+  {
+   "id": "M14",
+   "mutant": "US915 band widened to 900-930 MHz",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan"
+   ],
+   "failing_cases": [
+    "test_in_band_refuses_a_channel_over_either_edge",
+    "test_us915_is_meshcores_usa_preset"
+   ]
+  },
+  {
+   "id": "M15",
+   "mutant": "US915 offered first (the default changes)",
+   "file": "lib/services/src/choices.h",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings",
+    "test_settings_menu",
+    "test_setup_wizard"
+   ],
+   "failing_cases": [
+    "test_choosing_us915_saves_it_and_transmits_after_a_restart",
+    "test_finishing_saves_names_region_timezone_and_marks_setup_done",
+    "test_region_row_and_a_region_chosen_since_start_up",
+    "test_region_step_offers_eu868_then_us915",
+    "test_the_regions_offered_are_the_radios"
+   ]
+  },
+  {
+   "id": "M16",
+   "mutant": "the Settings menu always says to confirm",
+   "file": "lib/apps_model/src/settings_menu.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings_menu"
+   ],
+   "failing_cases": [
+    "test_region_row_and_a_region_chosen_since_start_up"
+   ]
+  },
+  {
+   "id": "M17",
+   "mutant": "Settings' default Region is US915",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings",
+    "test_settings_menu"
+   ],
+   "failing_cases": [
+    "test_defaults_when_store_is_empty",
+    "test_mesh_rows",
+    "test_the_region_survives_a_restart",
+    "test_transmit_requires_confirmed_region"
+   ]
+  },
+  {
+   "id": "F1",
+   "mutant": "confirmRegion sets region_ok for every Region",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings",
+    "test_settings_menu",
+    "test_setup_wizard"
+   ],
+   "failing_cases": [
+    "test_an_older_firmware_never_transmits_on_a_region_confirmed_here_for_us915",
+    "test_choosing_us915_saves_it_and_transmits_after_a_restart",
+    "test_confirming_a_region_is_safe_after_every_write",
+    "test_one_regions_confirmation_does_not_confirm_another",
+    "test_region_row_and_a_region_chosen_since_start_up"
+   ]
+  },
+  {
+   "id": "F2",
+   "mutant": "confirmRegion leaves region_ok as it was until the end",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_an_older_firmware_never_transmits_on_a_region_confirmed_here_for_us915",
+    "test_confirming_a_region_is_safe_after_every_write",
+    "test_one_regions_confirmation_does_not_confirm_another"
+   ]
+  },
+  {
+   "id": "F3",
+   "mutant": "confirmRegion sets region_ok before the Region",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_confirming_a_region_is_safe_after_every_write"
+   ]
+  },
+  {
+   "id": "F4",
+   "mutant": "regionConfirmed takes region_ok for every Region",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_one_regions_confirmation_does_not_confirm_another"
+   ]
+  },
+  {
+   "id": "F5",
+   "mutant": "regionConfirmed takes any recorded confirmation",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_one_regions_confirmation_does_not_confirm_another"
+   ]
+  },
+  {
+   "id": "F6",
+   "mutant": "US915 marked legacy",
+   "file": "lib/lora/src/region_plan.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_region_plan",
+    "test_settings",
+    "test_settings_menu",
+    "test_setup_wizard"
+   ],
+   "failing_cases": [
+    "test_an_older_firmware_never_transmits_on_a_region_confirmed_here_for_us915",
+    "test_choosing_us915_saves_it_and_transmits_after_a_restart",
+    "test_confirming_a_region_is_safe_after_every_write",
+    "test_one_regions_confirmation_does_not_confirm_another",
+    "test_only_eu868_is_legacy",
+    "test_region_row_and_a_region_chosen_since_start_up"
+   ]
+  },
+  {
+   "id": "F7",
+   "mutant": "region_conf accepts any string",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_one_regions_confirmation_does_not_confirm_another"
+   ]
+  },
+  {
+   "id": "F8",
+   "mutant": "confirming EU868 leaves a stale region_conf",
+   "file": "lib/services/src/settings.cpp",
+   "status": "killed",
+   "failing_suites": [
+    "test_settings"
+   ],
+   "failing_cases": [
+    "test_an_older_firmware_never_transmits_on_a_region_confirmed_here_for_us915"
+   ]
+  }
+ ]
+}
